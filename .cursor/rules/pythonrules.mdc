@@ -1,0 +1,14 @@
+---
+alwaysApply: true
+---
+0. Use `uv run` for running scripts, and `uv test absl test` for running unit tests. `uv sync` after adding libraries to requreimenet-dev.txt
+1. Use explicit, unconditional imports only. Do not use conditional imports or import hacks.
+2. Use single-level try-except blocks, and keep exception handling clear and minimal.
+3. Define all custom exception types in `distensor.core` and import them where needed.
+4. Write minimal code—avoid unnecessary indirection, boilerplate, or unused helpers/utilities.
+5. Functions and classes must be terse, with only the logic and attributes required for clarity and correctness.
+6. Only include comments or docstrings when essential for understanding; otherwise, omit them.
+7. Prefer Python base classes (e.g., object, Exception, ABC) when useful, but do not create extra base classes unless they serve a lean, clear purpose.
+8. Avoid code bloat: eliminate unused parameters, dead code, or excessively general patterns; keep implementations straightforward.
+9. developement is inside .venv, please use that to run uv tests.
+10. the whole package is also managed by uv.

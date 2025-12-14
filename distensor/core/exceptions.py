@@ -1,0 +1,48 @@
+"""Exception hierarchy for disTensor."""
+
+from typing import Any
+
+
+class DisTensorError(Exception):
+    """Base exception for all disTensor errors."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.details = details or {}
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize exception to dict for transport."""
+        return {
+            "type": self.__class__.__name__,
+            "message": self.message,
+            "details": self.details,
+        }
+
+
+class ConfigurationError(DisTensorError):
+    """Invalid configuration provided."""
+
+
+class SessionError(DisTensorError):
+    """Session-related errors (not initialized, already initialized)."""
+
+
+class MeshError(DisTensorError):
+    """Mesh query or discovery failures."""
+
+
+class JobError(DisTensorError):
+    """Job submission or execution failures."""
+
+
+class CommunicationError(DisTensorError):
+    """Network or transport failures."""
+
+
+class CheckpointError(DisTensorError):
+    """Checkpoint save or load failures."""
+
+
+class ValidationError(DisTensorError):
+    """Input validation failures."""

@@ -1,0 +1,160 @@
+"""Tests for core.config module."""
+
+from absl.testing import absltest
+
+from distensor.core.config import JobConfig, ParallelConfig, Requirements
+from distensor.core.exceptions import ConfigurationError
+
+
+class ParallelConfigTest(absltest.TestCase):
+    def test_default_config(self) -> None:
+        config = ParallelConfig()
+        self.assertEqual(config.data_parallel, 1)
+        self.assertEqual(config.tensor_parallel, 1)
+        self.assertEqual(config.pipeline_parallel, 1)
+        self.assertEqual(config.sequence_parallel, 1)
+        self.assertEqual(config.allreduce_op, "ring")
+
+    def test_custom_config(self) -> None:
+        config = ParallelConfig(
+            data_parallel=8,
+            tensor_parallel=2,
+            pipeline_parallel=4,
+            sequence_parallel=2,
+            allreduce_op="tree",
+        )
+        self.assertEqual(config.data_parallel, 8)
+        self.assertEqual(config.tensor_parallel, 2)
+        self.assertEqual(config.pipeline_parallel, 4)
+        self.assertEqual(config.sequence_parallel, 2)
+        self.assertEqual(config.allreduce_op, "tree")
+
+    def test_total_workers_calculation(self) -> None:
+        config = ParallelConfig(
+            data_parallel=8,
+            tensor_parallel=2,
+            pipeline_parallel=4,
+        )
+        self.assertEqual(config.total_workers, 64)
+
+    def test_invalid_data_parallel(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            ParallelConfig(data_parallel=0)
+        self.assertIn("data_parallel must be >= 1", str(cm.exception))
+
+    def test_invalid_tensor_parallel(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            ParallelConfig(tensor_parallel=-1)
+        self.assertIn("tensor_parallel must be >= 1", str(cm.exception))
+
+    def test_invalid_pipeline_parallel(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            ParallelConfig(pipeline_parallel=0)
+        self.assertIn("pipeline_parallel must be >= 1", str(cm.exception))
+
+    def test_invalid_sequence_parallel(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            ParallelConfig(sequence_parallel=0)
+        self.assertIn("sequence_parallel must be >= 1", str(cm.exception))
+
+    def test_invalid_allreduce_op(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            ParallelConfig(allreduce_op="invalid")
+        self.assertIn("allreduce_op must be one of", str(cm.exception))
+
+    def test_config_is_frozen(self) -> None:
+        config = ParallelConfig(data_parallel=4)
+        with self.assertRaises(AttributeError):
+            config.data_parallel = 8  # type: ignore[misc]
+
+    def test_to_dict(self) -> None:
+        config = ParallelConfig(data_parallel=8, tensor_parallel=2)
+        result = config.to_dict()
+        self.assertEqual(result["data_parallel"], 8)
+        self.assertEqual(result["tensor_parallel"], 2)
+        self.assertEqual(result["pipeline_parallel"], 1)
+
+
+class RequirementsTest(absltest.TestCase):
+    def test_default_requirements(self) -> None:
+        req = Requirements()
+        self.assertIsNone(req.min_gpu_memory_gb)
+        self.assertIsNone(req.gpu_types)
+        self.assertIsNone(req.regions)
+        self.assertIsNone(req.max_workers)
+
+    def test_custom_requirements(self) -> None:
+        req = Requirements(
+            min_gpu_memory_gb=24.0,
+            gpu_types=["A100", "H100"],
+            regions=["us-west-2"],
+            max_workers=64,
+        )
+        self.assertEqual(req.min_gpu_memory_gb, 24.0)
+        self.assertEqual(req.gpu_types, ["A100", "H100"])
+        self.assertEqual(req.regions, ["us-west-2"])
+        self.assertEqual(req.max_workers, 64)
+
+    def test_invalid_gpu_memory(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            Requirements(min_gpu_memory_gb=-1.0)
+        self.assertIn("min_gpu_memory_gb must be positive", str(cm.exception))
+
+    def test_invalid_max_workers(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            Requirements(max_workers=0)
+        self.assertIn("max_workers must be >= 1", str(cm.exception))
+
+    def test_requirements_is_frozen(self) -> None:
+        req = Requirements(min_gpu_memory_gb=24.0)
+        with self.assertRaises(AttributeError):
+            req.min_gpu_memory_gb = 48.0  # type: ignore[misc]
+
+    def test_to_dict(self) -> None:
+        req = Requirements(min_gpu_memory_gb=24.0, gpu_types=["A100"])
+        result = req.to_dict()
+        self.assertEqual(result["min_gpu_memory_gb"], 24.0)
+        self.assertEqual(result["gpu_types"], ["A100"])
+
+
+class JobConfigTest(absltest.TestCase):
+    def test_default_job_config(self) -> None:
+        config = JobConfig()
+        self.assertEqual(config.timeout_hours, 24.0)
+        self.assertEqual(config.packages, [])
+        self.assertEqual(config.environment, {})
+
+    def test_custom_job_config(self) -> None:
+        config = JobConfig(
+            timeout_hours=48.0,
+            packages=["transformers>=4.35"],
+            environment={"CUDA_VISIBLE_DEVICES": "0,1"},
+        )
+        self.assertEqual(config.timeout_hours, 48.0)
+        self.assertEqual(config.packages, ["transformers>=4.35"])
+        self.assertEqual(config.environment, {"CUDA_VISIBLE_DEVICES": "0,1"})
+
+    def test_invalid_timeout(self) -> None:
+        with self.assertRaises(ConfigurationError) as cm:
+            JobConfig(timeout_hours=0)
+        self.assertIn("timeout_hours must be positive", str(cm.exception))
+
+    def test_job_config_is_frozen(self) -> None:
+        config = JobConfig(timeout_hours=48.0)
+        with self.assertRaises(AttributeError):
+            config.timeout_hours = 24.0  # type: ignore[misc]
+
+    def test_to_dict(self) -> None:
+        config = JobConfig(
+            timeout_hours=48.0,
+            packages=["torch>=2.0"],
+            environment={"DEBUG": "1"},
+        )
+        result = config.to_dict()
+        self.assertEqual(result["timeout_hours"], 48.0)
+        self.assertEqual(result["packages"], ["torch>=2.0"])
+        self.assertEqual(result["environment"], {"DEBUG": "1"})
+
+
+if __name__ == "__main__":
+    absltest.main()
