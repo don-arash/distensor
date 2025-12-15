@@ -1,0 +1,423 @@
+"""Communication group definitions for distributed training.
+
+Defines worker groupings for each parallelism dimension:
+- TPGroup: Tensor parallel workers sharing shards
+- PPStage: Pipeline parallel stage with adjacent connections
+- DPGroup: Data parallel replicas for gradient sync
+- WorkerTopology: Complete 4D worker assignment mapping
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from distensor.core.config import ParallelConfig
+from distensor.core.exceptions import ConfigurationError
+
+
+@dataclass(frozen=True)
+class WorkerPosition:
+    """Position of a worker in the 4D parallelism grid.
+
+    Attributes:
+        worker_id: Unique identifier for the worker
+        dp_rank: Data parallel rank (0 to DP-1)
+        tp_rank: Tensor parallel rank (0 to TP-1)
+        pp_stage: Pipeline parallel stage (0 to PP-1)
+    """
+
+    worker_id: str
+    dp_rank: int
+    tp_rank: int
+    pp_stage: int
+
+    def __post_init__(self) -> None:
+        """Validate position values are non-negative."""
+        if self.dp_rank < 0:
+            raise ConfigurationError(
+                f"dp_rank must be non-negative, got {self.dp_rank}",
+                {"dp_rank": self.dp_rank},
+            )
+        if self.tp_rank < 0:
+            raise ConfigurationError(
+                f"tp_rank must be non-negative, got {self.tp_rank}",
+                {"tp_rank": self.tp_rank},
+            )
+        if self.pp_stage < 0:
+            raise ConfigurationError(
+                f"pp_stage must be non-negative, got {self.pp_stage}",
+                {"pp_stage": self.pp_stage},
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict."""
+        return {
+            "worker_id": self.worker_id,
+            "dp_rank": self.dp_rank,
+            "tp_rank": self.tp_rank,
+            "pp_stage": self.pp_stage,
+        }
+
+
+@dataclass
+class TPGroup:
+    """Tensor parallel group - workers sharing tensor shards.
+
+    Workers in a TP group perform AllReduce during forward/backward passes
+    for row-parallel layers. Typically 2-8 workers with low-latency interconnect.
+
+    Attributes:
+        dp_rank: Data parallel rank this group belongs to
+        pp_stage: Pipeline stage this group belongs to
+        workers: Workers in this TP group, ordered by tp_rank
+    """
+
+    dp_rank: int
+    pp_stage: int
+    workers: tuple[WorkerPosition, ...] = field(default_factory=tuple)
+
+    @property
+    def size(self) -> int:
+        """Number of workers in this TP group."""
+        return len(self.workers)
+
+    @property
+    def worker_ids(self) -> list[str]:
+        """Worker IDs in TP rank order."""
+        return [w.worker_id for w in self.workers]
+
+    def get_worker_by_rank(self, tp_rank: int) -> WorkerPosition | None:
+        """Get worker at a specific TP rank."""
+        for w in self.workers:
+            if w.tp_rank == tp_rank:
+                return w
+        return None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict."""
+        return {
+            "dp_rank": self.dp_rank,
+            "pp_stage": self.pp_stage,
+            "workers": [w.to_dict() for w in self.workers],
+            "size": self.size,
+        }
+
+
+@dataclass
+class PPStage:
+    """Pipeline parallel stage with connections to adjacent stages.
+
+    Workers at a PP stage send activations forward and receive gradients backward.
+    Uses P2P communication (not collective).
+
+    Attributes:
+        stage_id: Pipeline stage ID (0-indexed)
+        dp_rank: Data parallel rank this stage belongs to
+        workers: Workers at this stage (TP workers)
+        prev_stage: Previous stage ID (None for first stage)
+        next_stage: Next stage ID (None for last stage)
+    """
+
+    stage_id: int
+    dp_rank: int
+    workers: tuple[WorkerPosition, ...] = field(default_factory=tuple)
+    prev_stage: int | None = None
+    next_stage: int | None = None
+
+    @property
+    def is_first(self) -> bool:
+        """Whether this is the first pipeline stage."""
+        return self.prev_stage is None
+
+    @property
+    def is_last(self) -> bool:
+        """Whether this is the last pipeline stage."""
+        return self.next_stage is None
+
+    @property
+    def worker_ids(self) -> list[str]:
+        """Worker IDs at this stage."""
+        return [w.worker_id for w in self.workers]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict."""
+        return {
+            "stage_id": self.stage_id,
+            "dp_rank": self.dp_rank,
+            "workers": [w.to_dict() for w in self.workers],
+            "prev_stage": self.prev_stage,
+            "next_stage": self.next_stage,
+        }
+
+
+@dataclass
+class DPGroup:
+    """Data parallel group - replicas for gradient synchronization.
+
+    Workers in a DP group perform AllReduce at optimizer.step() to
+    synchronize gradients. This happens once per training step.
+
+    Attributes:
+        tp_rank: Tensor parallel rank this group corresponds to
+        pp_stage: Pipeline stage this group corresponds to
+        workers: Workers in this DP group, ordered by dp_rank
+    """
+
+    tp_rank: int
+    pp_stage: int
+    workers: tuple[WorkerPosition, ...] = field(default_factory=tuple)
+
+    @property
+    def size(self) -> int:
+        """Number of DP replicas."""
+        return len(self.workers)
+
+    @property
+    def worker_ids(self) -> list[str]:
+        """Worker IDs in DP rank order."""
+        return [w.worker_id for w in self.workers]
+
+    def get_worker_by_rank(self, dp_rank: int) -> WorkerPosition | None:
+        """Get worker at a specific DP rank."""
+        for w in self.workers:
+            if w.dp_rank == dp_rank:
+                return w
+        return None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict."""
+        return {
+            "tp_rank": self.tp_rank,
+            "pp_stage": self.pp_stage,
+            "workers": [w.to_dict() for w in self.workers],
+            "size": self.size,
+        }
+
+
+@dataclass
+class WorkerTopology:
+    """Complete 4D worker assignment mapping.
+
+    Maps worker IDs to their positions in the parallelism grid and provides
+    access to communication groups.
+
+    Attributes:
+        parallel_config: The parallelism configuration
+        positions: All worker positions
+    """
+
+    parallel_config: ParallelConfig
+    positions: tuple[WorkerPosition, ...] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        """Validate topology against parallel config."""
+        expected = self.parallel_config.total_workers
+        if len(self.positions) != expected:
+            raise ConfigurationError(
+                f"Expected {expected} workers, got {len(self.positions)}",
+                {
+                    "expected": expected,
+                    "actual": len(self.positions),
+                    "config": self.parallel_config.to_dict(),
+                },
+            )
+
+    @classmethod
+    def from_worker_ids(
+        cls,
+        worker_ids: list[str],
+        parallel_config: ParallelConfig,
+    ) -> WorkerTopology:
+        """Create topology by assigning workers to positions.
+
+        Workers are assigned in order: TP varies fastest, then PP, then DP.
+        This ensures workers that need fast communication (TP) are adjacent.
+
+        Args:
+            worker_ids: List of worker IDs (must match total_workers)
+            parallel_config: Parallelism configuration
+
+        Returns:
+            WorkerTopology with assigned positions
+        """
+        expected = parallel_config.total_workers
+        if len(worker_ids) != expected:
+            raise ConfigurationError(
+                f"Expected {expected} worker IDs, got {len(worker_ids)}",
+                {"expected": expected, "actual": len(worker_ids)},
+            )
+
+        tp = parallel_config.tensor_parallel
+        pp = parallel_config.pipeline_parallel
+
+        positions = []
+        for i, worker_id in enumerate(worker_ids):
+            # Decompose index: TP varies fastest, then PP, then DP
+            tp_rank = i % tp
+            pp_stage = (i // tp) % pp
+            dp_rank = i // (tp * pp)
+            positions.append(
+                WorkerPosition(
+                    worker_id=worker_id,
+                    dp_rank=dp_rank,
+                    tp_rank=tp_rank,
+                    pp_stage=pp_stage,
+                )
+            )
+
+        return cls(parallel_config=parallel_config, positions=tuple(positions))
+
+    @property
+    def num_workers(self) -> int:
+        """Total number of workers."""
+        return len(self.positions)
+
+    def get_position(self, worker_id: str) -> WorkerPosition | None:
+        """Get position for a worker ID."""
+        for pos in self.positions:
+            if pos.worker_id == worker_id:
+                return pos
+        return None
+
+    def get_worker_at(
+        self,
+        dp_rank: int,
+        tp_rank: int,
+        pp_stage: int,
+    ) -> WorkerPosition | None:
+        """Get worker at a specific position in the grid."""
+        for pos in self.positions:
+            if (
+                pos.dp_rank == dp_rank
+                and pos.tp_rank == tp_rank
+                and pos.pp_stage == pp_stage
+            ):
+                return pos
+        return None
+
+    def get_tp_group(self, dp_rank: int, pp_stage: int) -> TPGroup:
+        """Get TP group for a specific DP rank and PP stage.
+
+        Args:
+            dp_rank: Data parallel rank
+            pp_stage: Pipeline stage
+
+        Returns:
+            TPGroup containing all TP workers at this position
+        """
+        workers = sorted(
+            [
+                pos
+                for pos in self.positions
+                if pos.dp_rank == dp_rank and pos.pp_stage == pp_stage
+            ],
+            key=lambda p: p.tp_rank,
+        )
+        return TPGroup(
+            dp_rank=dp_rank,
+            pp_stage=pp_stage,
+            workers=tuple(workers),
+        )
+
+    def get_pp_stage(self, dp_rank: int, stage_id: int) -> PPStage:
+        """Get PP stage for a specific DP rank.
+
+        Args:
+            dp_rank: Data parallel rank
+            stage_id: Pipeline stage ID
+
+        Returns:
+            PPStage with connections to adjacent stages
+        """
+        workers = sorted(
+            [
+                pos
+                for pos in self.positions
+                if pos.dp_rank == dp_rank and pos.pp_stage == stage_id
+            ],
+            key=lambda p: p.tp_rank,
+        )
+
+        pp = self.parallel_config.pipeline_parallel
+        prev_stage = stage_id - 1 if stage_id > 0 else None
+        next_stage = stage_id + 1 if stage_id < pp - 1 else None
+
+        return PPStage(
+            stage_id=stage_id,
+            dp_rank=dp_rank,
+            workers=tuple(workers),
+            prev_stage=prev_stage,
+            next_stage=next_stage,
+        )
+
+    def get_dp_group(self, tp_rank: int, pp_stage: int) -> DPGroup:
+        """Get DP group for a specific TP rank and PP stage.
+
+        Args:
+            tp_rank: Tensor parallel rank
+            pp_stage: Pipeline stage
+
+        Returns:
+            DPGroup containing all DP replicas at this position
+        """
+        workers = sorted(
+            [
+                pos
+                for pos in self.positions
+                if pos.tp_rank == tp_rank and pos.pp_stage == pp_stage
+            ],
+            key=lambda p: p.dp_rank,
+        )
+        return DPGroup(
+            tp_rank=tp_rank,
+            pp_stage=pp_stage,
+            workers=tuple(workers),
+        )
+
+    def get_all_tp_groups(self) -> list[TPGroup]:
+        """Get all TP groups in the topology."""
+        groups = []
+        dp = self.parallel_config.data_parallel
+        pp = self.parallel_config.pipeline_parallel
+        for dp_rank in range(dp):
+            for pp_stage in range(pp):
+                groups.append(self.get_tp_group(dp_rank, pp_stage))
+        return groups
+
+    def get_all_pp_stages(self) -> list[PPStage]:
+        """Get all PP stages in the topology."""
+        stages = []
+        dp = self.parallel_config.data_parallel
+        pp = self.parallel_config.pipeline_parallel
+        for dp_rank in range(dp):
+            for stage_id in range(pp):
+                stages.append(self.get_pp_stage(dp_rank, stage_id))
+        return stages
+
+    def get_all_dp_groups(self) -> list[DPGroup]:
+        """Get all DP groups in the topology."""
+        groups = []
+        tp = self.parallel_config.tensor_parallel
+        pp = self.parallel_config.pipeline_parallel
+        for tp_rank in range(tp):
+            for pp_stage in range(pp):
+                groups.append(self.get_dp_group(tp_rank, pp_stage))
+        return groups
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict."""
+        return {
+            "parallel_config": self.parallel_config.to_dict(),
+            "positions": [p.to_dict() for p in self.positions],
+            "num_workers": self.num_workers,
+        }
+
+    def __repr__(self) -> str:
+        """String representation."""
+        cfg = self.parallel_config
+        return (
+            f"WorkerTopology(DP={cfg.data_parallel}, TP={cfg.tensor_parallel}, "
+            f"PP={cfg.pipeline_parallel}, workers={self.num_workers})"
+        )
+
