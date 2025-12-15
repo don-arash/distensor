@@ -54,3 +54,7 @@ class RetryExhaustedError(CommunicationError):
 
 class SecurityError(DisTensorError):
     """TLS or credential failures."""
+
+
+class TraceabilityError(DisTensorError):
+    """Model tracing failed - not FX-traceable."""
