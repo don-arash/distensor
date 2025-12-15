@@ -9,10 +9,25 @@ from distensor.core.exceptions import (
     JobError,
     MeshError,
     SessionError,
+    TraceabilityError,
     ValidationError,
 )
 from distensor.core.modes import Mode
 from distensor.core.session import get_session, init, is_initialized, reset
+from distensor.graph import (
+    AnalyzedGraph,
+    GraphAnalyzer,
+    NodeCategory,
+    NodeInfo,
+    PartitionPlan,
+    StageDefinition,
+    StageMapping,
+    TensorParallelSpec,
+    TensorShardSpec,
+    trace_model,
+    validate_stage_mapping,
+    validate_tensor_spec,
+)
 from distensor.mesh import (
     Availability,
     AvailabilityWindow,
@@ -33,8 +48,12 @@ from distensor.mesh import (
 __version__ = "0.1.0"
 
 __all__ = [
+    # Graph analysis
+    "AnalyzedGraph",
+    # Mesh
     "Availability",
     "AvailabilityWindow",
+    # Core
     "CheckpointError",
     "CommunicationError",
     "ConfigurationError",
@@ -42,6 +61,7 @@ __all__ = [
     "CostEstimate",
     "DisTensorError",
     "FeasibilityReport",
+    "GraphAnalyzer",
     "JobConfig",
     "JobError",
     "LayerProfile",
@@ -49,9 +69,17 @@ __all__ = [
     "MeshInfo",
     "Mode",
     "ModelProfile",
+    "NodeCategory",
+    "NodeInfo",
     "ParallelConfig",
+    "PartitionPlan",
     "Requirements",
     "SessionError",
+    "StageDefinition",
+    "StageMapping",
+    "TensorParallelSpec",
+    "TensorShardSpec",
+    "TraceabilityError",
     "ValidationError",
     "analyze_config_feasibility",
     "check_availability",
@@ -63,4 +91,7 @@ __all__ = [
     "profile_model",
     "query_mesh",
     "reset",
+    "trace_model",
+    "validate_stage_mapping",
+    "validate_tensor_spec",
 ]
