@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Request to get the worker topology for a job
+message GetTopologyRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+}
+
+// Response containing the worker topology
+message TopologyResponse {
+  VersionHeader version = 1;
+  repeated SyncWorkerPosition workers = 2;
+  ParallelismConfig parallelism = 3;
+}
+
+// Position of a worker in the 4D grid for sync operations
+message SyncWorkerPosition {
+  string worker_id = 1;
+  string address = 2;      // host:port for P2P communication
+  int32 dp_rank = 3;       // Data parallel rank
+  int32 tp_rank = 4;       // Tensor parallel rank
+  int32 pp_stage = 5;      // Pipeline parallel stage
+  int32 p2p_port = 6;      // P2P port for direct communication
+}
+
+// Parallelism configuration for the topology
+message ParallelismConfig {
+  int32 data_parallel = 1;
+  int32 tensor_parallel = 2;
+  int32 pipeline_parallel = 3;
+}
+
+// Request to assign workers to a 4D topology
+message AssignTopologyRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  ParallelismConfig parallelism = 3;
+  repeated string worker_ids = 4;  // Workers to assign
+}
+
+// Response from topology assignment
+message AssignTopologyResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  repeated SyncWorkerPosition assignments = 4;
+}
+
+// Sync event for observability
+message SyncEvent {
+  VersionHeader version = 1;
+  Timestamp timestamp = 2;
+  SyncEventType event_type = 3;
+  string worker_id = 4;
+  int64 tensor_size_bytes = 5;
+  Duration duration = 6;
+  repeated string participants = 7;
+  string sync_id = 8;              // Unique ID for correlating events
+  SyncPhase phase = 9;             // forward or backward
+  int32 micro_batch_id = 10;
+  
+  // Source and target for transfers (PP) or group info (TP/DP)
+  string source_worker = 11;       // Worker that initiated/sent
+  string target_worker = 12;       // Worker that received (for P2P)
+  SyncWorkerPosition source_position = 13;  // 4D position of source
+  SyncWorkerPosition target_position = 14;  // 4D position of target
+  string operation_desc = 15;      // Human-readable: "Stage 0 → Stage 1"
+}
+
+// Type of sync event
+enum SyncEventType {
+  SYNC_EVENT_TYPE_UNSPECIFIED = 0;
+  SYNC_EVENT_TYPE_TP_ALLREDUCE = 1;
+  SYNC_EVENT_TYPE_PP_SEND = 2;
+  SYNC_EVENT_TYPE_PP_RECV = 3;
+  SYNC_EVENT_TYPE_DP_ALLREDUCE = 4;
+}
+
+// Phase of computation
+enum SyncPhase {
+  SYNC_PHASE_UNSPECIFIED = 0;
+  SYNC_PHASE_FORWARD = 1;
+  SYNC_PHASE_BACKWARD = 2;
+}
+
+// Request to get sync events
+message GetSyncEventsRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  int32 limit = 3;                 // Max events to return
+  Timestamp since = 4;             // Only events after this time
+}
+
+// Response with sync events
+message GetSyncEventsResponse {
+  VersionHeader version = 1;
+  repeated SyncEvent events = 2;
+}
+
+// P2P tensor transfer message (for direct worker communication)
+message P2PTensorTransfer {
+  VersionHeader version = 1;
+  string sync_id = 2;
+  string source_worker = 3;
+  string target_worker = 4;
+  bytes tensor_data = 5;
+  TensorMetadata metadata = 6;
+  TransferType transfer_type = 7;
+  int32 micro_batch_id = 8;
+}
+
+// Type of P2P transfer
+enum TransferType {
+  TRANSFER_TYPE_UNSPECIFIED = 0;
+  TRANSFER_TYPE_ACTIVATION = 1;    // Forward pass activation
+  TRANSFER_TYPE_GRADIENT = 2;      // Backward pass gradient
+  TRANSFER_TYPE_ALLREDUCE = 3;     // AllReduce chunk
+}
+
+// P2P transfer acknowledgment
+message P2PAck {
+  VersionHeader version = 1;
+  string sync_id = 2;
+  bool success = 3;
+  Error error = 4;
+}
+

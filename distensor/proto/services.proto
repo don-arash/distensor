@@ -8,6 +8,7 @@ import "mesh.proto";
 import "training.proto";
 import "worker.proto";
 import "checkpoint.proto";
+import "sync.proto";
 
 option java_package = "dev.distensor.proto";
 option java_multiple_files = true;
@@ -197,4 +198,25 @@ service WorkerService {
   
   // Stream heartbeats (for long-lived connections)
   rpc StreamHeartbeat(stream HeartbeatRequest) returns (stream HeartbeatResponse);
+}
+
+// Service for sync topology and observability
+service SyncService {
+  // Get worker topology for a job
+  rpc GetTopology(GetTopologyRequest) returns (TopologyResponse);
+  
+  // Assign workers to a 4D topology
+  rpc AssignTopology(AssignTopologyRequest) returns (AssignTopologyResponse);
+  
+  // Get sync events for observability
+  rpc GetSyncEvents(GetSyncEventsRequest) returns (GetSyncEventsResponse);
+}
+
+// P2P service for direct worker-to-worker communication
+service P2PService {
+  // Transfer tensor data between workers
+  rpc TransferTensor(P2PTensorTransfer) returns (P2PAck);
+  
+  // Bidirectional streaming for AllReduce
+  rpc AllReduceStream(stream P2PTensorTransfer) returns (stream P2PTensorTransfer);
 }

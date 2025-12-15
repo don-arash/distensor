@@ -24,7 +24,7 @@ class ImportRewriter(ast.NodeTransformer):
     TARGET_PACKAGE = "distensor.proto"
 
     def visit_Import(self, node: ast.Import) -> ast.Import | ast.ImportFrom:
-        """Rewrite 'import X_pb2' to 'from distensor.proto_gen import X_pb2'."""
+        """Rewrite 'import X_pb2' to 'from distensor.proto import X_pb2'."""
         new_names = []
         proto_names = []
 
@@ -52,9 +52,8 @@ class ImportRewriter(ast.NodeTransformer):
         """Rewrite 'from X_pb2 import Y' to use absolute path."""
         if node.module and any(
             node.module.endswith(suffix) for suffix in self.PROTO_SUFFIXES
-        ):
-            if not node.module.startswith(self.TARGET_PACKAGE):
-                node.module = f"{self.TARGET_PACKAGE}.{node.module}"
+        ) and not node.module.startswith(self.TARGET_PACKAGE):
+            node.module = f"{self.TARGET_PACKAGE}.{node.module}"
         return node
 
 
