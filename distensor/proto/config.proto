@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// 4D Parallelism configuration
+message ParallelConfig {
+  int32 data_parallel = 1;       // DP: Number of data parallel replicas
+  int32 tensor_parallel = 2;     // TP: Degree of tensor parallelism
+  int32 pipeline_parallel = 3;   // PP: Number of pipeline stages
+  int32 sequence_parallel = 4;   // SP: Sequence dimension parallelism
+  string allreduce_op = 5;       // AllReduce algorithm: ring, tree, butterfly
+}
+
+// Sharding configuration with different control levels
+message ShardingConfig {
+  oneof config {
+    AutoSharding auto = 1;           // Level 0: Fully automatic
+    ShardingHints hints = 2;         // Level 1: User hints
+    StageMapping stage_mapping = 3;  // Level 2: Explicit stage mapping
+    TensorParallelSpec tensor_spec = 4;  // Level 3: Full tensor specs
+  }
+}
+
+// Level 0: Automatic sharding (system decides everything)
+message AutoSharding {
+  // Empty - system makes all decisions
+}
+
+// Level 1: User provides hints for sharding
+message ShardingHints {
+  int32 preferred_stages = 1;
+  float memory_budget_fraction = 2;  // 0.0 to 1.0
+  bool prefer_compute_balance = 3;
+  repeated string layer_patterns = 4;  // Regex patterns for layer grouping
+}
+
+// Level 2: Explicit pipeline stage mapping
+message StageMapping {
+  repeated StageDefinition stages = 1;
+}
+
+// Definition of a single pipeline stage
+message StageDefinition {
+  int32 stage_id = 1;
+  repeated string layer_names = 2;
+  int32 start_layer = 3;
+  int32 end_layer = 4;
+  float estimated_compute_fraction = 5;
+}
+
+// Level 3: Full tensor parallel specifications
+message TensorParallelSpec {
+  repeated TensorShardSpec shard_specs = 1;
+}
+
+// Sharding specification for a single tensor/layer
+message TensorShardSpec {
+  string layer_name = 1;
+  string param_name = 2;
+  ShardDimension shard_dim = 3;
+  int32 num_shards = 4;
+  GatherMode gather_mode = 5;
+}
+
+enum ShardDimension {
+  SHARD_DIMENSION_UNSPECIFIED = 0;
+  SHARD_DIMENSION_ROW = 1;      // Shard along row dimension
+  SHARD_DIMENSION_COLUMN = 2;   // Shard along column dimension
+  SHARD_DIMENSION_NONE = 3;     // No sharding (replicate)
+}
+
+enum GatherMode {
+  GATHER_MODE_UNSPECIFIED = 0;
+  GATHER_MODE_ALL_GATHER = 1;
+  GATHER_MODE_REDUCE_SCATTER = 2;
+  GATHER_MODE_ALL_REDUCE = 3;
+}
+
+// Complete partition plan for a model
+message PartitionPlan {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  repeated StageDefinition stages = 3;
+  repeated TensorShardSpec tensor_specs = 4;
+  repeated WorkerAssignment worker_assignments = 5;
+  VisualizationData visualization = 6;
+}
+
+// Assignment of workers to stages
+message WorkerAssignment {
+  int32 stage_id = 1;
+  repeated WorkerId workers = 2;
+  int32 dp_rank = 3;
+  int32 tp_rank = 4;
+}
+
+// Optional visualization data for debugging
+message VisualizationData {
+  string graph_dot = 1;           // DOT format graph
+  map<string, float> stage_compute = 2;  // Stage -> compute fraction
+  map<string, int64> stage_memory = 3;   // Stage -> memory bytes
+}
+
+// Job configuration settings
+message JobConfig {
+  float timeout_hours = 1;
+  repeated string packages = 2;
+  map<string, string> environment = 3;
+}

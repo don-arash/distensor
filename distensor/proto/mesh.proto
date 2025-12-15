@@ -1,0 +1,127 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+import "config.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Request to query the current mesh state
+message QueryMeshRequest {
+  VersionHeader version = 1;
+  MeshFilter filter = 2;
+}
+
+// Filter criteria for mesh query
+message MeshFilter {
+  repeated string gpu_types = 1;      // Filter by GPU types
+  float min_gpu_memory_gb = 2;        // Minimum GPU memory
+  repeated string regions = 3;         // Filter by regions
+  int32 min_workers = 4;               // Minimum available workers
+}
+
+// Information about the current mesh state
+message MeshInfo {
+  VersionHeader version = 1;
+  int32 total_workers = 2;
+  int32 available_workers = 3;
+  map<string, int32> gpu_breakdown = 4;        // GPU type -> count
+  map<string, int32> region_breakdown = 5;     // Region -> count
+  repeated AvailabilityWindow availability_windows = 6;
+  Timestamp queried_at = 7;
+}
+
+// Time window for worker availability
+message AvailabilityWindow {
+  Timestamp start = 1;
+  Timestamp end = 2;
+  int32 worker_count = 3;
+}
+
+// Request to check availability for a specific configuration
+message CheckAvailabilityRequest {
+  VersionHeader version = 1;
+  ParallelConfig parallel_config = 2;
+  Requirements requirements = 3;
+}
+
+// Resource requirements for job execution
+message Requirements {
+  float min_gpu_memory_gb = 1;
+  repeated string gpu_types = 2;
+  repeated string regions = 3;
+  int32 max_workers = 4;
+}
+
+// Response with availability information
+message Availability {
+  VersionHeader version = 1;
+  bool feasible = 2;
+  int32 worker_count = 3;
+  Duration estimated_wait_time = 4;
+  repeated string issues = 5;
+  float confidence = 6;  // 0.0 to 1.0
+}
+
+// Request for feasible configurations given constraints
+message QueryFeasibleConfigsRequest {
+  VersionHeader version = 1;
+  ModelProfile model_profile = 2;
+  Requirements requirements = 3;
+  float max_cost_per_hour = 4;
+  int32 max_results = 5;
+}
+
+// Profile of the model for feasibility analysis
+message ModelProfile {
+  int64 params_count = 1;
+  int64 memory_bytes = 2;
+  int64 activation_memory_bytes = 3;
+  float estimated_tflops = 4;
+  int32 num_layers = 5;
+  repeated LayerProfile layer_profiles = 6;
+}
+
+// Profile of an individual layer
+message LayerProfile {
+  string name = 1;
+  int64 params_count = 2;
+  int64 memory_bytes = 3;
+  float compute_fraction = 4;  // Fraction of total compute
+}
+
+// Response with feasible configurations
+message FeasibleConfigsResponse {
+  VersionHeader version = 1;
+  repeated FeasibleConfig configs = 2;
+}
+
+// A feasible configuration with estimates
+message FeasibleConfig {
+  ParallelConfig config = 1;
+  float estimated_throughput = 2;    // Samples per second
+  float estimated_cost_per_hour = 3;
+  float confidence = 4;              // 0.0 to 1.0
+  repeated string notes = 5;
+}
+
+// Request for cost estimation
+message EstimateCostRequest {
+  VersionHeader version = 1;
+  ModelProfile model_profile = 2;
+  ParallelConfig parallel_config = 3;
+  int64 num_steps = 4;
+  int32 global_batch_size = 5;
+}
+
+// Cost estimate response
+message CostEstimate {
+  VersionHeader version = 1;
+  float total_cost = 2;
+  Duration estimated_duration = 3;
+  map<string, float> breakdown = 4;  // Resource type -> cost
+  float cost_per_step = 5;
+  float cost_per_sample = 6;
+}

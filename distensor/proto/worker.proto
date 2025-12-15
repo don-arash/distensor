@@ -1,0 +1,180 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Pipeline command for worker execution
+message PipelineCommand {
+  VersionHeader version = 1;
+  oneof command {
+    ForwardMicrobatch forward = 2;
+    BackwardMicrobatch backward = 3;
+    SyncGradients sync = 4;
+    LoadActivations load = 5;
+    SaveActivations save = 6;
+  }
+}
+
+// Forward pass for a microbatch
+message ForwardMicrobatch {
+  int32 micro_batch_id = 1;
+  bytes activations = 2;  // Serialized tensor data
+  int32 source_stage = 3;
+  int32 target_stage = 4;
+  TensorMetadata metadata = 5;
+}
+
+// Backward pass for a microbatch
+message BackwardMicrobatch {
+  int32 micro_batch_id = 1;
+  bytes gradients = 2;  // Serialized tensor data
+  int32 source_stage = 3;
+  int32 target_stage = 4;
+  TensorMetadata metadata = 5;
+}
+
+// Gradient synchronization command
+message SyncGradients {
+  string sync_id = 1;
+  ReductionOp reduction_op = 2;
+  repeated string param_names = 3;
+}
+
+enum ReductionOp {
+  REDUCTION_OP_UNSPECIFIED = 0;
+  REDUCTION_OP_SUM = 1;
+  REDUCTION_OP_MEAN = 2;
+  REDUCTION_OP_MAX = 3;
+  REDUCTION_OP_MIN = 4;
+}
+
+// Load activations from storage
+message LoadActivations {
+  int32 micro_batch_id = 1;
+  string storage_key = 2;
+}
+
+// Save activations to storage
+message SaveActivations {
+  int32 micro_batch_id = 1;
+  string storage_key = 2;
+  bytes activations = 3;
+}
+
+// Result of executing a pipeline command
+message CommandResult {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  bytes output_data = 4;
+  TensorMetadata output_metadata = 5;
+  Duration execution_time = 6;
+}
+
+// Worker registration request
+message RegisterWorkerRequest {
+  VersionHeader version = 1;
+  HardwareProfile hardware_profile = 2;
+  NetworkCapabilities network_capabilities = 3;
+  repeated string supported_dtypes = 4;
+  string worker_version = 5;
+}
+
+// Worker registration response
+message RegisterWorkerResponse {
+  VersionHeader version = 1;
+  WorkerId worker_id = 2;
+  string assigned_region = 3;
+  bool accepted = 4;
+  string rejection_reason = 5;
+  Duration heartbeat_interval = 6;
+}
+
+// Worker status enum
+enum WorkerStatus {
+  WORKER_STATUS_UNSPECIFIED = 0;
+  WORKER_STATUS_IDLE = 1;
+  WORKER_STATUS_BUSY = 2;
+  WORKER_STATUS_DRAINING = 3;
+  WORKER_STATUS_OFFLINE = 4;
+  WORKER_STATUS_ERROR = 5;
+}
+
+// Heartbeat request from worker
+message HeartbeatRequest {
+  VersionHeader version = 1;
+  WorkerId worker_id = 2;
+  WorkerStatus status = 3;
+  JobId current_job = 4;
+  WorkerMetrics metrics = 5;
+}
+
+// Worker metrics for monitoring
+message WorkerMetrics {
+  float gpu_utilization = 1;       // 0.0 to 1.0
+  float memory_utilization = 2;    // 0.0 to 1.0
+  int64 memory_allocated_bytes = 3;
+  float cpu_utilization = 4;       // 0.0 to 1.0
+  int64 network_bytes_sent = 5;
+  int64 network_bytes_recv = 6;
+  int32 active_streams = 7;
+  Timestamp last_activity = 8;
+}
+
+// Heartbeat response to worker
+message HeartbeatResponse {
+  VersionHeader version = 1;
+  bool ack = 2;
+  repeated WorkerCommand commands = 3;
+}
+
+// Commands sent to workers via heartbeat
+message WorkerCommand {
+  oneof command {
+    ShutdownCommand shutdown = 1;
+    DrainCommand drain = 2;
+    ConfigUpdateCommand config_update = 3;
+  }
+}
+
+// Command to shut down the worker
+message ShutdownCommand {
+  string reason = 1;
+  bool graceful = 2;
+  Duration timeout = 3;
+}
+
+// Command to drain the worker (stop accepting new work)
+message DrainCommand {
+  string reason = 1;
+  Duration timeout = 2;
+}
+
+// Command to update worker configuration
+message ConfigUpdateCommand {
+  map<string, string> config = 1;
+}
+
+// Request to load a model shard
+message LoadShardRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  int32 stage_id = 3;
+  string model_path = 4;
+  repeated string layer_names = 5;
+  string dtype = 6;
+}
+
+// Response from loading a model shard
+message LoadShardResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  int64 memory_used_bytes = 4;
+  Duration load_time = 5;
+  map<string, TensorMetadata> loaded_params = 6;
+}

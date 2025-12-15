@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Request for forward-backward pass
+message ForwardBackwardRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  int64 step = 3;
+  BatchMetadata batch_metadata = 4;
+}
+
+// Metadata about a batch (actual data is streamed separately)
+message BatchMetadata {
+  int32 global_batch_size = 1;
+  int32 micro_batch_size = 2;
+  int32 num_micro_batches = 3;
+  int64 sequence_length = 4;
+  repeated TensorMetadata tensor_shapes = 5;
+}
+
+// Result of forward-backward pass
+message LossResult {
+  VersionHeader version = 1;
+  float loss = 2;
+  float gradient_norm = 3;
+  repeated float micro_batch_losses = 4;
+  Attribution attribution = 5;
+  Timing timing = 6;
+  bool success = 7;
+  Error error = 8;
+}
+
+// Attribution of training results to workers and stages
+message Attribution {
+  repeated int32 dp_replicas_used = 1;
+  map<int32, WorkerList> workers_by_stage = 2;
+  map<int32, float> stage_forward_times_ms = 3;
+  map<int32, float> stage_backward_times_ms = 4;
+  repeated DataShardInfo data_shards = 5;
+}
+
+// List of workers for a stage
+message WorkerList {
+  repeated WorkerId workers = 1;
+}
+
+// Information about data shard attribution
+message DataShardInfo {
+  int32 micro_batch_id = 1;
+  int32 dp_rank = 2;
+  WorkerId worker = 3;
+  int64 sample_start_idx = 4;
+  int64 sample_end_idx = 5;
+}
+
+// Timing information for training operations
+message Timing {
+  float total_ms = 1;
+  float forward_ms = 2;
+  float backward_ms = 3;
+  float comm_ms = 4;
+  map<int32, StageTiming> stage_timings = 5;
+}
+
+// Per-stage timing breakdown
+message StageTiming {
+  int32 stage_id = 1;
+  float forward_ms = 2;
+  float backward_ms = 3;
+  float compute_ms = 4;
+  float comm_ms = 5;
+  float wait_ms = 6;
+}
+
+// Request for optimizer step
+message OptimizerStepRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  int64 step = 3;
+  float gradient_clip_norm = 4;
+}
+
+// Response from optimizer step
+message OptimizerStepResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  float gradient_norm_before_clip = 3;
+  float gradient_norm_after_clip = 4;
+  float learning_rate = 5;
+  Error error = 6;
+}
+
+// Request for diagnostics
+message DiagnosticsRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  bool include_gradients = 3;
+  bool include_activations = 4;
+  bool include_weights = 5;
+  bool include_optimizer_state = 6;
+  repeated string layer_patterns = 7;  // Regex patterns to filter layers
+}
+
+// Diagnostics response
+message Diagnostics {
+  VersionHeader version = 1;
+  repeated GradientInfo gradients = 2;
+  repeated ActivationInfo activations = 3;
+  repeated WeightInfo weights = 4;
+  OptimizerStateInfo optimizer_state = 5;
+  MemoryInfo memory = 6;
+}
+
+// Gradient information for a layer
+message GradientInfo {
+  string layer_name = 1;
+  string param_name = 2;
+  TensorMetadata metadata = 3;
+  float norm = 4;
+  float min = 5;
+  float max = 6;
+  float mean = 7;
+  float std = 8;
+  bool has_nan = 9;
+  bool has_inf = 10;
+}
+
+// Activation information for a layer
+message ActivationInfo {
+  string layer_name = 1;
+  TensorMetadata metadata = 2;
+  float norm = 3;
+  float min = 4;
+  float max = 5;
+  float mean = 6;
+  float std = 7;
+}
+
+// Weight information for a layer
+message WeightInfo {
+  string layer_name = 1;
+  string param_name = 2;
+  TensorMetadata metadata = 3;
+  float norm = 4;
+  float min = 5;
+  float max = 6;
+  float mean = 7;
+  float std = 8;
+}
+
+// Optimizer state information
+message OptimizerStateInfo {
+  string optimizer_type = 1;
+  int64 step = 2;
+  map<string, float> hyperparams = 3;
+  int64 state_size_bytes = 4;
+}
+
+// Memory usage information
+message MemoryInfo {
+  int64 allocated_bytes = 1;
+  int64 reserved_bytes = 2;
+  int64 peak_allocated_bytes = 3;
+  map<string, int64> by_category = 4;  // e.g., "weights", "activations", "gradients"
+}

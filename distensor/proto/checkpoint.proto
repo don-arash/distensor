@@ -1,0 +1,163 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+import "config.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Request to save a checkpoint
+message SaveCheckpointRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  int64 step = 3;
+  string destination_path = 4;
+  CheckpointOptions options = 5;
+}
+
+// Options for checkpoint saving
+message CheckpointOptions {
+  bool save_optimizer_state = 1;
+  bool save_scheduler_state = 2;
+  bool async_save = 3;
+  CompressionType compression = 4;
+  int32 num_shards = 5;
+}
+
+enum CompressionType {
+  COMPRESSION_TYPE_UNSPECIFIED = 0;
+  COMPRESSION_TYPE_NONE = 1;
+  COMPRESSION_TYPE_GZIP = 2;
+  COMPRESSION_TYPE_LZ4 = 3;
+  COMPRESSION_TYPE_ZSTD = 4;
+}
+
+// Response from saving a checkpoint
+message SaveCheckpointResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  repeated ShardLocation shard_locations = 4;
+  CheckpointManifest manifest = 5;
+  Duration save_duration = 6;
+  int64 total_bytes = 7;
+}
+
+// Location of a checkpoint shard
+message ShardLocation {
+  int32 shard_id = 1;
+  string path = 2;
+  int64 size_bytes = 3;
+  string checksum = 4;
+  int32 stage_id = 5;
+  int32 dp_rank = 6;
+}
+
+// Request to load a checkpoint
+message LoadCheckpointRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  string source_path = 3;
+  bool load_optimizer_state = 4;
+  bool load_scheduler_state = 5;
+  bool strict = 6;  // Fail if keys don't match exactly
+}
+
+// Response from loading a checkpoint
+message LoadCheckpointResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  repeated ShardAssignment shard_assignments = 4;
+  int64 step = 5;
+  Duration load_duration = 6;
+  repeated string missing_keys = 7;
+  repeated string unexpected_keys = 8;
+}
+
+// Assignment of shard to worker
+message ShardAssignment {
+  int32 shard_id = 1;
+  WorkerId worker = 2;
+  string path = 3;
+  ShardLoadStatus status = 4;
+}
+
+enum ShardLoadStatus {
+  SHARD_LOAD_STATUS_UNSPECIFIED = 0;
+  SHARD_LOAD_STATUS_PENDING = 1;
+  SHARD_LOAD_STATUS_LOADING = 2;
+  SHARD_LOAD_STATUS_LOADED = 3;
+  SHARD_LOAD_STATUS_FAILED = 4;
+}
+
+// Checkpoint manifest containing all metadata
+message CheckpointManifest {
+  VersionHeader version = 1;
+  int64 step = 2;
+  Timestamp created_at = 3;
+  ModelCheckpointInfo model_info = 4;
+  repeated ShardInfo shard_files = 5;
+  repeated ShardInfo optimizer_state_files = 6;
+  map<string, string> metadata = 7;
+}
+
+// Information about the model in the checkpoint
+message ModelCheckpointInfo {
+  string model_class = 1;
+  int64 params_count = 2;
+  ParallelConfig parallel_config = 3;
+  ShardingConfig sharding_config = 4;
+  map<string, string> model_config = 5;
+}
+
+// Information about a shard file
+message ShardInfo {
+  string filename = 1;
+  int64 size_bytes = 2;
+  string checksum = 3;
+  int32 stage_id = 4;
+  int32 dp_rank = 5;
+  int32 tp_rank = 6;
+  repeated string param_keys = 7;
+}
+
+// Request to list available checkpoints
+message ListCheckpointsRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  string path_prefix = 3;
+  int32 max_results = 4;
+}
+
+// Response with list of checkpoints
+message ListCheckpointsResponse {
+  VersionHeader version = 1;
+  repeated CheckpointSummary checkpoints = 2;
+}
+
+// Summary of a checkpoint
+message CheckpointSummary {
+  string path = 1;
+  int64 step = 2;
+  Timestamp created_at = 3;
+  int64 total_size_bytes = 4;
+  int32 num_shards = 5;
+  bool has_optimizer_state = 6;
+}
+
+// Request to delete a checkpoint
+message DeleteCheckpointRequest {
+  VersionHeader version = 1;
+  string path = 2;
+}
+
+// Response from deleting a checkpoint
+message DeleteCheckpointResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  int64 bytes_deleted = 4;
+}

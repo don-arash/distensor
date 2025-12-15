@@ -1,0 +1,200 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+import "config.proto";
+import "mesh.proto";
+import "training.proto";
+import "worker.proto";
+import "checkpoint.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Service for mesh discovery and querying
+service MeshService {
+  // Query the current state of the mesh
+  rpc QueryMesh(QueryMeshRequest) returns (MeshInfo);
+  
+  // Check if a configuration is feasible
+  rpc CheckAvailability(CheckAvailabilityRequest) returns (Availability);
+  
+  // Get feasible configurations for a model
+  rpc QueryFeasibleConfigs(QueryFeasibleConfigsRequest) returns (FeasibleConfigsResponse);
+  
+  // Estimate cost for a training run
+  rpc EstimateCost(EstimateCostRequest) returns (CostEstimate);
+}
+
+// Service for job management
+service JobService {
+  // Submit a new training job
+  rpc SubmitJob(SubmitJobRequest) returns (SubmitJobResponse);
+  
+  // Get the status of a job
+  rpc GetJobStatus(GetJobStatusRequest) returns (JobStatus);
+  
+  // Cancel a running job
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+  
+  // List jobs (with optional filtering)
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+}
+
+// Request to submit a job
+message SubmitJobRequest {
+  VersionHeader version = 1;
+  ParallelConfig parallel_config = 2;
+  ShardingConfig sharding_config = 3;
+  Requirements requirements = 4;
+  JobConfig job_config = 5;
+  string model_path = 6;
+  string weights_path = 7;
+}
+
+// Response from job submission
+message SubmitJobResponse {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  bool accepted = 3;
+  string rejection_reason = 4;
+  PartitionPlan partition_plan = 5;
+  Duration estimated_start_time = 6;
+}
+
+// Request to get job status
+message GetJobStatusRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+}
+
+// Job status information
+message JobStatus {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  JobState state = 3;
+  int64 current_step = 4;
+  int64 total_steps = 5;
+  float progress = 6;  // 0.0 to 1.0
+  Timestamp started_at = 7;
+  Duration elapsed = 8;
+  Duration estimated_remaining = 9;
+  repeated WorkerStatus worker_statuses = 10;
+  Error error = 11;
+}
+
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_PENDING = 1;
+  JOB_STATE_STARTING = 2;
+  JOB_STATE_RUNNING = 3;
+  JOB_STATE_PAUSED = 4;
+  JOB_STATE_COMPLETING = 5;
+  JOB_STATE_COMPLETED = 6;
+  JOB_STATE_FAILED = 7;
+  JOB_STATE_CANCELLED = 8;
+}
+
+// Request to cancel a job
+message CancelJobRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  string reason = 3;
+  bool force = 4;
+}
+
+// Response from job cancellation
+message CancelJobResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  JobState final_state = 4;
+}
+
+// Request to list jobs
+message ListJobsRequest {
+  VersionHeader version = 1;
+  repeated JobState states = 2;  // Filter by states
+  int32 max_results = 3;
+  string page_token = 4;
+}
+
+// Response with list of jobs
+message ListJobsResponse {
+  VersionHeader version = 1;
+  repeated JobSummary jobs = 2;
+  string next_page_token = 3;
+}
+
+// Summary of a job
+message JobSummary {
+  JobId job_id = 1;
+  JobState state = 2;
+  Timestamp created_at = 3;
+  int64 current_step = 4;
+  int64 total_steps = 5;
+}
+
+// Service for training operations
+service TrainingService {
+  // Execute forward-backward pass
+  rpc ForwardBackward(ForwardBackwardRequest) returns (LossResult);
+  
+  // Execute optimizer step
+  rpc OptimizerStep(OptimizerStepRequest) returns (OptimizerStepResponse);
+  
+  // Get diagnostics for debugging
+  rpc GetDiagnostics(DiagnosticsRequest) returns (Diagnostics);
+  
+  // Stream training metrics
+  rpc StreamMetrics(StreamMetricsRequest) returns (stream TrainingMetrics);
+}
+
+// Request to stream training metrics
+message StreamMetricsRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  int32 interval_ms = 3;
+}
+
+// Streaming training metrics
+message TrainingMetrics {
+  int64 step = 1;
+  float loss = 2;
+  float learning_rate = 3;
+  float gradient_norm = 4;
+  float throughput_samples_per_sec = 5;
+  Timestamp timestamp = 6;
+  map<string, float> custom_metrics = 7;
+}
+
+// Service for checkpoint operations
+service CheckpointService {
+  // Save a checkpoint
+  rpc SaveCheckpoint(SaveCheckpointRequest) returns (SaveCheckpointResponse);
+  
+  // Load a checkpoint
+  rpc LoadCheckpoint(LoadCheckpointRequest) returns (LoadCheckpointResponse);
+  
+  // List available checkpoints
+  rpc ListCheckpoints(ListCheckpointsRequest) returns (ListCheckpointsResponse);
+  
+  // Delete a checkpoint
+  rpc DeleteCheckpoint(DeleteCheckpointRequest) returns (DeleteCheckpointResponse);
+}
+
+// Service that workers implement
+service WorkerService {
+  // Execute pipeline commands (bidirectional streaming)
+  rpc ExecuteCommand(stream PipelineCommand) returns (stream CommandResult);
+  
+  // Load a model shard onto the worker
+  rpc LoadModelShard(LoadShardRequest) returns (LoadShardResponse);
+  
+  // Heartbeat for health checking
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  
+  // Stream heartbeats (for long-lived connections)
+  rpc StreamHeartbeat(stream HeartbeatRequest) returns (stream HeartbeatResponse);
+}

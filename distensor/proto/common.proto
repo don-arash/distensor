@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package distensor;
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// Protocol version: (major << 16) | minor
+// Current: 1.0 = 0x00010000 = 65536
+message VersionHeader {
+  uint32 protocol_version = 1;
+}
+
+// UTC timestamp with nanosecond precision
+message Timestamp {
+  int64 seconds = 1;  // Unix epoch seconds
+  int32 nanos = 2;    // Nanoseconds [0, 999999999]
+}
+
+// Duration with nanosecond precision
+message Duration {
+  int64 seconds = 1;
+  int32 nanos = 2;  // Nanoseconds [0, 999999999]
+}
+
+// Unique worker identifier
+message WorkerId {
+  string uuid = 1;  // UUID v4 format
+}
+
+// Unique job identifier
+message JobId {
+  string uuid = 1;  // UUID v4 format
+}
+
+// Tensor metadata for shape, dtype, device
+message TensorMetadata {
+  repeated int64 shape = 1;
+  string dtype = 2;       // e.g., "float32", "bfloat16"
+  string device = 3;      // e.g., "cuda:0", "cpu"
+  int64 numel = 4;        // Total number of elements
+  int64 size_bytes = 5;   // Size in bytes
+}
+
+// Structured error with code, message, and details
+message Error {
+  ErrorCode code = 1;
+  string message = 2;
+  map<string, string> details = 3;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_INVALID_ARGUMENT = 1;
+  ERROR_CODE_NOT_FOUND = 2;
+  ERROR_CODE_ALREADY_EXISTS = 3;
+  ERROR_CODE_PERMISSION_DENIED = 4;
+  ERROR_CODE_RESOURCE_EXHAUSTED = 5;
+  ERROR_CODE_FAILED_PRECONDITION = 6;
+  ERROR_CODE_ABORTED = 7;
+  ERROR_CODE_OUT_OF_RANGE = 8;
+  ERROR_CODE_UNIMPLEMENTED = 9;
+  ERROR_CODE_INTERNAL = 10;
+  ERROR_CODE_UNAVAILABLE = 11;
+  ERROR_CODE_DATA_LOSS = 12;
+  ERROR_CODE_CONFIGURATION = 13;
+  ERROR_CODE_COMMUNICATION = 14;
+  ERROR_CODE_CHECKPOINT = 15;
+  ERROR_CODE_MESH = 16;
+  ERROR_CODE_JOB = 17;
+  ERROR_CODE_VALIDATION = 18;
+}
+
+// Hardware profile for workers
+message HardwareProfile {
+  string gpu_type = 1;        // e.g., "A100", "H100"
+  int32 gpu_count = 2;
+  int64 gpu_memory_bytes = 3;
+  int64 ram_bytes = 4;
+  int32 cpu_cores = 5;
+  string architecture = 6;    // e.g., "x86_64", "arm64"
+}
+
+// Network capabilities for workers
+message NetworkCapabilities {
+  int64 bandwidth_gbps = 1;
+  int32 latency_ms = 2;
+  bool rdma_enabled = 3;
+  string region = 4;
+}

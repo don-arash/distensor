@@ -151,3 +151,9 @@ secrets/
 
 # distensor cache
 .distensor_cache/
+
+# Generated protobuf files (in distensor/proto/)
+distensor/proto/*_pb2.py
+distensor/proto/*_pb2.pyi
+distensor/proto/*_pb2_grpc.py
+distensor/proto/*_pb2_grpc.pyi

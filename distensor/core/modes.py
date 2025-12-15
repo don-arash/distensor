@@ -130,7 +130,7 @@ class ProductionBackend(ModeBackend):
 
 def get_backend_for_mode(mode: Mode) -> ModeBackend:
     """Get the appropriate backend for a given mode."""
-    backends = {
+    backends: dict[Mode, type[ModeBackend]] = {
         Mode.LOCAL: LocalBackend,
         Mode.LOCAL_DISTRIBUTED: LocalDistributedBackend,
         Mode.LOCAL_WORKERS: LocalWorkersBackend,
