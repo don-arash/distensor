@@ -1,0 +1,28 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install iproute2 and iptables for network shaping
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    iproute2 \
+    iptables \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+COPY pyproject.toml .
+RUN pip install --no-cache-dir grpcio grpcio-tools protobuf
+
+# Copy the distensor package and sandbox
+COPY distensor/ distensor/
+COPY sandbox/ sandbox/
+
+# Ensure sandbox is in Python path
+ENV PYTHONPATH=/app
+
+EXPOSE 50051
+
+HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
+    CMD python -c "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)" || exit 1
+
+CMD ["python", "-m", "sandbox.coordinator.server", "--port", "50051"]
+
