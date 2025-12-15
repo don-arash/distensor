@@ -281,4 +281,3 @@ def partition_plan_from_proto(pb: "config_pb2.PartitionPlan") -> PartitionPlan:
         stage_compute=stage_compute,
         stage_memory=stage_memory,
     )
-

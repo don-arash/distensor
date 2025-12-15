@@ -220,4 +220,3 @@ def get_node_module_name(node: "fx.Node") -> str | None:
     if node.op == "call_module":
         return str(node.target)
     return None
-

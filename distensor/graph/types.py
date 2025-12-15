@@ -187,4 +187,3 @@ class PartitionPlan:
     def num_stages(self) -> int:
         """Number of pipeline stages."""
         return len(self.stages)
-

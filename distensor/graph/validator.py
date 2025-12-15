@@ -300,4 +300,3 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
     escaped = escaped.replace(r"\*", ".*")
     escaped = escaped.replace(r"\?", ".")
     return re.compile(f"^{escaped}$")
-

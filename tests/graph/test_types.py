@@ -77,9 +77,7 @@ class StageMappingTest(absltest.TestCase):
         self.assertIsNone(mapping.get_stage_for_module("nonexistent"))
 
     def test_to_dict(self) -> None:
-        mapping = StageMapping(
-            stages=(StageDefinition(stage_id=0, layer_names=("layer1",)),)
-        )
+        mapping = StageMapping(stages=(StageDefinition(stage_id=0, layer_names=("layer1",)),))
 
         d = mapping.to_dict()
         self.assertEqual(len(d["stages"]), 1)
@@ -135,9 +133,7 @@ class TensorParallelSpecTest(absltest.TestCase):
         self.assertEqual(len(spec.shard_specs), 2)
 
     def test_to_dict(self) -> None:
-        spec = TensorParallelSpec(
-            shard_specs=(TensorShardSpec(layer_name="test"),)
-        )
+        spec = TensorParallelSpec(shard_specs=(TensorShardSpec(layer_name="test"),))
 
         d = spec.to_dict()
         self.assertEqual(len(d["shard_specs"]), 1)
@@ -232,4 +228,3 @@ class EnumTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

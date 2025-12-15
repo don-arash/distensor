@@ -306,4 +306,3 @@ def estimate_node_resources(
         flops = 5 * num_elements
 
     return flops, memory_bytes
-

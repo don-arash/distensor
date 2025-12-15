@@ -97,9 +97,7 @@ class GraphAnalyzer:
 
         # Collect parameter info
         parameter_shapes = self._collect_parameters()
-        total_params = sum(
-            self._shape_numel(shape) for shape in parameter_shapes.values()
-        )
+        total_params = sum(self._shape_numel(shape) for shape in parameter_shapes.values())
 
         # Analyze nodes
         nodes, shapes = self._analyze_nodes(example_input, dtype)
@@ -337,4 +335,3 @@ class GraphAnalyzer:
         for dim in shape:
             result *= dim
         return result
-

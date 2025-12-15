@@ -106,15 +106,11 @@ def _get_suggestion(error_msg: str, error_type: str) -> str | None:
         )
 
     if error_type == "TypeError":
-        return (
-            "Type mismatch during tracing. "
-            "Ensure all operations use tensors or supported types."
-        )
+        return "Type mismatch during tracing. Ensure all operations use tensors or supported types."
 
     if "meta" in error_lower:
         return (
-            "Model may have tensors on meta device. "
-            "Ensure model is on CPU or CUDA before tracing."
+            "Model may have tensors on meta device. Ensure model is on CPU or CUDA before tracing."
         )
 
     return None
@@ -184,4 +180,3 @@ def get_graph_signature(graph_module: fx.GraphModule) -> dict[str, Any]:
         "outputs": outputs,
         "num_nodes": len(graph.nodes),
     }
-
