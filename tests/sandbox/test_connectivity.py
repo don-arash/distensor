@@ -14,6 +14,7 @@ REQUIRE_RUNNING_SANDBOX = os.environ.get("SANDBOX_RUNNING", "0") == "1"
 class ConnectivityTest(absltest.TestCase):
     def test_connect_to_coordinator(self) -> None:
         from distensor.comm import ClientConfig, ClientManager
+
         config = ClientConfig(endpoint="localhost:50051", insecure=True)
         manager = ClientManager(config=config)
 
@@ -95,4 +96,3 @@ class JobServiceConnectivityTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

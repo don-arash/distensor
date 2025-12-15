@@ -188,9 +188,7 @@ class TrainingTypesRoundtripTest(absltest.TestCase):
         self.assertTrue(restored.success)
 
     def test_attribution_roundtrip(self) -> None:
-        worker_list = training_pb2.WorkerList(
-            workers=[common_pb2.WorkerId(uuid="worker-1")]
-        )
+        worker_list = training_pb2.WorkerList(workers=[common_pb2.WorkerId(uuid="worker-1")])
         original = training_pb2.Attribution(
             dp_replicas_used=[0, 1, 2, 3],
             workers_by_stage={0: worker_list},

@@ -35,9 +35,7 @@ class CheckpointRegistry:
         self._lock = threading.Lock()
 
     def save(self, path: str, step: int, has_optimizer_state: bool = True) -> CheckpointRecord:
-        record = CheckpointRecord(
-            path=path, step=step, has_optimizer_state=has_optimizer_state
-        )
+        record = CheckpointRecord(path=path, step=step, has_optimizer_state=has_optimizer_state)
         with self._lock:
             self._checkpoints[path] = record
         return record
@@ -97,9 +95,7 @@ class CheckpointServiceImpl(CheckpointServiceServicer):
             load_duration=Duration(seconds=1),
         )
 
-    def ListCheckpoints(
-        self, request: ListCheckpointsRequest, context
-    ) -> ListCheckpointsResponse:
+    def ListCheckpoints(self, request: ListCheckpointsRequest, context) -> ListCheckpointsResponse:
         del context  # unused
         records = self._registry.list_all(request.path_prefix)
         max_results = request.max_results if request.max_results > 0 else 100
@@ -127,4 +123,3 @@ class CheckpointServiceImpl(CheckpointServiceServicer):
             success=bytes_deleted > 0,
             bytes_deleted=bytes_deleted,
         )
-

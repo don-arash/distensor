@@ -97,9 +97,7 @@ class ClientManager:
             if self.config.insecure:
                 self._channel = create_insecure_channel(self.config.endpoint)
             else:
-                self._channel = create_secure_channel(
-                    self.config.endpoint, self.config.tls_config
-                )
+                self._channel = create_secure_channel(self.config.endpoint, self.config.tls_config)
             return self._channel
 
     def _get_metadata(self) -> list[tuple[str, str]]:
@@ -348,9 +346,7 @@ class CheckpointClient:
 
         return retry_call(call, self._manager._retry_config())
 
-    def list_checkpoints(
-        self, request: ListCheckpointsRequest
-    ) -> ListCheckpointsResponse:
+    def list_checkpoints(self, request: ListCheckpointsRequest) -> ListCheckpointsResponse:
         request.version.CopyFrom(make_version_header())
 
         def call() -> ListCheckpointsResponse:
@@ -362,9 +358,7 @@ class CheckpointClient:
 
         return retry_call(call, self._manager._retry_config())
 
-    def delete_checkpoint(
-        self, request: DeleteCheckpointRequest
-    ) -> DeleteCheckpointResponse:
+    def delete_checkpoint(self, request: DeleteCheckpointRequest) -> DeleteCheckpointResponse:
         request.version.CopyFrom(make_version_header())
 
         def call() -> DeleteCheckpointResponse:
@@ -375,4 +369,3 @@ class CheckpointClient:
             )
 
         return retry_call(call, self._manager._retry_config(), idempotent=False)
-

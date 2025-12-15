@@ -315,4 +315,3 @@ class LocalSocketTransport(Transport):
             for conn in self._connections:
                 conn.close()
             self._connections.clear()
-

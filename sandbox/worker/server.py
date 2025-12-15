@@ -152,12 +152,25 @@ class WorkerServer:
 
 def main() -> None:
     import argparse
+
     parser = argparse.ArgumentParser(description="Sandbox Worker Server")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Port to listen on")
     parser.add_argument("--worker-id", type=str, default=None, help="Worker ID")
-    parser.add_argument("--gpu-type", type=str, default=os.getenv("GPU_TYPE", "A100"), help="GPU type")
-    parser.add_argument("--gpu-memory", type=float, default=float(os.getenv("GPU_MEMORY_GB", "40")), help="GPU memory GB")
-    parser.add_argument("--coordinator", type=str, default=os.getenv("COORDINATOR_ENDPOINT"), help="Coordinator endpoint")
+    parser.add_argument(
+        "--gpu-type", type=str, default=os.getenv("GPU_TYPE", "A100"), help="GPU type"
+    )
+    parser.add_argument(
+        "--gpu-memory",
+        type=float,
+        default=float(os.getenv("GPU_MEMORY_GB", "40")),
+        help="GPU memory GB",
+    )
+    parser.add_argument(
+        "--coordinator",
+        type=str,
+        default=os.getenv("COORDINATOR_ENDPOINT"),
+        help="Coordinator endpoint",
+    )
     args = parser.parse_args()
 
     server = WorkerServer(
@@ -183,4 +196,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

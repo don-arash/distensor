@@ -119,4 +119,3 @@ def redact_credentials(text: str, credentials: Credentials | None) -> str:
     if not credentials:
         return text
     return text.replace(credentials.api_key, "***REDACTED***")
-

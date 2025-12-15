@@ -33,15 +33,9 @@ class CoordinatorServer:
 
         self._server = grpc.server(futures.ThreadPoolExecutor(max_workers=max_workers))
 
-        add_MeshServiceServicer_to_server(
-            MeshServiceImpl(self.worker_registry), self._server
-        )
-        add_JobServiceServicer_to_server(
-            JobServiceImpl(self.job_registry), self._server
-        )
-        add_TrainingServiceServicer_to_server(
-            TrainingServiceImpl(self.job_registry), self._server
-        )
+        add_MeshServiceServicer_to_server(MeshServiceImpl(self.worker_registry), self._server)
+        add_JobServiceServicer_to_server(JobServiceImpl(self.job_registry), self._server)
+        add_TrainingServiceServicer_to_server(TrainingServiceImpl(self.job_registry), self._server)
         add_CheckpointServiceServicer_to_server(
             CheckpointServiceImpl(self.checkpoint_registry), self._server
         )
@@ -61,16 +55,20 @@ class CoordinatorServer:
         self._server.stop(grace)
         self._stop_event.set()
 
-    def register_worker(self, worker_id: str, gpu_type: str = "A100", region: str = "us-east") -> None:
+    def register_worker(
+        self, worker_id: str, gpu_type: str = "A100", region: str = "us-east"
+    ) -> None:
         from sandbox.coordinator.mesh_service import WorkerInfo
-        self.worker_registry.register(worker_id, WorkerInfo(
-            worker_id=worker_id, gpu_type=gpu_type, region=region
-        ))
+
+        self.worker_registry.register(
+            worker_id, WorkerInfo(worker_id=worker_id, gpu_type=gpu_type, region=region)
+        )
         logger.info(f"Worker registered: {worker_id}")
 
 
 def main() -> None:
     import argparse
+
     parser = argparse.ArgumentParser(description="Sandbox Coordinator Server")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Port to listen on")
     args = parser.parse_args()
@@ -92,4 +90,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

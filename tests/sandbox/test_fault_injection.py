@@ -14,6 +14,7 @@ REQUIRE_RUNNING_SANDBOX = os.environ.get("SANDBOX_RUNNING", "0") == "1"
 class WorkerFaultInjectionTest(absltest.TestCase):
     def setUp(self) -> None:
         from sandbox.harness import MeshHarness
+
         self.harness = MeshHarness()
 
     def test_get_worker_containers(self) -> None:
@@ -30,6 +31,7 @@ class WorkerFaultInjectionTest(absltest.TestCase):
             self.skipTest("No workers found")
 
         import time
+
         initial_count = len(workers)
         worker_name = workers[0].name
 
@@ -48,6 +50,7 @@ class WorkerFaultInjectionTest(absltest.TestCase):
 class CoordinatorFaultInjectionTest(absltest.TestCase):
     def setUp(self) -> None:
         from sandbox.harness import MeshHarness
+
         self.harness = MeshHarness()
 
     def test_coordinator_restart(self) -> None:
@@ -58,6 +61,7 @@ class CoordinatorFaultInjectionTest(absltest.TestCase):
         self.harness.restart_coordinator()
 
         import time
+
         time.sleep(3)
 
         coord_after = self.harness.get_coordinator_container()
@@ -67,4 +71,3 @@ class CoordinatorFaultInjectionTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

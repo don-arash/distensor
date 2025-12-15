@@ -40,11 +40,17 @@ class MeshHarness:
         compose_file = str(self._config.compose_file)
 
         cmd = [
-            "docker", "compose",
-            "-f", compose_file,
-            "-p", self._config.project_name,
-            "up", "-d", "--build",
-            "--scale", f"worker={workers}",
+            "docker",
+            "compose",
+            "-f",
+            compose_file,
+            "-p",
+            self._config.project_name,
+            "up",
+            "-d",
+            "--build",
+            "--scale",
+            f"worker={workers}",
         ]
         subprocess.run(cmd, check=True, capture_output=True)
         self._running = True
@@ -52,10 +58,15 @@ class MeshHarness:
     def down(self) -> None:
         compose_file = str(self._config.compose_file)
         cmd = [
-            "docker", "compose",
-            "-f", compose_file,
-            "-p", self._config.project_name,
-            "down", "-v", "--remove-orphans",
+            "docker",
+            "compose",
+            "-f",
+            compose_file,
+            "-p",
+            self._config.project_name,
+            "down",
+            "-v",
+            "--remove-orphans",
         ]
         subprocess.run(cmd, check=True, capture_output=True)
         self._running = False
@@ -74,9 +85,7 @@ class MeshHarness:
                     time.sleep(self._config.health_check_interval)
                     continue
 
-                all_healthy = all(
-                    c.status == "running" for c in containers
-                )
+                all_healthy = all(c.status == "running" for c in containers)
                 if all_healthy:
                     time.sleep(0.5)
                     return True
@@ -86,7 +95,9 @@ class MeshHarness:
 
         return False
 
-    def _get_containers(self, name_filter: str | None = None, all_states: bool = False) -> list[Container]:
+    def _get_containers(
+        self, name_filter: str | None = None, all_states: bool = False
+    ) -> list[Container]:
         client = self._get_client()
         filters = {"label": f"com.docker.compose.project={self._config.project_name}"}
         if name_filter:
@@ -225,4 +236,3 @@ class MeshHarness:
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.down()
-

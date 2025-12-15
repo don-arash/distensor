@@ -123,7 +123,9 @@ def _parse_stun_response(data: bytes) -> tuple[str, int]:
         attr_type, attr_len = struct.unpack(">HH", data[offset : offset + 4])
         offset += 4
 
-        is_mapped_addr = attr_type in (0x0001, 0x0020) and attr_len >= 8 and data[offset + 1] == 0x01
+        is_mapped_addr = (
+            attr_type in (0x0001, 0x0020) and attr_len >= 8 and data[offset + 1] == 0x01
+        )
         if is_mapped_addr:
             port = struct.unpack(">H", data[offset + 2 : offset + 4])[0]
             ip_bytes = data[offset + 4 : offset + 8]
@@ -407,4 +409,3 @@ class P2PManager:
             return None
         finally:
             sock.close()
-

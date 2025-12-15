@@ -59,7 +59,8 @@ class WorkerRegistry:
         now = time.time()
         with self._lock:
             return [
-                w for w in self._workers.values()
+                w
+                for w in self._workers.values()
                 if (now - w.last_heartbeat) < stale_threshold and w.status == "idle"
             ]
 
@@ -130,7 +131,11 @@ class MeshServiceImpl(MeshServiceServicer):
         return CostEstimate(
             total_cost=cost_per_hour * estimated_hours,
             cost_per_step=cost_per_hour / 1000.0,
-            cost_per_sample=cost_per_hour / (1000.0 * request.global_batch_size) if request.global_batch_size else 0,
-            breakdown={"compute": cost_per_hour * estimated_hours * 0.8, "network": cost_per_hour * estimated_hours * 0.2},
+            cost_per_sample=cost_per_hour / (1000.0 * request.global_batch_size)
+            if request.global_batch_size
+            else 0,
+            breakdown={
+                "compute": cost_per_hour * estimated_hours * 0.8,
+                "network": cost_per_hour * estimated_hours * 0.2,
+            },
         )
-

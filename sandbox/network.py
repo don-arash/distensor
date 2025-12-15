@@ -155,4 +155,3 @@ class NetworkController:
         for c in containers:
             clear_shaping(c)
             clear_iptables(c)
-

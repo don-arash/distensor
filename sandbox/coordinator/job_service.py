@@ -123,4 +123,3 @@ class JobServiceImpl(JobServiceServicer):
             for j in jobs
         ]
         return ListJobsResponse(jobs=summaries)
-

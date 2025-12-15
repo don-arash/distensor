@@ -12,6 +12,7 @@ SKIP_DOCKER = os.environ.get("SKIP_DOCKER_TESTS", "0") == "1"
 class HarnessConfigTest(absltest.TestCase):
     def test_default_config(self) -> None:
         from sandbox.harness import HarnessConfig
+
         config = HarnessConfig()
         self.assertEqual(config.coordinator_port, 50051)
         self.assertEqual(config.default_workers, 2)
@@ -19,6 +20,7 @@ class HarnessConfigTest(absltest.TestCase):
 
     def test_custom_config(self) -> None:
         from sandbox.harness import HarnessConfig
+
         config = HarnessConfig(
             coordinator_port=50052,
             default_workers=4,
@@ -33,6 +35,7 @@ class HarnessConfigTest(absltest.TestCase):
 class HarnessCreationTest(absltest.TestCase):
     def test_create_harness(self) -> None:
         from sandbox.harness import HarnessConfig, MeshHarness
+
         config = HarnessConfig()
         harness = MeshHarness(config)
         self.assertIsNotNone(harness)
@@ -40,10 +43,10 @@ class HarnessCreationTest(absltest.TestCase):
 
     def test_harness_not_running_initially(self) -> None:
         from sandbox.harness import MeshHarness
+
         harness = MeshHarness()
         self.assertFalse(harness.is_running())
 
 
 if __name__ == "__main__":
     absltest.main()
-

@@ -13,6 +13,7 @@ REQUIRE_RUNNING_SANDBOX = os.environ.get("SANDBOX_RUNNING", "0") == "1"
 class NetworkConfigTest(absltest.TestCase):
     def test_network_config_defaults(self) -> None:
         from sandbox.network import NetworkConfig
+
         config = NetworkConfig()
         self.assertEqual(config.latency_ms, 0)
         self.assertEqual(config.bandwidth_kbps, 0)
@@ -21,6 +22,7 @@ class NetworkConfigTest(absltest.TestCase):
 
     def test_network_config_custom(self) -> None:
         from sandbox.network import NetworkConfig
+
         config = NetworkConfig(
             latency_ms=50,
             bandwidth_kbps=1000,
@@ -38,6 +40,7 @@ class NetworkConfigTest(absltest.TestCase):
 class NetworkShapingTest(absltest.TestCase):
     def setUp(self) -> None:
         from sandbox.harness import MeshHarness
+
         self.harness = MeshHarness()
 
     def tearDown(self) -> None:
@@ -73,6 +76,7 @@ class NetworkShapingTest(absltest.TestCase):
 class NetworkPartitionTest(absltest.TestCase):
     def setUp(self) -> None:
         from sandbox.harness import MeshHarness
+
         self.harness = MeshHarness()
 
     def tearDown(self) -> None:
@@ -91,4 +95,3 @@ class NetworkPartitionTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

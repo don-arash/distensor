@@ -77,9 +77,7 @@ class TrainingServiceImpl(TrainingServiceServicer):
             ),
         )
 
-    def StreamMetrics(
-        self, request: StreamMetricsRequest, context
-    ) -> Iterator[TrainingMetrics]:
+    def StreamMetrics(self, request: StreamMetricsRequest, context) -> Iterator[TrainingMetrics]:
         interval_s = (request.interval_ms or 1000) / 1000.0
         step = 0
         while context.is_active():
@@ -93,4 +91,3 @@ class TrainingServiceImpl(TrainingServiceServicer):
                 throughput_samples_per_sec=100.0 + random.gauss(0, 10),
             )
             time.sleep(interval_s)
-
