@@ -1,0 +1,46 @@
+version: "3.8"
+
+services:
+  coordinator:
+    image: distensor/coordinator:latest
+    ports:
+      - "50051:50051"
+    networks:
+      - mesh_net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  worker:
+    image: distensor/worker:latest
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+    networks:
+      - mesh_net
+    deploy:
+      replicas: 4
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+
+networks:
+  mesh_net:
+    driver: overlay
+    attachable: true
+

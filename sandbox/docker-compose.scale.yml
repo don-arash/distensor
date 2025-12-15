@@ -1,0 +1,80 @@
+services:
+  coordinator:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.coordinator
+    container_name: distensor_coordinator
+    ports:
+      - "50051:50051"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    healthcheck:
+      test: ["CMD", "python", "-c", "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    deploy:
+      replicas: 4
+
+  worker_h100:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - GPU_TYPE=H100
+      - GPU_MEMORY_GB=80
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+
+  worker_4090:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - GPU_TYPE=RTX4090
+      - GPU_MEMORY_GB=24
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+
+networks:
+  mesh_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
