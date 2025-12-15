@@ -22,6 +22,8 @@ class HarnessConfig:
     default_workers: int = 2
     startup_timeout: float = 30.0
     health_check_interval: float = 0.5
+    use_existing: bool = True  # Use existing containers if already running
+    use_scale: bool = True  # Use --scale flag (False for explicit worker services)
 
 
 class MeshHarness:
@@ -29,13 +31,28 @@ class MeshHarness:
         self._config = config or HarnessConfig()
         self._client: docker.DockerClient | None = None
         self._running = False
+        self._started_by_us = False  # Track if we started containers
 
     def _get_client(self) -> docker.DockerClient:
         if self._client is None:
             self._client = docker.from_env()
         return self._client
 
+    def _containers_running(self) -> bool:
+        """Check if containers are already running."""
+        try:
+            containers = self._get_containers()
+            return len(containers) > 0 and all(c.status == "running" for c in containers)
+        except Exception:
+            return False
+
     def up(self, workers: int | None = None) -> None:
+        # Check if containers already running
+        if self._config.use_existing and self._containers_running():
+            self._running = True
+            self._started_by_us = False
+            return
+
         workers = workers or self._config.default_workers
         compose_file = str(self._config.compose_file)
 
@@ -49,13 +66,21 @@ class MeshHarness:
             "up",
             "-d",
             "--build",
-            "--scale",
-            f"worker={workers}",
         ]
+        # Only add --scale for compose files that use it
+        if self._config.use_scale:
+            cmd.extend(["--scale", f"worker={workers}"])
+
         subprocess.run(cmd, check=True, capture_output=True)
         self._running = True
+        self._started_by_us = True
 
     def down(self) -> None:
+        # Only stop containers if we started them
+        if self._config.use_existing and not self._started_by_us:
+            self._running = False
+            return
+
         compose_file = str(self._config.compose_file)
         cmd = [
             "docker",

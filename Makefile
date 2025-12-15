@@ -1,4 +1,4 @@
-.PHONY: proto test lint format clean dev sandbox-up sandbox-down sandbox-scale sandbox-logs sandbox-test
+.PHONY: proto test lint format clean dev sandbox-up sandbox-down sandbox-logs sandbox-test sandbox-demo
 
 # Generate protobuf Python files from .proto sources
 proto:
@@ -28,28 +28,25 @@ dev:
 	uv sync
 	$(MAKE) proto
 
-# Sandbox mesh emulator commands
-
-# make sandbox-up      # Start coordinator + 2 workers
-# make sandbox-scale   # Start coordinator + 4 workers
-# make sandbox-logs    # View logs
-# make sandbox-down    # Stop and cleanup
-
-# # Run tests
-# make test                          # All tests (skips Docker tests)
-# SANDBOX_RUNNING=1 make sandbox-test  # With Docker sandbox
+# Sandbox - 8 workers in 2x2x2 topology (2 DP x 2 TP x 2 PP)
+#
+# make sandbox-up     # Start coordinator + 8 workers
+# make sandbox-logs   # View logs
+# make sandbox-test   # Run integration tests
+# make sandbox-demo   # Show observer visualization
+# make sandbox-down   # Stop and cleanup
 
 sandbox-up:
-	docker compose -p distensor_sandbox -f sandbox/docker-compose.yml up -d --build
+	docker compose -p distensor -f sandbox/docker-compose.yml up -d --build
 
 sandbox-down:
-	docker compose -p distensor_sandbox -f sandbox/docker-compose.yml down -v --remove-orphans
-
-sandbox-scale:
-	docker compose -p distensor_sandbox -f sandbox/docker-compose.yml up -d --build --scale worker=4
+	docker compose -p distensor -f sandbox/docker-compose.yml down -v --remove-orphans
 
 sandbox-logs:
-	docker compose -p distensor_sandbox -f sandbox/docker-compose.yml logs -f
+	docker compose -p distensor -f sandbox/docker-compose.yml logs -f
 
 sandbox-test:
-	uv run python -m unittest discover -t . -s tests/sandbox -p 'test_*.py' -v
+	SKIP_DOCKER_TESTS=0 uv run python -m unittest discover -t . -s tests/sandbox -p 'test_*.py' -v
+
+sandbox-demo:
+	uv run python scripts/sync_demo.py

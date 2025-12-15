@@ -1,3 +1,6 @@
+# Docker Compose for disTensor Sandbox
+# 8 workers in 4D topology (2 DP x 2 TP x 2 PP) with P2P ports exposed
+
 services:
   coordinator:
     build:
@@ -17,14 +20,24 @@ services:
       retries: 3
       start_period: 10s
 
-  worker:
+  # Worker 0: dp=0, tp=0, pp=0
+  worker_0:
     build:
       context: ..
       dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_0
+    hostname: worker_0
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_0
       - GPU_TYPE=A100
       - GPU_MEMORY_GB=40
+      - DP_RANK=0
+      - TP_RANK=0
+      - PP_STAGE=0
+    ports:
+      - "50060:50052"
+      - "50070:50053"
     networks:
       - mesh_net
     cap_add:
@@ -32,10 +45,193 @@ services:
     depends_on:
       coordinator:
         condition: service_healthy
-    deploy:
-      replicas: 2
+
+  # Worker 1: dp=0, tp=1, pp=0
+  worker_1:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_1
+    hostname: worker_1
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_1
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=0
+      - TP_RANK=1
+      - PP_STAGE=0
+    ports:
+      - "50061:50052"
+      - "50071:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+
+  # Worker 2: dp=0, tp=0, pp=1
+  worker_2:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_2
+    hostname: worker_2
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_2
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=0
+      - TP_RANK=0
+      - PP_STAGE=1
+    ports:
+      - "50062:50052"
+      - "50072:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+
+  # Worker 3: dp=0, tp=1, pp=1
+  worker_3:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_3
+    hostname: worker_3
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_3
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=0
+      - TP_RANK=1
+      - PP_STAGE=1
+    ports:
+      - "50063:50052"
+      - "50073:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+
+  # Worker 4: dp=1, tp=0, pp=0
+  worker_4:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_4
+    hostname: worker_4
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_4
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=1
+      - TP_RANK=0
+      - PP_STAGE=0
+    ports:
+      - "50064:50052"
+      - "50074:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+
+  # Worker 5: dp=1, tp=1, pp=0
+  worker_5:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_5
+    hostname: worker_5
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_5
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=1
+      - TP_RANK=1
+      - PP_STAGE=0
+    ports:
+      - "50065:50052"
+      - "50075:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+
+  # Worker 6: dp=1, tp=0, pp=1
+  worker_6:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_6
+    hostname: worker_6
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_6
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=1
+      - TP_RANK=0
+      - PP_STAGE=1
+    ports:
+      - "50066:50052"
+      - "50076:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
+
+  # Worker 7: dp=1, tp=1, pp=1
+  worker_7:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_7
+    hostname: worker_7
+    environment:
+      - COORDINATOR_ENDPOINT=coordinator:50051
+      - WORKER_ID=worker_7
+      - GPU_TYPE=A100
+      - GPU_MEMORY_GB=40
+      - DP_RANK=1
+      - TP_RANK=1
+      - PP_STAGE=1
+    ports:
+      - "50067:50052"
+      - "50077:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      coordinator:
+        condition: service_healthy
 
 networks:
   mesh_net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
 
