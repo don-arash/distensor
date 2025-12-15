@@ -46,3 +46,11 @@ class CheckpointError(DisTensorError):
 
 class ValidationError(DisTensorError):
     """Input validation failures."""
+
+
+class RetryExhaustedError(CommunicationError):
+    """All retry attempts exhausted."""
+
+
+class SecurityError(DisTensorError):
+    """TLS or credential failures."""
