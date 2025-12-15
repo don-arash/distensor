@@ -1,5 +1,7 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
+# Neural network module for distributed training
+from distensor import nn
 from distensor.core.config import JobConfig, ParallelConfig, Requirements
 from distensor.core.exceptions import (
     CheckpointError,
@@ -88,6 +90,8 @@ __all__ = [
     "get_session",
     "init",
     "is_initialized",
+    # Neural network module
+    "nn",
     "profile_model",
     "query_mesh",
     "reset",
