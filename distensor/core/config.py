@@ -45,10 +45,18 @@ class ParallelConfig:
                 "sequence_parallel must be >= 1",
                 {"sequence_parallel": self.sequence_parallel},
             )
-        if self.allreduce_op not in ["ring", "tree", "butterfly"]:
+        valid_ops = [
+            "ring",
+            "tree",
+            "butterfly",
+            "direct",
+            "hierarchical",
+            "recursive_halving_doubling",
+        ]
+        if self.allreduce_op not in valid_ops:
             raise ConfigurationError(
-                "allreduce_op must be one of: ring, tree, butterfly",
-                {"allreduce_op": self.allreduce_op},
+                f"allreduce_op must be one of: {', '.join(valid_ops)}",
+                {"allreduce_op": self.allreduce_op, "valid": valid_ops},
             )
 
     @property

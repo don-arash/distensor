@@ -58,3 +58,7 @@ class SecurityError(DisTensorError):
 
 class TraceabilityError(DisTensorError):
     """Model tracing failed - not FX-traceable."""
+
+
+class CollectiveError(CommunicationError):
+    """Collective operation failure."""
