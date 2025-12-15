@@ -165,6 +165,58 @@ class NewFeatureTest(absltest.TestCase):
         pass
 ```
 
+## Mesh Discovery Integration
+
+The `distensor.mesh` module integrates with the sandbox for realistic testing:
+
+```python
+import distensor as ds
+
+# Initialize in sandbox mode
+ds.init(mode="sandbox", api_key="test-key")
+
+# Query real coordinator
+mesh = ds.query_mesh()
+print(f"Workers: {mesh.total_workers}")
+print(f"GPUs: {mesh.gpu_breakdown}")
+
+# Check availability against real mesh
+config = ds.ParallelConfig(data_parallel=4)
+avail = ds.check_availability(config)
+print(f"Feasible: {avail.feasible}")
+```
+
+### Mesh Integration Tests
+
+Located in `tests/sandbox/test_mesh_integration.py`:
+
+| Test Class | Coverage |
+|------------|----------|
+| `QueryMeshIntegrationTest` | `query_mesh()` against real coordinator |
+| `CheckAvailabilityIntegrationTest` | Feasibility with actual workers |
+| `CacheIntegrationTest` | Cache behavior with real endpoint |
+| `FeasibilityIntegrationTest` | `analyze_config_feasibility()` |
+| `CostEstimationIntegrationTest` | `estimate_cost()` in sandbox |
+
+### Fault Injection Tests
+
+Located in `tests/sandbox/test_mesh_fault_injection.py`:
+
+```python
+# Uses MeshHarness to start/stop containers
+class MeshHarnessFaultInjectionTest:
+    def test_mesh_reflects_killed_worker(self):
+        mesh_before = ds.query_mesh()
+        self.harness.kill_worker(0)
+        mesh_after = ds.query_mesh(force_refresh=True)
+        # Verify mesh reflects the change
+```
+
+Run fault injection tests:
+```bash
+SKIP_DOCKER_TESTS=0 python -m unittest tests.sandbox.test_mesh_fault_injection -v
+```
+
 ## Milestones Checklist
 
 - [x] **A: Smoke test** - Coordinator + 2 workers; client connects
