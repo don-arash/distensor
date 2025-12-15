@@ -11,11 +11,13 @@ from distensor.proto.services_pb2_grpc import (
     add_CheckpointServiceServicer_to_server,
     add_JobServiceServicer_to_server,
     add_MeshServiceServicer_to_server,
+    add_SyncServiceServicer_to_server,
     add_TrainingServiceServicer_to_server,
 )
 from sandbox.coordinator.checkpoint_service import CheckpointRegistry, CheckpointServiceImpl
 from sandbox.coordinator.job_service import JobRegistry, JobServiceImpl
 from sandbox.coordinator.mesh_service import MeshServiceImpl, WorkerRegistry
+from sandbox.coordinator.sync_service import SyncServiceImpl, TopologyRegistry
 from sandbox.coordinator.training_service import TrainingServiceImpl
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -30,6 +32,7 @@ class CoordinatorServer:
         self.worker_registry = WorkerRegistry()
         self.job_registry = JobRegistry()
         self.checkpoint_registry = CheckpointRegistry()
+        self.topology_registry = TopologyRegistry()
 
         self._server = grpc.server(futures.ThreadPoolExecutor(max_workers=max_workers))
 
@@ -38,6 +41,9 @@ class CoordinatorServer:
         add_TrainingServiceServicer_to_server(TrainingServiceImpl(self.job_registry), self._server)
         add_CheckpointServiceServicer_to_server(
             CheckpointServiceImpl(self.checkpoint_registry), self._server
+        )
+        add_SyncServiceServicer_to_server(
+            SyncServiceImpl(self.topology_registry), self._server
         )
 
         self._server.add_insecure_port(f"[::]:{port}")
