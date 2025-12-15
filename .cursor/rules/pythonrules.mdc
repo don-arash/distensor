@@ -1,14 +1,47 @@
 ---
 alwaysApply: true
 ---
-0. Use `uv run` for running scripts, and `uv test absl test` for running unit tests. `uv sync` after adding libraries to requreimenet-dev.txt
-1. Use explicit, unconditional imports only. Do not use conditional imports or import hacks.
-2. Use single-level try-except blocks, and keep exception handling clear and minimal.
-3. Define all custom exception types in `distensor.core` and import them where needed.
-4. Write minimal code—avoid unnecessary indirection, boilerplate, or unused helpers/utilities.
-5. Functions and classes must be terse, with only the logic and attributes required for clarity and correctness.
-6. Only include comments or docstrings when essential for understanding; otherwise, omit them.
-7. Prefer Python base classes (e.g., object, Exception, ABC) when useful, but do not create extra base classes unless they serve a lean, clear purpose.
-8. Avoid code bloat: eliminate unused parameters, dead code, or excessively general patterns; keep implementations straightforward.
-9. developement is inside .venv, please use that to run uv tests.
-10. the whole package is also managed by uv.
+
+# disTensor Python Guidelines
+
+## Build & Environment
+0. Use `make` targets to run/check/format/test. See `Makefile` for available commands.
+1. Development is inside `.venv`. Use `uv` for package management and running tests.
+
+## Imports
+2. Use explicit, unconditional imports only. No conditional imports or import hacks.
+3. Group imports: stdlib → third-party → first-party (`distensor`). Let ruff handle sorting.
+
+## Code Style
+4. Write minimal code—avoid unnecessary indirection, boilerplate, or unused helpers.
+5. Functions and classes must be terse, with only logic and attributes required for correctness.
+6. Avoid code bloat: eliminate unused parameters, dead code, or overly general patterns.
+7. Use single-level try-except blocks. Keep exception handling clear and minimal.
+8. Define all custom exceptions in `distensor.core.exceptions` and import where needed.
+
+## Documentation (Open Source)
+9. All public modules, classes, and functions must have docstrings.
+10. Use Google-style docstrings with Args, Returns, Raises sections as needed.
+11. Keep docstrings concise—explain *what* and *why*, not *how* (the code shows how).
+12. Private/internal helpers (`_name`) need docstrings only if non-obvious.
+13. Inline comments only for genuinely tricky logic; the code should be self-explanatory.
+
+## Type Hints
+14. All public function signatures must have complete type annotations.
+15. Use modern Python typing (`list`, `dict`, `X | None` instead of `Optional[X]`).
+16. Complex types should use `TypeAlias` or be defined in a central location.
+
+## Classes & Inheritance
+17. Prefer composition over inheritance when appropriate.
+18. Use Python base classes (`ABC`, `Protocol`) when useful, but avoid unnecessary base classes.
+19. Dataclasses or `NamedTuple` for simple data containers; avoid boilerplate `__init__`.
+
+## gRPC & Protobuf
+20. Generated `*_pb2.py` and `*_pb2_grpc.py` files are excluded from linting.
+21. Use converters in `distensor.comm.converters` to translate between proto and domain types.
+22. Run `make proto` to regenerate proto files after `.proto` changes.
+
+## Testing
+23. Tests live in `tests/` mirroring the source structure.
+24. Use `make test` to run the full suite, `make test-fast` for quick checks.
+25. Test names should clearly describe the behavior being tested.
