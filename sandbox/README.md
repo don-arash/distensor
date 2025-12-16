@@ -73,12 +73,14 @@ sandbox/
 │   ├── sync_service.py      # SyncService for 4D topology
 │   ├── mesh_service.py      # MeshService + WorkerRegistry
 │   ├── job_service.py       # JobService
-│   ├── training_service.py  # TrainingService
+│   ├── training_service.py  # TrainingService (real computation)
 │   └── checkpoint_service.py# CheckpointService
 ├── worker/
-│   └── server.py            # WorkerService + P2P
+│   ├── server.py            # WorkerService + P2P (real forward/backward)
+│   └── model_shard.py       # ModelShard for holding nn.Module chunks
 ├── harness.py               # Base test orchestration API
 ├── sync_harness.py          # 4D sync test orchestration
+├── training_harness.py      # Full distributed training orchestration
 ├── sync_observer.py         # Sync event observability
 ├── network.py               # Network shaping (tc/iptables)
 ├── docker-compose.yml       # 8 workers (2x2x2)
@@ -112,6 +114,91 @@ with SyncTestHarness() as harness:
     harness.partition_network([["worker_0"], ["worker_1"]])
     harness.heal_network()
 ```
+
+## Training Harness API
+
+The `TrainingHarness` extends `SyncTestHarness` to provide **full distributed training** across the Docker mesh with real computation on workers.
+
+```python
+from sandbox.training_harness import TrainingHarness, TrainStepResult
+from distensor.nn import DistributedModel
+from distensor.optim import DistributedOptimizer
+import torch
+
+with TrainingHarness() as harness:
+    # Set up 4D topology
+    topology = harness.setup_4d_topology(dp=2, tp=2, pp=2)
+    
+    # Create model and optimizer
+    model = DistributedModel(base_model, parallel_config, stage_mapping)
+    optimizer = DistributedOptimizer(
+        torch.optim.Adam(model.parameters(), lr=1e-4),
+        model,
+    )
+    
+    # Distribute model shards to workers
+    shard_info = harness.load_model(model)
+    print(f"Loaded {len(shard_info)} shards to workers")
+    
+    # Training loop
+    losses = []
+    for epoch in range(10):
+        result: TrainStepResult = harness.train_step(
+            model=model,
+            optimizer=optimizer,
+            batch=batch,
+            labels=labels,
+        )
+        losses.append(result.loss)
+        print(f"Epoch {epoch}: loss={result.loss:.4f} grad_norm={result.grad_norm:.4f}")
+    
+    # Verify loss decreased
+    assert harness.verify_loss_decreases()
+    print(harness.get_loss_summary())
+```
+
+### Training Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                      TrainingHarness                            │
+│  1. load_model() - Serialize & distribute shards to workers    │
+│  2. train_step() - Orchestrate forward/backward across mesh    │
+│  3. verify_loss_decreases() - Validate training progress       │
+└─────────────────────────────────────────────────────────────────┘
+                               │
+        ┌──────────────────────┴─────────────────────┐
+        ▼                                            ▼
+┌───────────────────┐                      ┌───────────────────┐
+│  Workers Stage 0  │                      │  Workers Stage 1  │
+│  LoadShardRequest │◄────P2P Tensors────► │  LoadShardRequest │
+│  ExecuteCommand   │     (forward/back)   │  ExecuteCommand   │
+└───────────────────┘                      └───────────────────┘
+```
+
+### What Happens in `train_step()`
+
+1. **Zero Gradients**: Calls `optimizer.zero_grad()`
+2. **Forward Pass**: Sends input through pipeline stages via gRPC
+   - Stage 0 workers compute and send activations to Stage 1
+   - Stage 1 computes loss (final stage)
+3. **Backward Pass**: Sends gradients back through stages
+   - Stage 1 sends gradients to Stage 0
+4. **Gradient Sync**: DP AllReduce across replicas
+5. **Optimizer Step**: `optimizer.step()` with synchronized gradients
+
+### TrainStepResult Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `loss` | float | Computed loss value |
+| `grad_norm` | float | Gradient norm before clipping |
+| `forward_ms` | float | Forward pass time (ms) |
+| `backward_ms` | float | Backward pass time (ms) |
+| `sync_ms` | float | Gradient sync time (ms) |
+| `step_ms` | float | Optimizer step time (ms) |
+| `step` | int | Current training step |
+| `used_workers` | list | Workers that participated |
 
 ## SyncObserver for Metrics
 
@@ -295,6 +382,15 @@ DATAFLOW VISUALIZATION
 | `NetworkConfigTest` | Network config defaults/custom |
 | `NetworkShapingTest` | Add latency, packet loss, heal |
 | `NetworkPartitionTest` | Network partition simulation |
+
+### Training Harness Tests (`test_training_harness.py`)
+
+| Test Class | Coverage |
+|------------|----------|
+| `ModelShardUnitTest` | ModelShard creation, serialization, forward/backward |
+| `LocalTrainingTest` | Local training with Adam/SGD, loss verification |
+| `TrainingHarnessSimulatedTest` | Simulated distributed training pattern |
+| `TrainingHarnessIntegrationTest` | Full distributed training across Docker mesh |
 
 ### Running Tests
 
