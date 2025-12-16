@@ -264,7 +264,7 @@ class Full4DTest(absltest.TestCase):
 
     def test_full_2x2x2_topology(self) -> None:
         """Test complete 2x2x2 topology setup."""
-        topology = self.harness.setup_4d_topology(dp=2, tp=2, pp=2)
+        self.harness.setup_4d_topology(dp=2, tp=2, pp=2)
 
         # Verify all groups
         for dp_rank in range(2):
