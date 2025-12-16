@@ -26,6 +26,7 @@ message ForwardMicrobatch {
   int32 source_stage = 3;
   int32 target_stage = 4;
   TensorMetadata metadata = 5;
+  JobId job_id = 6;  // Job this forward pass belongs to
 }
 
 // Backward pass for a microbatch
@@ -35,6 +36,7 @@ message BackwardMicrobatch {
   int32 source_stage = 3;
   int32 target_stage = 4;
   TensorMetadata metadata = 5;
+  JobId job_id = 6;  // Job this backward pass belongs to
 }
 
 // Gradient synchronization command
@@ -42,6 +44,7 @@ message SyncGradients {
   string sync_id = 1;
   ReductionOp reduction_op = 2;
   repeated string param_names = 3;
+  JobId job_id = 4;  // Job for gradient sync
 }
 
 enum ReductionOp {
@@ -167,6 +170,9 @@ message LoadShardRequest {
   string model_path = 4;
   repeated string layer_names = 5;
   string dtype = 6;
+  bytes model_state = 7;  // Serialized model state dict
+  bool is_first_stage = 8;  // Whether this is the first pipeline stage
+  bool is_last_stage = 9;  // Whether this is the last pipeline stage
 }
 
 // Response from loading a model shard
@@ -177,4 +183,5 @@ message LoadShardResponse {
   int64 memory_used_bytes = 4;
   Duration load_time = 5;
   map<string, TensorMetadata> loaded_params = 6;
+  string error_message = 7;  // Detailed error message
 }

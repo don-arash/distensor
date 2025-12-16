@@ -8,11 +8,16 @@ import signal
 import threading
 import time
 import uuid
-from collections.abc import Iterator
 from concurrent import futures
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 import grpc
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    import torch
 
 from distensor.proto import (
     Duration,
@@ -43,6 +48,12 @@ from distensor.proto.worker_pb2 import (
     PipelineCommand,
     SyncGradients,
     WorkerStatus,
+)
+from sandbox.worker.model_shard import (
+    ModelShard,
+    ShardMetadata,
+    deserialize_tensor,
+    serialize_tensor,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -179,8 +190,14 @@ class SyncEventLogger:
             if len(self._events) > self._max_events:
                 self._events = self._events[-self._max_events :]
 
+        # Get enum name - handle both protobuf int values and Python enums
+        try:
+            event_name = SyncEventType.Name(event_type)
+        except (ValueError, TypeError):
+            event_name = str(event_type)
+
         logger.info(
-            f"[SYNC] {event_type.name} worker={self._worker_id} "
+            f"[SYNC] {event_name} worker={self._worker_id} "
             f"size={tensor_size_bytes}B duration={duration_ms:.2f}ms "
             f"participants={participants}"
         )
@@ -298,7 +315,7 @@ class P2PServiceImpl(P2PServiceServicer):
 
 
 class WorkerServiceImpl(WorkerServiceServicer):
-    """Worker service with sync support."""
+    """Worker service with sync support and real model execution."""
 
     def __init__(
         self,
@@ -307,21 +324,85 @@ class WorkerServiceImpl(WorkerServiceServicer):
         gpu_memory_gb: float = 40.0,
         buffer: TensorBuffer | None = None,
         event_logger: SyncEventLogger | None = None,
+        device: str = "cpu",
     ) -> None:
         self.worker_id = worker_id
         self.gpu_type = gpu_type
         self.gpu_memory_gb = gpu_memory_gb
         self.status = WorkerStatus.WORKER_STATUS_IDLE
         self.position = WorkerPosition()
-        self._loaded_shards: dict[str, dict] = {}
+        self._device = device
         self._buffer = buffer or TensorBuffer()
         self._event_logger = event_logger or SyncEventLogger(worker_id)
         self._peer_channels: dict[str, grpc.Channel] = {}
+
+        # Model shards: job_id -> ModelShard
+        self._model_shards: dict[str, ModelShard] = {}
+
+        # Labels for loss computation (set by harness before forward)
+        self._current_labels: dict[int, torch.Tensor] = {}  # micro_batch_id -> labels
+
+        # Training metrics
+        self._last_loss: float | None = None
+        self._last_grad_norms: dict[str, float] = {}
 
     def set_position(self, dp_rank: int, tp_rank: int, pp_stage: int) -> None:
         """Set worker position in the 4D grid."""
         self.position = WorkerPosition(dp_rank=dp_rank, tp_rank=tp_rank, pp_stage=pp_stage)
         logger.info(f"Worker {self.worker_id} position: dp={dp_rank}, tp={tp_rank}, pp={pp_stage}")
+
+    def get_model_shard(self, job_id: str) -> ModelShard | None:
+        """Get the model shard for a job.
+
+        Args:
+            job_id: Job ID
+
+        Returns:
+            ModelShard or None if not loaded
+        """
+        return self._model_shards.get(job_id)
+
+    def set_labels(self, micro_batch_id: int, labels: torch.Tensor) -> None:
+        """Set labels for a micro-batch (used for loss computation in last stage).
+
+        Args:
+            micro_batch_id: Micro-batch ID
+            labels: Label tensor
+        """
+        self._current_labels[micro_batch_id] = labels
+
+    def get_last_loss(self) -> float | None:
+        """Get the loss from the last forward pass."""
+        return self._last_loss
+
+    def get_last_grad_norms(self) -> dict[str, float]:
+        """Get gradient norms from the last backward pass."""
+        return self._last_grad_norms.copy()
+
+    def get_gradients(self, job_id: str) -> dict[str, torch.Tensor]:
+        """Get all gradients from the model shard.
+
+        Args:
+            job_id: Job ID
+
+        Returns:
+            Dict of parameter name to gradient tensor
+        """
+        shard = self._model_shards.get(job_id)
+        if shard is None:
+            return {}
+        return shard.get_gradients()
+
+    def set_gradients(self, job_id: str, gradients: dict[str, torch.Tensor]) -> None:
+        """Set gradients on the model shard (after AllReduce).
+
+        Args:
+            job_id: Job ID
+            gradients: Dict of parameter name to gradient tensor
+        """
+        shard = self._model_shards.get(job_id)
+        if shard is not None:
+            shard.set_gradients(gradients)
 
     def _get_peer_stub(self, address: str) -> P2PServiceServicer:
         """Get or create a P2P stub for a peer."""
@@ -366,13 +447,25 @@ class WorkerServiceImpl(WorkerServiceServicer):
         else:
             return {"success": True}
 
-    def _process_forward(self, fwd: ForwardMicrobatch) -> dict:
-        """Process forward microbatch - receive activations from previous stage."""
-        sync_id = f"fwd_{fwd.micro_batch_id}_{fwd.source_stage}_{fwd.target_stage}"
+    def _process_forward(self, fwd: ForwardMicrobatch) -> dict[str, Any]:
+        """Process forward microbatch - execute real forward pass.
 
+        Args:
+            fwd: ForwardMicrobatch proto message
+
+        Returns:
+            Dict with success status, output tensor, and optional loss
+        """
+        start = time.time()
+        sync_id = f"fwd_{fwd.micro_batch_id}_{fwd.source_stage}_{fwd.target_stage}"
+        job_id = fwd.job_id.uuid if fwd.HasField("job_id") else "default"
+
+        # Get model shard
+        shard = self._model_shards.get(job_id)
+
+        # Deserialize input tensor
         if fwd.activations:
-            # Store incoming activations
-            self._buffer.store_activation(sync_id, fwd.activations)
+            input_tensor = deserialize_tensor(fwd.activations, self._device)
             self._event_logger.log_event(
                 event_type=SyncEventType.SYNC_EVENT_TYPE_PP_RECV,
                 tensor_size_bytes=len(fwd.activations),
@@ -382,19 +475,62 @@ class WorkerServiceImpl(WorkerServiceServicer):
                 phase=SyncPhase.SYNC_PHASE_FORWARD,
                 micro_batch_id=fwd.micro_batch_id,
             )
+        else:
+            # No input - error for non-first stage
+            return {"success": False, "error": "No input activations"}
 
-        # Simulate forward computation
-        time.sleep(0.01)
+        # Execute forward pass if we have a shard
+        if shard is not None and shard.module is not None:
+            # Get labels if this is the last stage
+            labels = self._current_labels.pop(fwd.micro_batch_id, None)
 
-        return {"success": True, "output_data": fwd.activations}
+            result = shard.forward(
+                input_tensor=input_tensor,
+                labels=labels,
+                micro_batch_id=fwd.micro_batch_id,
+            )
 
-    def _process_backward(self, bwd: BackwardMicrobatch) -> dict:
-        """Process backward microbatch - receive gradients from next stage."""
+            output_data = serialize_tensor(result.output)
+
+            # Store loss if computed
+            if result.loss is not None:
+                self._last_loss = result.loss
+                logger.info(f"[FORWARD] stage={fwd.target_stage} loss={result.loss:.4f}")
+            else:
+                logger.info(f"[FORWARD] stage={fwd.target_stage} output_shape={list(result.output.shape)}")
+
+            elapsed_ms = (time.time() - start) * 1000
+            return {
+                "success": True,
+                "output_data": output_data,
+                "loss": result.loss,
+                "elapsed_ms": elapsed_ms,
+            }
+        else:
+            # No shard - pass through (simulation mode)
+            elapsed_ms = (time.time() - start) * 1000
+            return {"success": True, "output_data": fwd.activations, "elapsed_ms": elapsed_ms}
+
+    def _process_backward(self, bwd: BackwardMicrobatch) -> dict[str, Any]:
+        """Process backward microbatch - execute real backward pass.
+
+        Args:
+            bwd: BackwardMicrobatch proto message
+
+        Returns:
+            Dict with success status and gradient output
+        """
+        start = time.time()
         sync_id = f"bwd_{bwd.micro_batch_id}_{bwd.source_stage}_{bwd.target_stage}"
+        job_id = bwd.job_id.uuid if bwd.HasField("job_id") else "default"
 
+        # Get model shard
+        shard = self._model_shards.get(job_id)
+
+        # Deserialize gradient tensor (if not last stage)
+        grad_output = None
         if bwd.gradients:
-            # Store incoming gradients
-            self._buffer.store_gradient(sync_id, bwd.gradients)
+            grad_output = deserialize_tensor(bwd.gradients, self._device)
             self._event_logger.log_event(
                 event_type=SyncEventType.SYNC_EVENT_TYPE_PP_RECV,
                 tensor_size_bytes=len(bwd.gradients),
@@ -405,57 +541,177 @@ class WorkerServiceImpl(WorkerServiceServicer):
                 micro_batch_id=bwd.micro_batch_id,
             )
 
-        # Simulate backward computation
-        time.sleep(0.01)
+        # Execute backward pass if we have a shard
+        if shard is not None and shard.module is not None:
+            result = shard.backward(
+                grad_output=grad_output,
+                micro_batch_id=bwd.micro_batch_id,
+            )
 
-        return {"success": True, "output_data": bwd.gradients}
+            # Store gradient norms
+            self._last_grad_norms = result.grad_norms
 
-    def _process_sync(self, sync: SyncGradients) -> dict:
-        """Process gradient sync (DP AllReduce)."""
+            # Serialize gradient for previous stage
+            output_data = b""
+            if result.grad_input is not None:
+                output_data = serialize_tensor(result.grad_input)
+
+            elapsed_ms = (time.time() - start) * 1000
+            logger.info(
+                f"[BACKWARD] stage={bwd.target_stage} "
+                f"grad_norms={len(result.grad_norms)} params"
+            )
+            return {
+                "success": True,
+                "output_data": output_data,
+                "grad_norms": result.grad_norms,
+                "elapsed_ms": elapsed_ms,
+            }
+        else:
+            # No shard - pass through (simulation mode)
+            elapsed_ms = (time.time() - start) * 1000
+            return {"success": True, "output_data": bwd.gradients, "elapsed_ms": elapsed_ms}
+
+    def _process_sync(self, sync: SyncGradients) -> dict[str, Any]:
+        """Process gradient sync (DP AllReduce).
+
+        This handles gradient synchronization across DP replicas.
+        The actual AllReduce is coordinated by the harness.
+        """
         sync_id = sync.sync_id
+        job_id = sync.job_id.uuid if sync.HasField("job_id") else "default"
         start = time.time()
 
-        # In sandbox mode, just simulate the sync
-        time.sleep(0.05)
+        # Get gradients from model shard
+        shard = self._model_shards.get(job_id)
+        total_grad_bytes = 0
+
+        if shard is not None:
+            gradients = shard.get_gradients()
+            for grad in gradients.values():
+                total_grad_bytes += grad.numel() * grad.element_size()
 
         elapsed_ms = (time.time() - start) * 1000
         self._event_logger.log_event(
             event_type=SyncEventType.SYNC_EVENT_TYPE_DP_ALLREDUCE,
-            tensor_size_bytes=0,  # Would be actual gradient size
+            tensor_size_bytes=total_grad_bytes,
             duration_ms=elapsed_ms,
-            participants=[self.worker_id],  # Would include all DP workers
+            participants=[self.worker_id],  # Updated by harness with all DP workers
             sync_id=sync_id,
             phase=SyncPhase.SYNC_PHASE_BACKWARD,
         )
 
-        return {"success": True}
+        return {
+            "success": True,
+            "grad_bytes": total_grad_bytes,
+            "elapsed_ms": elapsed_ms,
+        }
+
+    def zero_grad(self, job_id: str) -> None:
+        """Zero gradients on the model shard.
+
+        Args:
+            job_id: Job ID
+        """
+        shard = self._model_shards.get(job_id)
+        if shard is not None:
+            shard.zero_grad()
+
+    def get_parameters(self, job_id: str) -> list[torch.nn.Parameter]:
+        """Get parameters from the model shard.
+
+        Args:
+            job_id: Job ID
+
+        Returns:
+            List of parameters
+        """
+        shard = self._model_shards.get(job_id)
+        if shard is None:
+            return []
+        return shard.parameters()
+
+    def get_state_dict(self, job_id: str) -> dict[str, Any]:
+        """Get the state dict from the model shard.
+
+        Args:
+            job_id: Job ID
+
+        Returns:
+            State dict
+        """
+        shard = self._model_shards.get(job_id)
+        if shard is None:
+            return {}
+        return shard.state_dict()
+
+    def load_state_dict(self, job_id: str, state_dict: dict[str, Any]) -> None:
+        """Load state dict into the model shard.
+
+        Args:
+            job_id: Job ID
+            state_dict: State dict to load
+        """
+        shard = self._model_shards.get(job_id)
+        if shard is not None:
+            shard.load_state_dict(state_dict)
 
     def LoadModelShard(
         self, request: LoadShardRequest, context: grpc.ServicerContext
     ) -> LoadShardResponse:
-        """Load a model shard onto the worker."""
+        """Load a model shard onto the worker.
+
+        This now loads actual model weights from serialized state dict.
+        """
         del context  # unused
         start = time.time()
-        time.sleep(0.1)  # Simulate loading
 
-        shard_key = f"{request.job_id.uuid}:{request.stage_id}"
-        self._loaded_shards[shard_key] = {
-            "stage_id": request.stage_id,
-            "layer_names": list(request.layer_names),
-        }
+        job_id = request.job_id.uuid
+        stage_id = request.stage_id
+        is_first_stage = request.is_first_stage if hasattr(request, "is_first_stage") else False
+        is_last_stage = request.is_last_stage if hasattr(request, "is_last_stage") else False
+
+        # Create model shard with metadata
+        metadata = ShardMetadata(
+            stage_id=stage_id,
+            layer_names=list(request.layer_names),
+            is_first_stage=is_first_stage,
+            is_last_stage=is_last_stage,
+        )
+        shard = ModelShard(metadata=metadata, device=self._device)
+
+        # Load model state from serialized bytes
+        if request.model_state:
+            try:
+                shard.load_from_bytes(request.model_state)
+                logger.info(
+                    f"Loaded shard for job={job_id} stage={stage_id} "
+                    f"params={shard.metadata.param_count}"
+                )
+            except Exception as e:
+                logger.error(f"Failed to load shard: {e}")
+                return LoadShardResponse(
+                    success=False,
+                    error_message=str(e),
+                )
+
+        # Store the shard
+        self._model_shards[job_id] = shard
 
         elapsed = time.time() - start
-        memory_used = int(self.gpu_memory_gb * 0.1 * 1024 * 1024 * 1024)
+        memory_used = shard.metadata.param_bytes
 
+        # Build loaded params info
         loaded_params = {}
-        for layer_name in request.layer_names:
-            loaded_params[layer_name] = TensorMetadata(
-                shape=[1024, 1024],
-                dtype=request.dtype or "float32",
-                device="cuda:0",
-                numel=1024 * 1024,
-                size_bytes=1024 * 1024 * 4,
-            )
+        if shard.module is not None:
+            for name, param in shard.module.named_parameters():
+                loaded_params[name] = TensorMetadata(
+                    shape=list(param.shape),
+                    dtype=str(param.dtype).split(".")[-1],
+                    device=str(param.device),
+                    numel=param.numel(),
+                    size_bytes=param.numel() * param.element_size(),
+                )
 
         return LoadShardResponse(
             success=True,
