@@ -62,3 +62,7 @@ class TraceabilityError(DisTensorError):
 
 class CollectiveError(CommunicationError):
     """Collective operation failure."""
+
+
+class TrainingError(DisTensorError):
+    """Training execution error (NaN gradients, sync failures, etc.)."""
