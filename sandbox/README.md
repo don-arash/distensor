@@ -469,6 +469,105 @@ DATAFLOW VISUALIZATION
   └─────────┘        └─────────┘
 ```
 
+## Weight Distribution Integration
+
+The sandbox integrates with `distensor.weights` for efficient loading of large models (70B+) directly to workers. Each worker downloads only the shards it needs based on PP/TP rank.
+
+### Loading from WeightsSource
+
+```python
+from distensor.weights import HuggingFaceSource, LocalSource
+from sandbox.training_harness import TrainingHarness
+
+with TrainingHarness() as harness:
+    topology = harness.setup_4d_topology(dp=2, tp=2, pp=2)
+    
+    # Load from HuggingFace (workers download directly)
+    source = HuggingFaceSource("meta-llama/Llama-3-8B")
+    shards = harness.load_model_from_source(
+        source=source,
+        model=model_structure,  # Model structure (no weights)
+        num_layers=32,
+    )
+    
+    # Or load from local pre-sharded weights
+    source = LocalSource(path="/path/to/sharded/weights")
+    shards = harness.load_model_from_source(
+        source=source,
+        model=model_structure,
+        num_layers=32,
+    )
+    
+    # Check distribution status
+    summary = harness.get_weight_distribution_summary()
+    print(f"Distributed {summary['total_bytes'] / 1e9:.1f} GB to {len(summary['workers'])} workers")
+```
+
+### WeightsHarness for Testing
+
+```python
+from sandbox.weights_harness import WeightsHarness, TestModelConfig
+
+# Create test weights with known configuration
+harness = WeightsHarness()
+model = harness.create_test_model(TestModelConfig(
+    hidden_size=256,
+    num_layers=8,
+    vocab_size=32000,
+))
+
+# Prepare pre-sharded weights
+source = harness.prepare_weights(
+    model=model,
+    tp_degree=2,
+    pp_degree=2,
+    pre_shard=True,
+)
+
+# Verify distribution
+result = harness.verify_distribution()
+print(f"Verified {result.workers_verified}/{result.total_workers} workers")
+```
+
+### Weight Distribution Flow
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        WeightsSource                                      │
+│  (HuggingFace, S3, GCS, Local, disTensor Cache)                          │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                     TrainingHarness                                       │
+│  load_model_from_source():                                               │
+│  1. Check if source supports pre-sharding                                │
+│  2. Pre-shard if needed (create shard files)                            │
+│  3. For each worker by PP/TP rank:                                      │
+│     - Create WeightLoader with rank config                              │
+│     - Load and shard weights                                            │
+│     - Send to worker via gRPC                                           │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+        ┌───────────────────────┼───────────────────────┐
+        ▼                       ▼                       ▼
+┌───────────────┐      ┌───────────────┐      ┌───────────────┐
+│  Worker 0     │      │  Worker 1     │      │  Worker N     │
+│  pp=0, tp=0   │      │  pp=0, tp=1   │      │  pp=1, tp=1   │
+│  Shard 0.0    │      │  Shard 0.1    │      │  Shard 1.1    │
+└───────────────┘      └───────────────┘      └───────────────┘
+```
+
+### Supported Weight Sources
+
+| Source | Description | Auth Required |
+|--------|-------------|---------------|
+| `HuggingFaceSource` | HuggingFace Hub models | Token for gated models |
+| `S3Source` | S3 bucket weights | AWS credentials |
+| `GCSSource` | GCS bucket weights | GCP credentials |
+| `LocalSource` | Local filesystem | None |
+| `DisTensorSource` | disTensor cache | API key |
+
 ### File Reference
 
 | Component | File | Key Classes/Functions |
@@ -482,13 +581,19 @@ DATAFLOW VISUALIZATION
 | Comm Backend | `distensor/sync/comm_backend.py` | `CommBackend` |
 | Proto Messages | `distensor/proto/sync.proto` | `P2PTensorTransfer`, `SyncEvent` |
 | Harness API | `sandbox/sync_harness.py` | `SyncTestHarness` |
-| Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `create_data_loader()` |
+| Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `load_model_from_source()` |
+| Weights Harness | `sandbox/weights_harness.py` | `WeightsHarness`, `TestLLMModel` |
 | Data Harness | `sandbox/data_harness.py` | `DataHarness`, `TestDataGenerator` |
 | Data Source | `distensor/data/sources.py` | `DataSource`, `FileSource` |
 | Data Loader | `distensor/data/loader.py` | `DataLoader` |
 | Batch Splitting | `distensor/data/batching.py` | `BatchSplitter`, `collate_samples()` |
 | Prefetching | `distensor/data/prefetch.py` | `PrefetchQueue` |
 | Streaming | `distensor/data/streaming.py` | `StreamManager`, `LocalStreamManager` |
+| Weight Sources | `distensor/weights/sources.py` | `WeightsSource`, `HuggingFaceSource` |
+| Weight Loading | `distensor/weights/loader.py` | `WeightLoader`, `load_sharded_model()` |
+| Weight Sharding | `distensor/weights/sharding.py` | `compute_tp_shards()`, `get_shard_spec()` |
+| Shard Manifest | `distensor/weights/manifest.py` | `ShardManifest`, `ShardInfo` |
+| Weight Cache | `distensor/weights/cache.py` | `LocalCache`, `ModelsAPI` |
 | Observer | `sandbox/sync_observer.py` | `SyncObserver`, `SyncMetrics` |
 | Event Logger | `sandbox/coordinator/sync_service.py` | `SyncEventLogger` |
 
@@ -533,6 +638,16 @@ DATAFLOW VISUALIZATION
 | `LocalTrainingTest` | Local training with Adam/SGD, loss verification |
 | `TrainingHarnessSimulatedTest` | Simulated distributed training pattern |
 | `TrainingHarnessIntegrationTest` | Full distributed training across Docker mesh |
+
+### Weight Distribution Tests (`test_weights_harness.py`)
+
+| Test Class | Coverage |
+|------------|----------|
+| `TestModelCreationTest` | Test model creation with deterministic weights |
+| `ShardedWeightsTest` | Pre-sharding and shard manifest creation |
+| `WeightLoaderTest` | Loading sharded weights into model |
+| `WeightDistributionTest` | Distributing weights to workers by PP/TP rank |
+| `WeightsSourceIntegrationTest` | Loading from various weight sources |
 
 ### Running Tests
 

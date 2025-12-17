@@ -56,6 +56,18 @@ from sandbox.worker.model_shard import (
     serialize_tensor,
 )
 
+# Optional weight loading support
+try:
+    from distensor.weights import (
+        LoadResult,
+        WeightLoader,
+        WeightsSource,
+    )
+
+    WEIGHTS_AVAILABLE = True
+except ImportError:
+    WEIGHTS_AVAILABLE = False
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
@@ -660,7 +672,12 @@ class WorkerServiceImpl(WorkerServiceServicer):
     ) -> LoadShardResponse:
         """Load a model shard onto the worker.
 
-        This now loads actual model weights from serialized state dict.
+        Supports two modes:
+        1. From serialized state dict (model_state bytes)
+        2. From WeightsSource (model_path as JSON config) for direct loading
+
+        The second mode is more efficient for large models as the worker
+        downloads only its required shards directly from the source.
         """
         del context  # unused
         start = time.time()
@@ -679,8 +696,23 @@ class WorkerServiceImpl(WorkerServiceServicer):
         )
         shard = ModelShard(metadata=metadata, device=self._device)
 
-        # Load model state from serialized bytes
-        if request.model_state:
+        # Try to load from WeightsSource if model_path looks like JSON config
+        if request.model_path and request.model_path.startswith("{"):
+            result = self._load_from_weights_source(
+                shard=shard,
+                source_config_json=request.model_path,
+                stage_id=stage_id,
+                job_id=job_id,
+            )
+            if not result.success:
+                return LoadShardResponse(
+                    success=False,
+                    error_message="; ".join(result.errors),
+                )
+            memory_used = result.total_bytes
+            param_count = result.loaded_params
+        elif request.model_state:
+            # Load model state from serialized bytes
             try:
                 shard.load_from_bytes(request.model_state)
                 logger.info(
@@ -693,12 +725,17 @@ class WorkerServiceImpl(WorkerServiceServicer):
                     success=False,
                     error_message=str(e),
                 )
+            memory_used = shard.metadata.param_bytes
+            param_count = shard.metadata.param_count
+        else:
+            # No weights to load - empty shard
+            memory_used = 0
+            param_count = 0
 
         # Store the shard
         self._model_shards[job_id] = shard
 
         elapsed = time.time() - start
-        memory_used = shard.metadata.param_bytes
 
         # Build loaded params info
         loaded_params = {}
@@ -712,12 +749,94 @@ class WorkerServiceImpl(WorkerServiceServicer):
                     size_bytes=param.numel() * param.element_size(),
                 )
 
+        logger.info(
+            f"Loaded shard job={job_id} stage={stage_id} "
+            f"params={param_count} bytes={memory_used} time={elapsed:.2f}s"
+        )
+
         return LoadShardResponse(
             success=True,
             memory_used_bytes=memory_used,
             load_time=Duration(seconds=int(elapsed), nanos=int((elapsed % 1) * 1e9)),
             loaded_params=loaded_params,
         )
+
+    def _load_from_weights_source(
+        self,
+        shard: ModelShard,
+        source_config_json: str,
+        stage_id: int,
+        _job_id: str,
+    ) -> Any:
+        """Load weights directly from a WeightsSource.
+
+        Workers can load weights directly from sources (HuggingFace, S3, GCS)
+        without the coordinator having to download and re-transmit.
+
+        Args:
+            shard: ModelShard to load into
+            source_config_json: JSON-serialized WeightsSource config
+            stage_id: Pipeline stage ID (pp_rank)
+            job_id: Job identifier
+
+        Returns:
+            LoadResult with load statistics
+        """
+        import json
+
+        if not WEIGHTS_AVAILABLE:
+            # Return a simple result-like object
+            class SimpleResult:
+                def __init__(self) -> None:
+                    self.success = False
+                    self.errors = ["distensor.weights module not available"]
+                    self.total_bytes = 0
+                    self.loaded_params = 0
+
+            return SimpleResult()
+
+        try:
+            # Parse source config
+            config_dict = json.loads(source_config_json)
+            source = WeightsSource.from_dict(config_dict)
+
+            # Get parallelism config from source config
+            tp_degree = config_dict.get("tp_degree", 1)
+            pp_degree = config_dict.get("pp_degree", 1)
+            tp_rank = config_dict.get("tp_rank", 0)
+            model_type = config_dict.get("model_type", "llama")
+
+            # Create loader for this worker's position
+            loader = WeightLoader(
+                source=source,
+                pp_rank=stage_id,
+                tp_rank=tp_rank,
+                pp_degree=pp_degree,
+                tp_degree=tp_degree,
+                model_type=model_type,
+            )
+
+            # Load into model shard
+            if shard.module is not None:
+                result = loader.load_into_model(
+                    model=shard.module,
+                    strict=False,
+                    device=self._device,
+                )
+                logger.info(
+                    f"Loaded from source: {config_dict.get('source_type')} "
+                    f"params={result.loaded_params} bytes={result.total_bytes}"
+                )
+                return result
+
+            # No module - return empty result
+            return LoadResult()
+
+        except Exception as e:
+            logger.error(f"Failed to load from weights source: {e}")
+            result = LoadResult()
+            result.errors.append(str(e))
+            return result
 
     def Heartbeat(
         self, request: HeartbeatRequest, context: grpc.ServicerContext

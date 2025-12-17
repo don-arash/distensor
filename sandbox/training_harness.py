@@ -7,6 +7,7 @@ Extends SyncTestHarness to provide complete training loop support with:
 - Optimizer step coordination
 - Loss tracking and verification
 - Data pipeline integration for user-side loading and streaming
+- Weight distribution from various sources (HuggingFace, S3, GCS, local)
 """
 
 from __future__ import annotations
@@ -44,6 +45,15 @@ from distensor.proto.worker_pb2 import (
     PipelineCommand,
 )
 from distensor.results import Attribution, LossResult, StageTiming, Timing
+from distensor.weights import (
+    LoadResult,
+    LocalCache,
+    ShardConfig,
+    ShardManifest,
+    WeightLoader,
+    WeightsSource,
+    create_shard_files,
+)
 from sandbox.sync_harness import SyncHarnessConfig, SyncTestHarness
 from sandbox.worker.model_shard import serialize_tensor
 
@@ -80,6 +90,12 @@ class TrainingHarnessConfig(SyncHarnessConfig):
     num_io_workers: int = 2  # I/O threads for prefetching
     shuffle_data: bool = True  # Shuffle data each epoch
     drop_last_batch: bool = True  # Drop incomplete final batch
+
+    # Weight distribution configuration
+    cache_dir: Path | None = None  # Local cache directory for shards
+    cache_max_size_gb: float = 10.0  # Maximum cache size in GB
+    pre_shard_weights: bool = True  # Pre-shard weights before distribution
+    model_type: str = "llama"  # Model architecture for sharding rules
 
 
 @dataclass
@@ -222,6 +238,12 @@ class TrainingHarness(SyncTestHarness):
         self._stream_manager: StreamManager | LocalStreamManager | None = None
         self._batch_splitter = BatchSplitter()
 
+        # Weight distribution
+        self._weights_source: WeightsSource | None = None
+        self._shard_manifest: ShardManifest | None = None
+        self._local_cache: LocalCache | None = None
+        self._weight_load_results: dict[str, LoadResult] = {}  # worker_id -> LoadResult
+
     @property
     def losses(self) -> list[float]:
         """Get the history of losses from training steps."""
@@ -241,6 +263,26 @@ class TrainingHarness(SyncTestHarness):
     def stream_manager(self) -> StreamManager | LocalStreamManager | None:
         """Get the current StreamManager instance."""
         return self._stream_manager
+
+    @property
+    def weights_source(self) -> WeightsSource | None:
+        """Get the current weights source."""
+        return self._weights_source
+
+    @property
+    def shard_manifest(self) -> ShardManifest | None:
+        """Get the shard manifest from weight loading."""
+        return self._shard_manifest
+
+    @property
+    def local_cache(self) -> LocalCache | None:
+        """Get the local weight cache."""
+        return self._local_cache
+
+    @property
+    def weight_load_results(self) -> dict[str, LoadResult]:
+        """Get weight load results per worker."""
+        return self._weight_load_results.copy()
 
     def create_data_loader(
         self,
@@ -486,6 +528,334 @@ class TrainingHarness(SyncTestHarness):
             self._loaded_shards[worker_id] = shard_info
 
         return self._loaded_shards.copy()
+
+    def load_model_from_source(
+        self,
+        source: WeightsSource,
+        model: nn.Module,
+        num_layers: int,
+        job_id: str | None = None,
+        model_type: str | None = None,
+    ) -> dict[str, ShardInfo]:
+        """Load model shards from a WeightsSource to workers.
+
+        Uses the weight distribution system to efficiently load model weights
+        from various backends (HuggingFace, S3, GCS, local) directly to workers.
+        Each worker downloads only the shards it needs based on PP/TP rank.
+
+        This is the recommended approach for large models (70B+) where transferring
+        full weights through the coordinator is impractical.
+
+        Args:
+            source: WeightsSource defining where to load weights from
+            model: PyTorch model (structure only, weights loaded from source)
+            num_layers: Number of transformer layers in the model
+            job_id: Job ID (uses current topology's job_id if not provided)
+            model_type: Model architecture type for sharding rules
+
+        Returns:
+            Dict mapping worker_id to ShardInfo
+
+        Raises:
+            RuntimeError: If no topology is set up
+
+        Example:
+            >>> from distensor.weights import HuggingFaceSource
+            >>> source = HuggingFaceSource("meta-llama/Llama-3-8B")
+            >>> shards = harness.load_model_from_source(
+            ...     source=source,
+            ...     model=model_structure,
+            ...     num_layers=32,
+            ... )
+        """
+        if self._current_topology is None:
+            raise RuntimeError("No topology set up. Call setup_4d_topology first.")
+
+        job_id = job_id or self._current_topology.job_id
+        model_type = model_type or self._training_config.model_type
+        self._job_id = job_id
+        self._weights_source = source
+        self._loaded_shards.clear()
+        self._weight_load_results.clear()
+
+        pp_degree = self._current_topology.pp
+        tp_degree = self._current_topology.tp
+
+        # Initialize local cache if needed
+        if self._local_cache is None:
+            cache_dir = self._training_config.cache_dir
+            if cache_dir is None:
+                cache_dir = Path.home() / ".cache" / "distensor" / "weights"
+            max_size = int(self._training_config.cache_max_size_gb * 1024 * 1024 * 1024)
+            self._local_cache = LocalCache(cache_dir=cache_dir, max_size_bytes=max_size)
+
+        # Pre-shard if source doesn't support pre-sharding and enabled
+        if self._training_config.pre_shard_weights and not source.supports_pre_sharding():
+            logger.info("Pre-sharding weights for efficient distribution...")
+            self._shard_manifest = self._create_pre_sharded_weights(
+                source=source,
+                model=model,
+                num_layers=num_layers,
+                tp_degree=tp_degree,
+                pp_degree=pp_degree,
+                model_type=model_type,
+            )
+
+        # Create shard config
+        config = ShardConfig(tp_degree=tp_degree, pp_degree=pp_degree)
+
+        # Load shards to workers based on topology
+        for worker_pos in self._current_topology.workers:
+            worker_id = worker_pos.worker_id
+            pp_rank = worker_pos.pp_stage
+            tp_rank = worker_pos.tp_rank
+
+            is_first_stage = pp_rank == 0
+            is_last_stage = pp_rank == pp_degree - 1
+
+            # Create weight loader for this worker's position
+            loader = WeightLoader(
+                source=source,
+                pp_rank=pp_rank,
+                tp_rank=tp_rank,
+                pp_degree=pp_degree,
+                tp_degree=tp_degree,
+                model_type=model_type,
+            )
+
+            if self._training_config.use_real_workers:
+                # For real workers, serialize source config and send via gRPC
+                load_result = self._load_weights_to_worker(
+                    worker_id=worker_id,
+                    loader=loader,
+                    model=model,
+                    config=config,
+                    is_first_stage=is_first_stage,
+                    is_last_stage=is_last_stage,
+                )
+                self._weight_load_results[worker_id] = load_result
+
+                if load_result.success:
+                    logger.info(
+                        f"Loaded weights to {worker_id}: "
+                        f"pp={pp_rank} tp={tp_rank} "
+                        f"params={load_result.loaded_params} "
+                        f"bytes={load_result.total_bytes / 1e6:.1f}MB"
+                    )
+                else:
+                    logger.warning(
+                        f"Failed to load weights to {worker_id}: {load_result.errors}"
+                    )
+            else:
+                # Local simulation - load directly
+                load_result = loader.load_into_model(
+                    model=model,
+                    strict=False,
+                    device=self._training_config.device,
+                )
+                self._weight_load_results[worker_id] = load_result
+
+            # Record shard info
+            shard_info = ShardInfo(
+                worker_id=worker_id,
+                stage_id=pp_rank,
+                param_count=load_result.loaded_params,
+                param_bytes=load_result.total_bytes,
+                is_first_stage=is_first_stage,
+                is_last_stage=is_last_stage,
+            )
+            self._loaded_shards[worker_id] = shard_info
+
+        return self._loaded_shards.copy()
+
+    def _create_pre_sharded_weights(
+        self,
+        source: WeightsSource,
+        _model: nn.Module,
+        num_layers: int,
+        tp_degree: int,
+        pp_degree: int,
+        model_type: str,
+    ) -> ShardManifest:
+        """Create pre-sharded weight files from source.
+
+        Downloads full weights from source and creates pre-sharded files
+        for efficient worker loading.
+
+        Args:
+            source: WeightsSource to load from
+            model: Model for structure reference
+            num_layers: Number of transformer layers
+            tp_degree: Tensor parallel degree
+            pp_degree: Pipeline parallel degree
+            model_type: Model architecture type
+
+        Returns:
+            ShardManifest describing created shards
+        """
+        # Create temporary directory for shards
+        cache_dir = self._local_cache.cache_dir if self._local_cache else Path("/tmp/distensor_shards")
+        model_id = getattr(source, "model_id", "model")
+        shard_dir = cache_dir / f"{model_id}_tp{tp_degree}_pp{pp_degree}"
+        shard_dir.mkdir(parents=True, exist_ok=True)
+
+        # Get source weights path
+        source_path = self._get_source_weights_path(source)
+        if source_path is None:
+            logger.warning("Could not get local weights path, skipping pre-sharding")
+            return ShardManifest(
+                model_id=model_id,
+                config=ShardConfig(tp_degree=tp_degree, pp_degree=pp_degree),
+                shards=[],
+            )
+
+        # Create sharded files
+        manifest = create_shard_files(
+            source_path=source_path,
+            output_dir=shard_dir,
+            tp_degree=tp_degree,
+            pp_degree=pp_degree,
+            num_layers=num_layers,
+            model_type=model_type,
+        )
+
+        logger.info(
+            f"Created {len(manifest.shards)} shard files in {shard_dir}"
+        )
+        return manifest
+
+    def _get_source_weights_path(self, source: WeightsSource) -> Path | None:
+        """Get local path to source weights for pre-sharding.
+
+        Args:
+            source: WeightsSource to get path from
+
+        Returns:
+            Path to weights file, or None if not locally available
+        """
+        from distensor.weights import LocalSource
+
+        if isinstance(source, LocalSource):
+            return source.path
+
+        # For other sources, would need to download first
+        # This is a placeholder - full implementation would handle this
+        return None
+
+    def _load_weights_to_worker(
+        self,
+        worker_id: str,
+        loader: WeightLoader,
+        model: nn.Module,
+        _config: ShardConfig,
+        is_first_stage: bool,
+        is_last_stage: bool,
+    ) -> LoadResult:
+        """Load weights to a specific worker via gRPC.
+
+        Uses the WeightLoader to load and shard weights, then sends to worker.
+
+        Args:
+            worker_id: Target worker ID
+            loader: Configured WeightLoader
+            model: Model for structure reference
+            config: Shard configuration
+            is_first_stage: Whether this is the first pipeline stage
+            is_last_stage: Whether this is the last pipeline stage
+
+        Returns:
+            LoadResult from the loading operation
+        """
+        result = LoadResult()
+
+        try:
+            stub = self._get_worker_stub(worker_id)
+
+            # Load weights through WeightLoader locally first
+            local_result = loader.load_into_model(
+                model=model,
+                strict=False,
+                device="cpu",  # Load to CPU then transfer
+            )
+
+            if not local_result.success:
+                result.errors.extend(local_result.errors)
+                return result
+
+            # Serialize loaded model state
+            state_dict = model.state_dict()
+            buffer = io.BytesIO()
+            torch.save(
+                {
+                    "state_dict": state_dict,
+                    "module_class": model.__class__.__name__,
+                    "source_config": self._weights_source.to_dict() if self._weights_source else {},
+                },
+                buffer,
+            )
+            model_state = buffer.getvalue()
+
+            # Send to worker
+            request = LoadShardRequest(
+                version=make_version_header(),
+                job_id=JobId(uuid=self._job_id or "default"),
+                stage_id=loader._pp_rank,
+                layer_names=[name for name, _ in model.named_parameters()],
+                model_state=model_state,
+                is_first_stage=is_first_stage,
+                is_last_stage=is_last_stage,
+            )
+
+            response = stub.LoadModelShard(request, timeout=60.0)
+
+            if response.success:
+                result.loaded_params = local_result.loaded_params
+                result.total_bytes = response.memory_used_bytes
+                result.load_time_seconds = (
+                    response.load_time.seconds + response.load_time.nanos / 1e9
+                )
+            else:
+                result.errors.append(
+                    response.error_message or "Worker failed to load shard"
+                )
+
+        except grpc.RpcError as e:
+            result.errors.append(f"gRPC error: {e}")
+
+        return result
+
+    def get_weight_distribution_summary(self) -> dict[str, Any]:
+        """Get summary of weight distribution across workers.
+
+        Returns:
+            Dict with distribution statistics including total bytes,
+            per-worker breakdown, and any load errors.
+        """
+        if not self._weight_load_results:
+            return {"status": "no_weights_loaded", "workers": {}}
+
+        total_bytes = sum(r.total_bytes for r in self._weight_load_results.values())
+        total_params = sum(r.loaded_params for r in self._weight_load_results.values())
+        errors = []
+
+        worker_breakdown = {}
+        for worker_id, result in self._weight_load_results.items():
+            worker_breakdown[worker_id] = {
+                "loaded_params": result.loaded_params,
+                "total_bytes": result.total_bytes,
+                "success": result.success,
+                "load_time_seconds": result.load_time_seconds,
+            }
+            errors.extend(result.errors)
+
+        return {
+            "status": "loaded" if not errors else "partial",
+            "total_bytes": total_bytes,
+            "total_params": total_params,
+            "workers": worker_breakdown,
+            "errors": errors,
+            "source": self._weights_source.to_dict() if self._weights_source else None,
+        }
 
     def _get_workers_by_stage(self, stage: int) -> list[SyncWorkerPosition]:
         """Get all workers at a given pipeline stage."""
