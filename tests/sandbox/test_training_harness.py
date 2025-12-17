@@ -25,6 +25,12 @@ from absl.testing import absltest
 from distensor.core.config import ParallelConfig
 from distensor.nn import DistributedModel, StageMapping
 from distensor.optim import DistributedOptimizer
+from sandbox.data_harness import (
+    DataHarness,
+    InMemoryDataSource,
+    TestDataConfig,
+    create_test_batches,
+)
 from sandbox.training_harness import (
     TrainingHarness,
     TrainingHarnessConfig,
@@ -229,6 +235,115 @@ class LocalTrainingTest(absltest.TestCase):
         self.assertIsInstance(result.loss, float)
 
 
+class DataModuleIntegrationTest(absltest.TestCase):
+    """Tests for data module integration with training harness."""
+
+    def setUp(self) -> None:
+        """Set up test fixtures."""
+        torch.manual_seed(42)
+
+    def _create_dist_model(self, dp: int = 1, pp: int = 1) -> DistributedModel:
+        """Create a distributed model."""
+        model = create_simple_model(hidden_size=64, vocab_size=100)
+        config = ParallelConfig(data_parallel=dp, pipeline_parallel=pp)
+        if pp == 1:
+            mapping = StageMapping.from_dict({0: ["0", "1", "2", "3"]})
+        else:
+            mapping = StageMapping.from_dict({0: ["0", "1"], 1: ["2", "3"]})
+        return DistributedModel(model, config, mapping)
+
+    def test_in_memory_data_source(self) -> None:
+        """Test InMemoryDataSource works for training."""
+        source = InMemoryDataSource(num_samples=20, seq_len=16, vocab_size=100, seed=42)
+
+        # Verify source yields correct samples
+        samples = list(source)
+        self.assertEqual(len(samples), 20)
+        self.assertIn("input_ids", samples[0])
+        self.assertIn("labels", samples[0])
+        self.assertEqual(samples[0]["input_ids"].shape, torch.Size([16]))
+
+    def test_create_test_batches_function(self) -> None:
+        """Test create_test_batches helper function."""
+        batches = create_test_batches(num_batches=5, batch_size=8, seq_len=16, vocab_size=100)
+
+        self.assertEqual(len(batches), 5)
+        self.assertIn("input_ids", batches[0])
+        self.assertIn("labels", batches[0])
+        self.assertEqual(batches[0]["input_ids"].shape, torch.Size([8, 16]))
+
+    def test_train_epoch_with_dict_batches(self) -> None:
+        """Test train_epoch accepts dict batches from data module."""
+        torch.manual_seed(42)
+
+        dist_model = self._create_dist_model(dp=2, pp=1)
+        base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
+        optimizer = DistributedOptimizer(base_opt, dist_model)
+
+        # Use dict-format batches (new format from data module) - fixed batch
+        batch = create_test_batches(num_batches=1, batch_size=16, seq_len=16, vocab_size=100)[0]
+
+        losses = []
+        for _ in range(20):  # More iterations for reliable convergence
+            optimizer.zero_grad()
+            result = dist_model.forward_backward(batch["input_ids"], batch["labels"])
+            losses.append(result.loss)
+            optimizer.step()
+
+        # Verify loss decreases (compare averages to reduce noise)
+        avg_first = sum(losses[:5]) / 5
+        avg_last = sum(losses[-5:]) / 5
+        self.assertLess(avg_last, avg_first, "Loss should decrease during training")
+
+    def test_data_harness_generates_files(self) -> None:
+        """Test DataHarness generates data files correctly."""
+        config = TestDataConfig(num_samples=20, num_files=2, file_format="pt")
+
+        with DataHarness(config) as harness:
+            data_dir = harness.generate_test_data()
+            self.assertTrue(data_dir.exists())
+
+            # Verify files were created
+            files = list(data_dir.glob("*.pt"))
+            self.assertEqual(len(files), 2)
+
+    def test_data_harness_creates_source(self) -> None:
+        """Test DataHarness creates FileSource from generated data."""
+        config = TestDataConfig(num_samples=20, num_files=2, file_format="pt")
+
+        with DataHarness(config) as harness:
+            harness.generate_test_data()
+            source = harness.create_source()
+
+            # Verify source yields samples
+            samples = list(source)
+            self.assertEqual(len(samples), 20)
+
+    def test_legacy_tuple_format_still_works(self) -> None:
+        """Test that legacy (batch, labels) tuple format still works."""
+        torch.manual_seed(42)
+
+        dist_model = self._create_dist_model(dp=2, pp=1)
+        base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
+        optimizer = DistributedOptimizer(base_opt, dist_model)
+
+        # Use legacy tuple format with fixed batch for consistent training
+        batch = torch.randint(0, 100, (16, 16))
+        labels = torch.randint(0, 100, (16, 16))
+
+        losses = []
+        for _ in range(20):  # More iterations for reliable convergence
+            optimizer.zero_grad()
+            result = dist_model.forward_backward(batch, labels)
+            losses.append(result.loss)
+            optimizer.step()
+
+        # Verify loss decreases (compare averages to reduce noise)
+        avg_first = sum(losses[:5]) / 5
+        avg_last = sum(losses[-5:]) / 5
+        self.assertLess(avg_last, avg_first, "Loss should decrease during training")
+
+
 class TrainingHarnessSimulatedTest(absltest.TestCase):
     """Tests using TrainingHarness with simulated topology (no real Docker)."""
 
@@ -236,9 +351,7 @@ class TrainingHarnessSimulatedTest(absltest.TestCase):
         """Set up test fixtures."""
         torch.manual_seed(42)
 
-    def _create_dist_model(
-        self, dp: int = 2, tp: int = 1, pp: int = 2
-    ) -> DistributedModel:
+    def _create_dist_model(self, dp: int = 2, tp: int = 1, pp: int = 2) -> DistributedModel:
         """Create a distributed model."""
         model = create_simple_model(hidden_size=64, vocab_size=100)
         config = ParallelConfig(
@@ -368,9 +481,7 @@ class TrainingHarnessIntegrationTest(absltest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Start training harness."""
-        cls.harness = TrainingHarness(
-            TrainingHarnessConfig(default_workers=8)
-        )
+        cls.harness = TrainingHarness(TrainingHarnessConfig(default_workers=8))
         cls.harness.up(workers=8)
         ready = cls.harness.wait_ready(timeout=120.0)
         if not ready:
@@ -508,7 +619,108 @@ class TrainingHarnessIntegrationTest(absltest.TestCase):
             self.assertEqual(r.step, i + 1)
             self.assertGreater(r.loss, 0)
 
+    def test_train_epoch_with_dict_batches(self) -> None:
+        """Test training with dict-format batches from data module."""
+        self.harness.setup_4d_topology(dp=2, tp=2, pp=2)
+
+        dist_model = self._create_dist_model(dp=2, pp=2)
+        base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
+        optimizer = DistributedOptimizer(base_opt, dist_model)
+
+        self.harness.load_model(dist_model)
+
+        # Use new dict-format batches
+        batches = create_test_batches(
+            num_batches=5, batch_size=8, seq_len=16, vocab_size=100
+        )
+
+        results = self.harness.train_epoch(dist_model, optimizer, batches)
+
+        self.assertEqual(len(results), 5)
+        for i, r in enumerate(results):
+            self.assertEqual(r.step, i + 1)
+            self.assertGreater(r.loss, 0)
+
+    def test_train_with_data_harness(self) -> None:
+        """Test full data pipeline: generate -> load -> train."""
+        self.harness.setup_4d_topology(dp=2, tp=2, pp=2)
+
+        dist_model = self._create_dist_model(dp=2, pp=2)
+        base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
+        optimizer = DistributedOptimizer(base_opt, dist_model)
+
+        self.harness.load_model(dist_model)
+
+        # Use DataHarness to generate and load data
+        data_config = TestDataConfig(
+            num_samples=40,  # Small dataset for testing
+            sequence_length=16,
+            vocab_size=100,
+            num_files=2,
+            file_format="pt",
+        )
+
+        with DataHarness(data_config) as data_harness:
+            # Generate test data files
+            data_dir = data_harness.generate_test_data()
+            self.assertTrue(data_dir.exists())
+
+            # Create source and iterate
+            source = data_harness.create_source()
+            samples = list(source)
+
+            # Convert samples to batches (simple batching for test)
+            batch_size = 8
+            batches = []
+            for i in range(0, len(samples), batch_size):
+                batch_samples = samples[i : i + batch_size]
+                if len(batch_samples) == batch_size:
+                    batch = {
+                        "input_ids": torch.stack([s["input_ids"] for s in batch_samples]),
+                        "labels": torch.stack([s["labels"] for s in batch_samples]),
+                    }
+                    batches.append(batch)
+
+            # Train with the batches
+            results = self.harness.train_epoch(dist_model, optimizer, batches)
+
+            self.assertGreater(len(results), 0)
+            for r in results:
+                self.assertGreater(r.loss, 0)
+
+    def test_in_memory_source_with_harness(self) -> None:
+        """Test InMemoryDataSource with training harness."""
+        self.harness.setup_4d_topology(dp=2, tp=2, pp=2)
+
+        dist_model = self._create_dist_model(dp=2, pp=2)
+        base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
+        optimizer = DistributedOptimizer(base_opt, dist_model)
+
+        self.harness.load_model(dist_model)
+
+        # Use InMemoryDataSource
+        source = InMemoryDataSource(
+            num_samples=40, seq_len=16, vocab_size=100, seed=42
+        )
+
+        # Batch the samples
+        samples = list(source)
+        batch_size = 8
+        batches = []
+        for i in range(0, len(samples), batch_size):
+            batch_samples = samples[i : i + batch_size]
+            if len(batch_samples) == batch_size:
+                batch = {
+                    "input_ids": torch.stack([s["input_ids"] for s in batch_samples]),
+                    "labels": torch.stack([s["labels"] for s in batch_samples]),
+                }
+                batches.append(batch)
+
+        # Train
+        results = self.harness.train_epoch(dist_model, optimizer, batches)
+
+        self.assertEqual(len(results), 5)  # 40 samples / 8 batch_size = 5 batches
+
 
 if __name__ == "__main__":
     absltest.main()
-

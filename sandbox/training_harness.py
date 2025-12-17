@@ -6,6 +6,7 @@ Extends SyncTestHarness to provide complete training loop support with:
 - Gradient synchronization
 - Optimizer step coordination
 - Loss tracking and verification
+- Data pipeline integration for user-side loading and streaming
 """
 
 from __future__ import annotations
@@ -21,6 +22,15 @@ import grpc
 import torch
 import torch.nn as nn
 
+from distensor.core.config import ParallelConfig
+from distensor.data import (
+    BatchSplitter,
+    DataLoader,
+    DataSource,
+    FileSource,
+    LocalStreamManager,
+    StreamManager,
+)
 from distensor.proto import (
     JobId,
     VersionHeader,
@@ -36,6 +46,8 @@ from sandbox.sync_harness import SyncHarnessConfig, SyncTestHarness
 from sandbox.worker.model_shard import serialize_tensor
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
     from distensor.proto import SyncWorkerPosition
@@ -52,15 +64,20 @@ def make_version_header() -> VersionHeader:
 class TrainingHarnessConfig(SyncHarnessConfig):
     """Configuration for training harness."""
 
-    compose_file: Path = field(
-        default_factory=lambda: Path(__file__).parent / "docker-compose.yml"
-    )
+    compose_file: Path = field(default_factory=lambda: Path(__file__).parent / "docker-compose.yml")
     device: str = "cpu"  # Device for local computation
     micro_batch_size: int = 8
     gradient_accumulation_steps: int = 1
     worker_base_port: int = 50060  # Host port for worker_0
     p2p_base_port: int = 50070  # Host P2P port for worker_0
     use_real_workers: bool = True  # Whether to use real Docker workers
+
+    # Data pipeline configuration
+    global_batch_size: int = 64  # Total samples per optimization step
+    prefetch_batches: int = 4  # Number of batches to prefetch
+    num_io_workers: int = 2  # I/O threads for prefetching
+    shuffle_data: bool = True  # Shuffle data each epoch
+    drop_last_batch: bool = True  # Drop incomplete final batch
 
 
 @dataclass
@@ -138,6 +155,11 @@ class TrainingHarness(SyncTestHarness):
         self._worker_stubs: dict[str, WorkerServiceStub] = {}
         self._p2p_stubs: dict[str, P2PServiceStub] = {}
 
+        # Data pipeline
+        self._data_loader: DataLoader | None = None
+        self._stream_manager: StreamManager | LocalStreamManager | None = None
+        self._batch_splitter = BatchSplitter()
+
     @property
     def losses(self) -> list[float]:
         """Get the history of losses from training steps."""
@@ -147,6 +169,125 @@ class TrainingHarness(SyncTestHarness):
     def current_step(self) -> int:
         """Get the current training step."""
         return self._current_step
+
+    @property
+    def data_loader(self) -> DataLoader | None:
+        """Get the current DataLoader instance."""
+        return self._data_loader
+
+    @property
+    def stream_manager(self) -> StreamManager | LocalStreamManager | None:
+        """Get the current StreamManager instance."""
+        return self._stream_manager
+
+    def create_data_loader(
+        self,
+        source: DataSource | str | Path,
+        parallel_config: ParallelConfig | None = None,
+    ) -> DataLoader:
+        """Create a DataLoader for training data.
+
+        The DataLoader handles:
+        - Prefetching batches in the background
+        - Collating samples into batches
+        - Splitting batches for DP and micro-batching
+        - Streaming to workers (if configured)
+
+        Args:
+            source: DataSource instance or path to data files.
+            parallel_config: Parallelism configuration (uses topology if not provided).
+
+        Returns:
+            Configured DataLoader instance.
+        """
+        # Create source from path if needed
+        if isinstance(source, (str, Path)):
+            source = FileSource(
+                path=source,
+                shuffle=self._training_config.shuffle_data,
+            )
+
+        # Get parallel config from topology if not provided
+        if parallel_config is None and self._current_topology:
+            parallel_config = ParallelConfig(
+                data_parallel=self._current_topology.dp,
+                tensor_parallel=self._current_topology.tp,
+                pipeline_parallel=self._current_topology.pp,
+            )
+        elif parallel_config is None:
+            parallel_config = ParallelConfig()
+
+        # Build DP assignments from topology
+        dp_assignments: dict[int, list[str]] = {}
+        if self._current_topology:
+            for w in self._current_topology.workers:
+                if w.pp_stage == 0:  # Stage 0 receives input data
+                    dp_assignments.setdefault(w.dp_rank, []).append(w.worker_id)
+
+        job_id = JobId(uuid=self._job_id or "default")
+
+        self._data_loader = DataLoader(
+            source=source,
+            global_batch_size=self._training_config.global_batch_size,
+            micro_batch_size=self._training_config.micro_batch_size,
+            parallel_config=parallel_config,
+            job_id=job_id,
+            worker_stubs=self._worker_stubs,
+            dp_assignments=dp_assignments,
+            prefetch_batches=self._training_config.prefetch_batches,
+            num_io_workers=self._training_config.num_io_workers,
+            shuffle=self._training_config.shuffle_data,
+            drop_last=self._training_config.drop_last_batch,
+        )
+
+        logger.info(
+            f"Created DataLoader: global_batch={self._training_config.global_batch_size}, "
+            f"micro_batch={self._training_config.micro_batch_size}, "
+            f"dp={parallel_config.data_parallel}"
+        )
+        return self._data_loader
+
+    def create_stream_manager(
+        self,
+        dp_degree: int | None = None,
+        local_mode: bool = False,
+    ) -> StreamManager | LocalStreamManager:
+        """Create a StreamManager for batch streaming to workers.
+
+        Args:
+            dp_degree: Data parallelism degree (uses topology if not provided).
+            local_mode: If True, creates LocalStreamManager for testing.
+
+        Returns:
+            StreamManager or LocalStreamManager instance.
+        """
+        if dp_degree is None:
+            dp_degree = self._current_topology.dp if self._current_topology else 1
+
+        job_id = JobId(uuid=self._job_id or "default")
+
+        if local_mode or not self._worker_stubs:
+            self._stream_manager = LocalStreamManager(
+                job_id=job_id,
+                dp_degree=dp_degree,
+            )
+        else:
+            # Build DP assignments from topology
+            dp_assignments: dict[int, list[str]] = {}
+            if self._current_topology:
+                for w in self._current_topology.workers:
+                    if w.pp_stage == 0:
+                        dp_assignments.setdefault(w.dp_rank, []).append(w.worker_id)
+
+            self._stream_manager = StreamManager(
+                job_id=job_id,
+                dp_degree=dp_degree,
+                worker_stubs=self._worker_stubs,
+                dp_assignments=dp_assignments,
+            )
+
+        logger.info(f"Created {'Local' if local_mode else ''}StreamManager: dp_degree={dp_degree}")
+        return self._stream_manager
 
     def _get_worker_host_port(self, worker_id: str) -> int:
         """Get the host port for a worker.
@@ -522,8 +663,7 @@ class TrainingHarness(SyncTestHarness):
         total_ms = (time.time() - start_time) * 1000
 
         logger.info(
-            f"[LOCAL TRAIN STEP {self._current_step}] loss={loss:.4f} "
-            f"time={total_ms:.1f}ms"
+            f"[LOCAL TRAIN STEP {self._current_step}] loss={loss:.4f} time={total_ms:.1f}ms"
         )
 
         return TrainStepResult(
@@ -541,22 +681,104 @@ class TrainingHarness(SyncTestHarness):
         self,
         model: DistributedModel,
         optimizer: DistributedOptimizer,
-        data_loader: list[tuple[torch.Tensor, torch.Tensor]],
+        data_loader: (
+            DataLoader | Iterable[dict[str, torch.Tensor]] | list[tuple[torch.Tensor, torch.Tensor]]
+        ),
     ) -> list[TrainStepResult]:
         """Train for one epoch over a data loader.
+
+        Supports multiple data formats:
+        - DataLoader from distensor.data module (recommended)
+        - Iterable of batch dicts (e.g., {"input_ids": tensor, "labels": tensor})
+        - Legacy list of (batch, labels) tuples
 
         Args:
             model: DistributedModel being trained
             optimizer: DistributedOptimizer
-            data_loader: List of (batch, labels) tuples
+            data_loader: Data source (DataLoader, iterable of dicts, or legacy list)
+
+        Returns:
+            List of TrainStepResult for each step
+
+        Example:
+            >>> # Using DataLoader (recommended)
+            >>> loader = harness.create_data_loader(source)
+            >>> results = harness.train_epoch(model, optimizer, loader)
+            >>>
+            >>> # Using legacy format
+            >>> data = [(batch, labels) for _ in range(10)]
+            >>> results = harness.train_epoch(model, optimizer, data)
+        """
+        results = []
+
+        for item in data_loader:
+            # Handle different data formats
+            if isinstance(item, dict):
+                # Dict batch format: {"input_ids": tensor, "labels": tensor, ...}
+                batch = item.get("input_ids", item.get("inputs"))
+                labels = item.get("labels", item.get("targets"))
+                if batch is None:
+                    # Use first tensor as batch if no standard keys
+                    keys = list(item.keys())
+                    batch = item[keys[0]]
+                    labels = item[keys[1]] if len(keys) > 1 else batch
+            elif isinstance(item, tuple) and len(item) == 2:
+                # Legacy tuple format: (batch, labels)
+                batch, labels = item
+            else:
+                raise ValueError(
+                    f"Unsupported data format: {type(item)}. "
+                    "Expected dict or (batch, labels) tuple."
+                )
+
+            result = self.train_step(model, optimizer, batch, labels)
+            results.append(result)
+
+        return results
+
+    def train_epoch_with_streaming(
+        self,
+        model: DistributedModel,
+        optimizer: DistributedOptimizer,
+        data_loader: DataLoader,
+    ) -> list[TrainStepResult]:
+        """Train for one epoch with explicit streaming to workers.
+
+        Uses the DataLoader's built-in streaming to send batches to workers.
+        The DataLoader handles prefetching, splitting, and streaming automatically.
+
+        Args:
+            model: DistributedModel being trained
+            optimizer: DistributedOptimizer
+            data_loader: DataLoader from distensor.data module
 
         Returns:
             List of TrainStepResult for each step
         """
         results = []
-        for batch, labels in data_loader:
-            result = self.train_step(model, optimizer, batch, labels)
+
+        for batch in data_loader:
+            # DataLoader handles streaming internally via StreamManager
+            # We receive the full global batch for local loss computation
+            input_ids = batch.get("input_ids", batch.get("inputs"))
+            labels = batch.get("labels", batch.get("targets"))
+
+            if input_ids is None:
+                keys = list(batch.keys())
+                input_ids = batch[keys[0]]
+                labels = batch[keys[1]] if len(keys) > 1 else input_ids
+
+            result = self.train_step(model, optimizer, input_ids, labels)
             results.append(result)
+
+            # Log streaming stats periodically
+            if self._current_step % 10 == 0:
+                stats = data_loader.stream_stats.stats
+                logger.debug(
+                    f"Step {self._current_step}: streamed {stats.total_batches} batches, "
+                    f"{stats.total_bytes_sent} bytes, avg latency {stats.avg_latency_ms:.1f}ms"
+                )
+
         return results
 
     def verify_loss_decreases(
@@ -624,7 +846,16 @@ class TrainingHarness(SyncTestHarness):
         self._current_step = 0
 
     def close(self) -> None:
-        """Close all worker connections."""
+        """Close all worker connections and data resources."""
+        # Close data loader
+        if self._data_loader is not None:
+            self._data_loader.close()
+            self._data_loader = None
+
+        # Clear stream manager
+        self._stream_manager = None
+
+        # Close worker connections
         for channel in self._worker_channels.values():
             channel.close()
         self._worker_channels.clear()
@@ -667,7 +898,7 @@ def create_test_data(
     vocab_size: int = 1000,
     num_batches: int = 10,
 ) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """Create test data for training.
+    """Create test data for training (legacy format).
 
     Args:
         batch_size: Batch size
@@ -684,3 +915,62 @@ def create_test_data(
         labels = torch.randint(0, vocab_size, (batch_size, seq_len))
         data.append((batch, labels))
     return data
+
+
+def create_test_data_batches(
+    batch_size: int = 32,
+    seq_len: int = 16,
+    vocab_size: int = 1000,
+    num_batches: int = 10,
+) -> list[dict[str, torch.Tensor]]:
+    """Create test data as batch dicts (recommended format).
+
+    Args:
+        batch_size: Batch size
+        seq_len: Sequence length
+        vocab_size: Vocabulary size
+        num_batches: Number of batches to generate
+
+    Returns:
+        List of batch dicts with input_ids, labels, attention_mask
+    """
+    batches = []
+    for _ in range(num_batches):
+        batches.append(
+            {
+                "input_ids": torch.randint(0, vocab_size, (batch_size, seq_len)),
+                "labels": torch.randint(0, vocab_size, (batch_size, seq_len)),
+                "attention_mask": torch.ones(batch_size, seq_len, dtype=torch.long),
+            }
+        )
+    return batches
+
+
+def create_test_data_source(
+    num_samples: int = 1000,
+    seq_len: int = 16,
+    vocab_size: int = 1000,
+    seed: int = 42,
+) -> DataSource:
+    """Create an in-memory data source for testing.
+
+    Uses InMemoryDataSource from the data harness for quick testing
+    without file I/O.
+
+    Args:
+        num_samples: Total number of samples
+        seq_len: Sequence length
+        vocab_size: Vocabulary size
+        seed: Random seed
+
+    Returns:
+        DataSource that yields samples directly from memory
+    """
+    from sandbox.data_harness import InMemoryDataSource
+
+    return InMemoryDataSource(
+        num_samples=num_samples,
+        seq_len=seq_len,
+        vocab_size=vocab_size,
+        seed=seed,
+    )

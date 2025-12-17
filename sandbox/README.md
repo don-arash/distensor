@@ -1,6 +1,6 @@
 # Sandbox Mesh Emulator
 
-Docker-based mesh emulator for 4D parallelism integration testing. Provides a coordinator + 8 workers with full gRPC services, P2P communication, network shaping, and observability.
+Docker-based mesh emulator for 4D parallelism integration testing. Provides a coordinator + 8 workers with full gRPC services, P2P communication, network shaping, observability, and data pipeline integration.
 
 ## Quick Start
 
@@ -81,6 +81,7 @@ sandbox/
 ├── harness.py               # Base test orchestration API
 ├── sync_harness.py          # 4D sync test orchestration
 ├── training_harness.py      # Full distributed training orchestration
+├── data_harness.py          # Data pipeline test utilities
 ├── sync_observer.py         # Sync event observability
 ├── network.py               # Network shaping (tc/iptables)
 ├── docker-compose.yml       # 8 workers (2x2x2)
@@ -199,6 +200,140 @@ with TrainingHarness() as harness:
 | `step_ms` | float | Optimizer step time (ms) |
 | `step` | int | Current training step |
 | `used_workers` | list | Workers that participated |
+
+## Data Pipeline Integration
+
+The sandbox integrates with the `distensor.data` module for user-side data loading and streaming to workers.
+
+### DataHarness API
+
+```python
+from sandbox.data_harness import DataHarness, TestDataConfig, DataHarnessConfig
+
+# Configure test data
+data_config = TestDataConfig(
+    num_samples=1000,
+    sequence_length=32,
+    vocab_size=1000,
+    num_files=4,
+    file_format="pt",  # or "safetensors", "npy", "jsonl"
+)
+
+# Configure data loading
+harness_config = DataHarnessConfig(
+    global_batch_size=64,
+    micro_batch_size=8,
+    prefetch_batches=4,
+    shuffle=True,
+)
+
+with DataHarness(data_config, harness_config) as harness:
+    # Generate test data files
+    data_dir = harness.generate_test_data()
+    
+    # Create DataLoader with topology-aware configuration
+    loader = harness.create_loader(data_dir, parallel_config)
+    
+    # Train with DataLoader
+    for batch in loader:
+        result = training_harness.train_step(model, optimizer, batch["input_ids"], batch["labels"])
+```
+
+### Using DataLoader with TrainingHarness
+
+```python
+from sandbox.training_harness import TrainingHarness
+from sandbox.data_harness import DataHarness
+
+with TrainingHarness() as training_harness:
+    topology = training_harness.setup_4d_topology(dp=2, tp=2, pp=2)
+    training_harness.load_model(model)
+    
+    with DataHarness() as data_harness:
+        # Generate test data
+        data_dir = data_harness.generate_test_data()
+        
+        # Create DataLoader (automatically configures for topology)
+        loader = training_harness.create_data_loader(data_dir)
+        
+        # Train for one epoch using DataLoader
+        results = training_harness.train_epoch(model, optimizer, loader)
+        
+        # Or with explicit streaming to workers
+        results = training_harness.train_epoch_with_streaming(model, optimizer, loader)
+```
+
+### Data Flow with Streaming
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                          USER'S PROCESS                                  │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐            │
+│  │  FileSource  │────▶│ PrefetchQueue│────▶│  DataLoader  │            │
+│  │  (.pt files) │     │  (async I/O) │     │              │            │
+│  └──────────────┘     └──────────────┘     └──────┬───────┘            │
+│                                                   │                     │
+│                                    for batch in loader:                 │
+│                                                   │                     │
+│                                                   ▼                     │
+│                                          ┌──────────────┐               │
+│                                          │ BatchSplitter│               │
+│                                          │  (DP + micro)│               │
+│                                          └──────┬───────┘               │
+│                                                 │                       │
+│                                                 ▼                       │
+│                                          ┌──────────────┐               │
+│                                          │StreamManager │               │
+│                                          │   (gRPC)     │               │
+│                                          └──────┬───────┘               │
+│                                                 │                       │
+└─────────────────────────────────────────────────┼───────────────────────┘
+                                                  │
+                                                  │  Network
+                                                  ▼
+                              ┌─────────────────────────────────┐
+                              │   Stage 0 Workers (DP replicas) │
+                              │   worker_0, worker_1, worker_4, │
+                              │   worker_5 (in 2x2x2 topology)  │
+                              └─────────────────────────────────┘
+```
+
+### InMemoryDataSource (for Testing)
+
+For unit tests without file I/O:
+
+```python
+from sandbox.data_harness import InMemoryDataSource
+
+# Create in-memory source
+source = InMemoryDataSource(num_samples=100, seq_len=32, vocab_size=1000)
+
+# Use directly
+for sample in source:
+    print(sample["input_ids"].shape)  # torch.Size([32])
+
+# Or with DataLoader
+loader = training_harness.create_data_loader(source)
+```
+
+### Supported Data Formats
+
+| Format | Extension | Description |
+|--------|-----------|-------------|
+| PyTorch | `.pt`, `.pth` | `torch.save()` format (default) |
+| Safetensors | `.safetensors` | HuggingFace safetensors |
+| NumPy | `.npy` | NumPy arrays |
+| JSONL | `.jsonl` | JSON lines (tokenized text) |
+
+### Extending the Data Pipeline
+
+See `distensor/data/README.md` for:
+- Custom DataSource implementations (S3, GCS, etc.)
+- Custom serialization formats (Parquet, Arrow)
+- Custom streaming backends (ZeroMQ, Redis)
+- Performance optimization tips
 
 ## SyncObserver for Metrics
 
@@ -347,6 +482,13 @@ DATAFLOW VISUALIZATION
 | Comm Backend | `distensor/sync/comm_backend.py` | `CommBackend` |
 | Proto Messages | `distensor/proto/sync.proto` | `P2PTensorTransfer`, `SyncEvent` |
 | Harness API | `sandbox/sync_harness.py` | `SyncTestHarness` |
+| Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `create_data_loader()` |
+| Data Harness | `sandbox/data_harness.py` | `DataHarness`, `TestDataGenerator` |
+| Data Source | `distensor/data/sources.py` | `DataSource`, `FileSource` |
+| Data Loader | `distensor/data/loader.py` | `DataLoader` |
+| Batch Splitting | `distensor/data/batching.py` | `BatchSplitter`, `collate_samples()` |
+| Prefetching | `distensor/data/prefetch.py` | `PrefetchQueue` |
+| Streaming | `distensor/data/streaming.py` | `StreamManager`, `LocalStreamManager` |
 | Observer | `sandbox/sync_observer.py` | `SyncObserver`, `SyncMetrics` |
 | Event Logger | `sandbox/coordinator/sync_service.py` | `SyncEventLogger` |
 
