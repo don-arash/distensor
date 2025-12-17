@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +43,7 @@ from distensor.proto.worker_pb2 import (
     LoadShardRequest,
     PipelineCommand,
 )
+from distensor.results import Attribution, LossResult, StageTiming, Timing
 from sandbox.sync_harness import SyncHarnessConfig, SyncTestHarness
 from sandbox.worker.model_shard import serialize_tensor
 
@@ -93,6 +95,9 @@ class TrainStepResult:
         step_ms: Optimizer step time in milliseconds
         step: Current step number
         used_workers: List of workers that participated
+        micro_batch_losses: Per micro-batch losses (optional)
+        stage_forward_times: Per-stage forward times in ms (optional)
+        stage_backward_times: Per-stage backward times in ms (optional)
     """
 
     loss: float
@@ -103,6 +108,63 @@ class TrainStepResult:
     step_ms: float = 0.0
     step: int = 0
     used_workers: list[str] = field(default_factory=list)
+    micro_batch_losses: list[float] = field(default_factory=list)
+    stage_forward_times: dict[int, float] = field(default_factory=dict)
+    stage_backward_times: dict[int, float] = field(default_factory=dict)
+    workers_by_stage: dict[int, list[str]] = field(default_factory=dict)
+
+    def is_valid(self) -> bool:
+        """Check if loss and gradient norm are valid (not NaN/Inf)."""
+        return not (
+            math.isnan(self.loss)
+            or math.isinf(self.loss)
+            or math.isnan(self.grad_norm)
+            or math.isinf(self.grad_norm)
+        )
+
+    def to_loss_result(self) -> LossResult:
+        """Convert to LossResult with full attribution and timing.
+
+        Returns:
+            LossResult with attribution tracking which workers/stages
+            contributed to this result.
+        """
+        # Build stage timing breakdown
+        stage_times: dict[int, StageTiming] = {}
+        all_stages = set(self.stage_forward_times.keys()) | set(self.stage_backward_times.keys())
+        for stage in all_stages:
+            stage_times[stage] = StageTiming(
+                forward_ms=self.stage_forward_times.get(stage, 0.0),
+                backward_ms=self.stage_backward_times.get(stage, 0.0),
+                waiting_ms=0.0,  # Not tracked at harness level
+            )
+
+        # Build timing object
+        total_ms = self.forward_ms + self.backward_ms + self.sync_ms + self.step_ms
+        timing = Timing(
+            total_ms=total_ms,
+            forward_ms=self.forward_ms,
+            backward_ms=self.backward_ms,
+            communication_ms=self.sync_ms,
+            stage_times=stage_times,
+        )
+
+        # Build attribution object
+        workers_by_stage_tuples = {k: tuple(v) for k, v in self.workers_by_stage.items()}
+        attribution = Attribution(
+            workers_by_stage=workers_by_stage_tuples,
+            stage_forward_times_ms=dict(self.stage_forward_times),
+            stage_backward_times_ms=dict(self.stage_backward_times),
+        )
+
+        return LossResult(
+            loss=self.loss,
+            gradient_norm=self.grad_norm,
+            step=self.step,
+            micro_batch_losses=tuple(self.micro_batch_losses) if self.micro_batch_losses else (),
+            attribution=attribution,
+            timing=timing,
+        )
 
 
 @dataclass
@@ -544,9 +606,13 @@ class TrainingHarness(SyncTestHarness):
         forward_start = time.time()
         current_activations = serialize_tensor(batch)
         loss = 0.0
+        stage_forward_times: dict[int, float] = {}
+        workers_by_stage: dict[int, list[str]] = {}
 
         for stage in range(pp_stages):
+            stage_start = time.time()
             stage_workers = self._get_workers_by_stage(stage)
+            workers_by_stage[stage] = []
 
             for worker_pos in stage_workers:
                 worker_id = worker_pos.worker_id
@@ -556,6 +622,7 @@ class TrainingHarness(SyncTestHarness):
                     continue
 
                 used_workers.append(worker_id)
+                workers_by_stage[stage].append(worker_id)
 
                 result = self._execute_forward_on_worker(
                     worker_id=worker_id,
@@ -574,13 +641,17 @@ class TrainingHarness(SyncTestHarness):
                         # For now, compute locally for accurate loss tracking
                         pass
 
+            stage_forward_times[stage] = (time.time() - stage_start) * 1000
+
         forward_ms = (time.time() - forward_start) * 1000
 
         # 3. BACKWARD PASS through pipeline stages (reverse order)
         backward_start = time.time()
         current_grads = b""  # Empty for last stage (uses loss gradient)
+        stage_backward_times: dict[int, float] = {}
 
         for stage in range(pp_stages - 1, -1, -1):
+            stage_start = time.time()
             stage_workers = self._get_workers_by_stage(stage)
 
             for worker_pos in stage_workers:
@@ -596,6 +667,8 @@ class TrainingHarness(SyncTestHarness):
 
                 if result["success"]:
                     current_grads = result["output_data"]
+
+            stage_backward_times[stage] = (time.time() - stage_start) * 1000
 
         backward_ms = (time.time() - backward_start) * 1000
 
@@ -631,6 +704,9 @@ class TrainingHarness(SyncTestHarness):
             step_ms=step_ms,
             step=self._current_step,
             used_workers=used_workers,
+            stage_forward_times=stage_forward_times,
+            stage_backward_times=stage_backward_times,
+            workers_by_stage=workers_by_stage,
         )
 
     def _train_step_local(

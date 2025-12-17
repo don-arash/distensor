@@ -25,6 +25,7 @@ from absl.testing import absltest
 from distensor.core.config import ParallelConfig
 from distensor.nn import DistributedModel, StageMapping
 from distensor.optim import DistributedOptimizer
+from distensor.results import Attribution, LossResult, Timing
 from sandbox.data_harness import (
     DataHarness,
     InMemoryDataSource,
@@ -38,8 +39,6 @@ from sandbox.training_harness import (
     create_simple_model,
     create_test_data,
 )
-
-# TrainingHarnessConfig is used in TrainingHarnessIntegrationTest
 from sandbox.worker.model_shard import ModelShard, ShardMetadata
 
 SKIP_DOCKER = os.environ.get("SKIP_DOCKER_TESTS", "1") == "1"
@@ -630,9 +629,7 @@ class TrainingHarnessIntegrationTest(absltest.TestCase):
         self.harness.load_model(dist_model)
 
         # Use new dict-format batches
-        batches = create_test_batches(
-            num_batches=5, batch_size=8, seq_len=16, vocab_size=100
-        )
+        batches = create_test_batches(num_batches=5, batch_size=8, seq_len=16, vocab_size=100)
 
         results = self.harness.train_epoch(dist_model, optimizer, batches)
 
@@ -699,9 +696,7 @@ class TrainingHarnessIntegrationTest(absltest.TestCase):
         self.harness.load_model(dist_model)
 
         # Use InMemoryDataSource
-        source = InMemoryDataSource(
-            num_samples=40, seq_len=16, vocab_size=100, seed=42
-        )
+        source = InMemoryDataSource(num_samples=40, seq_len=16, vocab_size=100, seed=42)
 
         # Batch the samples
         samples = list(source)
@@ -720,6 +715,113 @@ class TrainingHarnessIntegrationTest(absltest.TestCase):
         results = self.harness.train_epoch(dist_model, optimizer, batches)
 
         self.assertEqual(len(results), 5)  # 40 samples / 8 batch_size = 5 batches
+
+
+class TrainStepResultToLossResultTest(absltest.TestCase):
+    """Tests for TrainStepResult.to_loss_result() integration."""
+
+    def test_to_loss_result_basic(self) -> None:
+        """Test basic conversion to LossResult."""
+        result = TrainStepResult(
+            loss=0.5,
+            grad_norm=1.2,
+            forward_ms=50.0,
+            backward_ms=40.0,
+            sync_ms=10.0,
+            step_ms=5.0,
+            step=42,
+            used_workers=["w0", "w1"],
+        )
+        loss_result = result.to_loss_result()
+
+        self.assertIsInstance(loss_result, LossResult)
+        self.assertEqual(loss_result.loss, 0.5)
+        self.assertEqual(loss_result.gradient_norm, 1.2)
+        self.assertEqual(loss_result.step, 42)
+        self.assertTrue(loss_result.is_valid())
+
+    def test_to_loss_result_with_timing(self) -> None:
+        """Test that timing is properly converted."""
+        result = TrainStepResult(
+            loss=0.5,
+            grad_norm=1.0,
+            forward_ms=50.0,
+            backward_ms=40.0,
+            sync_ms=10.0,
+            step_ms=5.0,
+            step=1,
+        )
+        loss_result = result.to_loss_result()
+        timing = loss_result.timing
+
+        self.assertIsInstance(timing, Timing)
+        self.assertEqual(timing.forward_ms, 50.0)
+        self.assertEqual(timing.backward_ms, 40.0)
+        self.assertEqual(timing.communication_ms, 10.0)
+        self.assertAlmostEqual(timing.total_ms, 105.0)
+
+    def test_to_loss_result_with_attribution(self) -> None:
+        """Test that attribution is properly converted."""
+        result = TrainStepResult(
+            loss=0.5,
+            grad_norm=1.0,
+            step=1,
+            workers_by_stage={0: ["w0", "w1"], 1: ["w2", "w3"]},
+            stage_forward_times={0: 25.0, 1: 30.0},
+            stage_backward_times={0: 20.0, 1: 25.0},
+        )
+        loss_result = result.to_loss_result()
+        attr = loss_result.attribution
+
+        self.assertIsInstance(attr, Attribution)
+        self.assertEqual(attr.workers_by_stage[0], ("w0", "w1"))
+        self.assertEqual(attr.workers_by_stage[1], ("w2", "w3"))
+        self.assertEqual(attr.stage_forward_times_ms[0], 25.0)
+        self.assertEqual(attr.stage_backward_times_ms[1], 25.0)
+
+        # Test attribution analysis methods
+        all_workers = attr.get_all_workers()
+        self.assertEqual(all_workers, {"w0", "w1", "w2", "w3"})
+
+        bottleneck = attr.get_bottleneck_stage()
+        self.assertEqual(bottleneck, 1)  # Stage 1 has higher total time (55 vs 45)
+
+    def test_to_loss_result_with_micro_batch_losses(self) -> None:
+        """Test that micro-batch losses are preserved."""
+        result = TrainStepResult(
+            loss=0.5,
+            grad_norm=1.0,
+            step=1,
+            micro_batch_losses=[0.4, 0.5, 0.6],
+        )
+        loss_result = result.to_loss_result()
+
+        self.assertEqual(loss_result.micro_batch_losses, (0.4, 0.5, 0.6))
+
+    def test_to_loss_result_is_valid_check(self) -> None:
+        """Test that TrainStepResult.is_valid works correctly."""
+        valid_result = TrainStepResult(loss=0.5, grad_norm=1.0)
+        self.assertTrue(valid_result.is_valid())
+
+        nan_loss = TrainStepResult(loss=float("nan"), grad_norm=1.0)
+        self.assertFalse(nan_loss.is_valid())
+
+        inf_grad = TrainStepResult(loss=0.5, grad_norm=float("inf"))
+        self.assertFalse(inf_grad.is_valid())
+
+    def test_to_loss_result_raise_if_bad(self) -> None:
+        """Test that LossResult.raise_if_bad works after conversion."""
+        valid_result = TrainStepResult(loss=0.5, grad_norm=1.0, step=1)
+        loss_result = valid_result.to_loss_result()
+        # Should not raise
+        loss_result.raise_if_bad()
+
+        nan_result = TrainStepResult(loss=float("nan"), grad_norm=1.0, step=2)
+        nan_loss_result = nan_result.to_loss_result()
+        from distensor.core.exceptions import TrainingError
+
+        with self.assertRaises(TrainingError):
+            nan_loss_result.raise_if_bad()
 
 
 if __name__ == "__main__":
