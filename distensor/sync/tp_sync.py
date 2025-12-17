@@ -108,8 +108,7 @@ class TPSyncExecutor:
     def __post_init__(self) -> None:
         """Initialize collective context for this TP group."""
         participants = [
-            Participant(worker_id=w.worker_id, rank=w.tp_rank)
-            for w in self.tp_group.workers
+            Participant(worker_id=w.worker_id, rank=w.tp_rank) for w in self.tp_group.workers
         ]
         self._context = CollectiveContext(participants=participants)
 
@@ -160,9 +159,7 @@ class TPSyncExecutor:
         Returns:
             True if this layer needs AllReduce
         """
-        return any(
-            _matches_layer(layer_name, point.layer_name) for point in sync_points
-        )
+        return any(_matches_layer(layer_name, point.layer_name) for point in sync_points)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to JSON-compatible dict."""
@@ -228,4 +225,3 @@ def count_sync_points_per_layer(
         "total": (attention_syncs + mlp_syncs) * num_layers,
         "patterns": len(sync_points),
     }
-

@@ -62,26 +62,17 @@ class TestCollectiveContext(absltest.TestCase):
     """Tests for CollectiveContext."""
 
     def test_world_size(self):
-        participants = [
-            Participant(worker_id=f"w{i}", rank=i)
-            for i in range(4)
-        ]
+        participants = [Participant(worker_id=f"w{i}", rank=i) for i in range(4)]
         context = CollectiveContext(participants=participants)
         self.assertEqual(context.world_size, 4)
 
     def test_ranks(self):
-        participants = [
-            Participant(worker_id=f"w{i}", rank=i)
-            for i in range(3)
-        ]
+        participants = [Participant(worker_id=f"w{i}", rank=i) for i in range(3)]
         context = CollectiveContext(participants=participants)
         self.assertEqual(context.ranks, [0, 1, 2])
 
     def test_get_participant(self):
-        participants = [
-            Participant(worker_id=f"w{i}", rank=i)
-            for i in range(2)
-        ]
+        participants = [Participant(worker_id=f"w{i}", rank=i) for i in range(2)]
         context = CollectiveContext(participants=participants)
 
         p = context.get_participant(1)
@@ -113,4 +104,3 @@ class TestReduceOp(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

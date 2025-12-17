@@ -22,8 +22,7 @@ class TestDPSyncExecutor(absltest.TestCase):
 
     def test_multi_replica_sync_simulation(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(4)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         executor = DPSyncExecutor(dp_group=group)
@@ -32,9 +31,7 @@ class TestDPSyncExecutor(absltest.TestCase):
         local_grads = {"layer1.weight": torch.zeros(5)}
 
         # All gradients from all replicas (simulation)
-        all_grads = {
-            "layer1.weight": [torch.ones(5) * (i + 1) for i in range(4)]
-        }
+        all_grads = {"layer1.weight": [torch.ones(5) * (i + 1) for i in range(4)]}
 
         result = executor.sync_gradients(local_grads, all_gradients=all_grads)
 
@@ -44,8 +41,7 @@ class TestDPSyncExecutor(absltest.TestCase):
 
     def test_dp_degree(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(8)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(8)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         executor = DPSyncExecutor(dp_group=group)
@@ -53,8 +49,7 @@ class TestDPSyncExecutor(absltest.TestCase):
 
     def test_sync_tensor(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(4)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         executor = DPSyncExecutor(dp_group=group)
@@ -68,8 +63,7 @@ class TestDPSyncExecutor(absltest.TestCase):
 
     def test_sync_tensor_no_average(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(4)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         executor = DPSyncExecutor(dp_group=group)
@@ -83,8 +77,7 @@ class TestDPSyncExecutor(absltest.TestCase):
 
     def test_compute_global_grad_norm(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(2)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(2)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         executor = DPSyncExecutor(dp_group=group)
@@ -93,9 +86,7 @@ class TestDPSyncExecutor(absltest.TestCase):
         local_grads = {"layer1.weight": torch.ones(4)}
 
         # All gradients from all replicas
-        all_grads = {
-            "layer1.weight": [torch.ones(4), torch.ones(4) * 2]
-        }
+        all_grads = {"layer1.weight": [torch.ones(4), torch.ones(4) * 2]}
 
         norm = executor.compute_global_grad_norm(local_grads, all_gradients=all_grads)
 
@@ -111,8 +102,7 @@ class TestCreateDPSyncExecutor(absltest.TestCase):
 
     def test_creates_executor(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(4)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         executor = create_dp_sync_executor(group, allreduce_op="ring")
@@ -123,4 +113,3 @@ class TestCreateDPSyncExecutor(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

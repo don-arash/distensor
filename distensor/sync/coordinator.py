@@ -43,15 +43,11 @@ class SyncCoordinator:
     tensor_parallel_spec: TensorParallelSpec | None = None
     p2p_manager: P2PManager | None = None
 
-    _tp_executors: dict[tuple[int, int], TPSyncExecutor] = field(
-        default_factory=dict, init=False
-    )
+    _tp_executors: dict[tuple[int, int], TPSyncExecutor] = field(default_factory=dict, init=False)
     _pp_executors: dict[tuple[int, int], PPTransferExecutor] = field(
         default_factory=dict, init=False
     )
-    _dp_executors: dict[tuple[int, int], DPSyncExecutor] = field(
-        default_factory=dict, init=False
-    )
+    _dp_executors: dict[tuple[int, int], DPSyncExecutor] = field(default_factory=dict, init=False)
     _tp_sync_points: list[TPSyncPoint] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
@@ -465,4 +461,3 @@ def create_sync_coordinator(
         tensor_parallel_spec=tensor_parallel_spec,
         p2p_manager=p2p_manager,
     )
-

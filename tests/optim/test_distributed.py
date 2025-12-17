@@ -75,10 +75,12 @@ def create_dist_model() -> DistributedModel:
     """Create a DistributedModel for testing."""
     model = SimpleModel()
     config = ParallelConfig(pipeline_parallel=2)
-    mapping = StageMapping.from_dict({
-        0: ["layer0"],
-        1: ["layer1"],
-    })
+    mapping = StageMapping.from_dict(
+        {
+            0: ["layer0"],
+            1: ["layer1"],
+        }
+    )
     return DistributedModel(model, config, mapping)
 
 
@@ -89,10 +91,12 @@ def create_three_layer_dist_model(
     """Create a ThreeLayerModel distributed for testing."""
     model = ThreeLayerModel()
     config = ParallelConfig(data_parallel=dp, pipeline_parallel=pp)
-    mapping = StageMapping.from_dict({
-        0: ["embed", "layer0"],
-        1: ["layer1", "head"],
-    })
+    mapping = StageMapping.from_dict(
+        {
+            0: ["embed", "layer0"],
+            1: ["layer1", "head"],
+        }
+    )
     return DistributedModel(model, config, mapping)
 
 
@@ -104,22 +108,26 @@ def create_transformer_dist_model(
     """Create a TransformerLikeModel distributed with optional TP spec."""
     model = TransformerLikeModel(hidden_dim=64)
     config = ParallelConfig(data_parallel=dp, tensor_parallel=tp, pipeline_parallel=pp)
-    mapping = StageMapping.from_dict({
-        0: ["embed", "q_proj", "k_proj", "v_proj", "o_proj"],
-        1: ["mlp", "mlp_out", "head"],
-    })
+    mapping = StageMapping.from_dict(
+        {
+            0: ["embed", "q_proj", "k_proj", "v_proj", "o_proj"],
+            1: ["mlp", "mlp_out", "head"],
+        }
+    )
 
     tp_spec = None
     if tp > 1:
-        tp_spec = TensorParallelSpec({
-            "q_proj.weight": Shard(dim=0),
-            "k_proj.weight": Shard(dim=0),
-            "v_proj.weight": Shard(dim=0),
-            "o_proj.weight": Shard(dim=1),
-            "mlp.weight": Shard(dim=0),
-            "mlp_out.weight": Shard(dim=1),
-            "*.bias": Replicate(),
-        })
+        tp_spec = TensorParallelSpec(
+            {
+                "q_proj.weight": Shard(dim=0),
+                "k_proj.weight": Shard(dim=0),
+                "v_proj.weight": Shard(dim=0),
+                "o_proj.weight": Shard(dim=1),
+                "mlp.weight": Shard(dim=0),
+                "mlp_out.weight": Shard(dim=1),
+                "*.bias": Replicate(),
+            }
+        )
 
     return DistributedModel(model, config, mapping, tp_spec)
 
@@ -223,18 +231,14 @@ class DistributedOptimizerStepTest(absltest.TestCase):
         dist_model.forward_backward(batch, labels)
 
         # Verify gradients exist
-        has_grad = any(
-            p.grad is not None for p in dist_model.parameters()
-        )
+        has_grad = any(p.grad is not None for p in dist_model.parameters())
         self.assertTrue(has_grad)
 
         # Zero gradients
         optimizer.zero_grad()
 
         # Verify gradients are cleared
-        has_grad_after = any(
-            p.grad is not None for p in dist_model.parameters()
-        )
+        has_grad_after = any(p.grad is not None for p in dist_model.parameters())
         self.assertFalse(has_grad_after)
 
     def test_step_with_grad_norm_clipping(self) -> None:
@@ -550,8 +554,7 @@ class ShardedModelOptimizationTest(absltest.TestCase):
         # Verify some weights changed
         final_state = dist_model.state_dict()
         weights_changed = sum(
-            1 for k in initial_state
-            if not torch.allclose(initial_state[k], final_state[k])
+            1 for k in initial_state if not torch.allclose(initial_state[k], final_state[k])
         )
         self.assertGreater(weights_changed, 0)
 
@@ -643,7 +646,11 @@ class ShardedModelOptimizationTest(absltest.TestCase):
         ]:
             torch.manual_seed(42)  # Reset for fair comparison
             dist_model = create_three_layer_dist_model(dp=2, pp=2)
-            base_opt = opt_factory(dist_model.parameters()) if opt_name == "SGD" else opt_factory(dist_model.parameters(), lr=lr)
+            base_opt = (
+                opt_factory(dist_model.parameters())
+                if opt_name == "SGD"
+                else opt_factory(dist_model.parameters(), lr=lr)
+            )
             optimizer = DistributedOptimizer(base_opt, dist_model, grad_clip=1.0)
 
             losses = []
@@ -848,4 +855,3 @@ class ShardedModelAnalysisIntegrationTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

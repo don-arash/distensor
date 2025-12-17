@@ -21,10 +21,7 @@ class TestNetworkTopology(absltest.TestCase):
         self.assertEqual(topology.get_bandwidth(0, 0), np.inf)
 
     def test_from_participants(self):
-        participants = [
-            Participant(worker_id=f"w{i}", rank=i)
-            for i in range(3)
-        ]
+        participants = [Participant(worker_id=f"w{i}", rank=i) for i in range(3)]
         topology = NetworkTopology.from_participants(
             participants, default_bandwidth_gbps=25.0, default_latency_ms=0.5
         )
@@ -137,4 +134,3 @@ class TestSelectOptimalAlgorithm(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

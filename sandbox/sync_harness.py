@@ -317,8 +317,7 @@ class SyncTestHarness(MeshHarness):
             stage_workers = self.get_workers_by_position(pp_stage=stage)
             for w in stage_workers:
                 logger.info(
-                    f"Forward stage {stage}: worker {w.worker_id} "
-                    f"(dp={w.dp_rank}, tp={w.tp_rank})"
+                    f"Forward stage {stage}: worker {w.worker_id} (dp={w.dp_rank}, tp={w.tp_rank})"
                 )
                 results[w.worker_id] = dummy_data
 
@@ -352,8 +351,7 @@ class SyncTestHarness(MeshHarness):
             stage_workers = self.get_workers_by_position(pp_stage=stage)
             for w in stage_workers:
                 logger.info(
-                    f"Backward stage {stage}: worker {w.worker_id} "
-                    f"(dp={w.dp_rank}, tp={w.tp_rank})"
+                    f"Backward stage {stage}: worker {w.worker_id} (dp={w.dp_rank}, tp={w.tp_rank})"
                 )
                 results[w.worker_id] = dummy_data
 
@@ -376,9 +374,7 @@ class SyncTestHarness(MeshHarness):
             for pp_stage in range(self._current_topology.pp):
                 dp_group = self.get_dp_group(tp_rank, pp_stage)
                 worker_ids = [w.worker_id for w in dp_group]
-                logger.info(
-                    f"DP AllReduce: tp={tp_rank}, pp={pp_stage}, workers={worker_ids}"
-                )
+                logger.info(f"DP AllReduce: tp={tp_rank}, pp={pp_stage}, workers={worker_ids}")
                 for w in dp_group:
                     results[w.worker_id] = dummy_data
 
@@ -400,4 +396,3 @@ class SyncTestHarness(MeshHarness):
         """Context manager exit."""
         self.close()
         super().__exit__(exc_type, exc_val, exc_tb)
-

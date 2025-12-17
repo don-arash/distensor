@@ -24,9 +24,7 @@ class TestSyncCoordinator(absltest.TestCase):
         self.assertEqual(coord.total_workers, 4)
 
     def test_tp_only_configuration(self):
-        spec = TensorParallelSpec(
-            {"layers.*.self_attn.o_proj.weight": Shard(dim=1)}
-        )
+        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         config = ParallelConfig(tensor_parallel=4)
         worker_ids = [f"w{i}" for i in range(4)]
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
@@ -45,9 +43,7 @@ class TestSyncCoordinator(absltest.TestCase):
         self.assertEqual(coord.pp_degree, 4)
 
     def test_full_4d_configuration(self):
-        spec = TensorParallelSpec(
-            {"layers.*.self_attn.o_proj.weight": Shard(dim=1)}
-        )
+        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         worker_ids = [f"w{i}" for i in range(8)]
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
@@ -132,9 +128,7 @@ class TestSyncCoordinatorPP(absltest.TestCase):
 
     def test_pp_send_stores_in_buffer(self):
         tensor = torch.randn(10)
-        self.coord.pp_send_activation(
-            tensor, micro_batch_id=0, dp_rank=0, stage_id=0
-        )
+        self.coord.pp_send_activation(tensor, micro_batch_id=0, dp_rank=0, stage_id=0)
 
         # Verify stored in executor's buffer
         executor = self.coord.get_pp_executor(dp_rank=0, stage_id=0)
@@ -145,9 +139,7 @@ class TestSyncCoordinatorPP(absltest.TestCase):
 
     def test_clear_pp_buffers(self):
         tensor = torch.randn(10)
-        self.coord.pp_send_activation(
-            tensor, micro_batch_id=0, dp_rank=0, stage_id=0
-        )
+        self.coord.pp_send_activation(tensor, micro_batch_id=0, dp_rank=0, stage_id=0)
         self.coord.clear_pp_buffers()
 
         executor = self.coord.get_pp_executor(dp_rank=0, stage_id=0)
@@ -170,9 +162,7 @@ class TestSyncCoordinatorDP(absltest.TestCase):
 
     def test_dp_sync_gradients_simulation(self):
         local_grads = {"layer1.weight": torch.zeros(5)}
-        all_grads = {
-            "layer1.weight": [torch.ones(5) * (i + 1) for i in range(4)]
-        }
+        all_grads = {"layer1.weight": [torch.ones(5) * (i + 1) for i in range(4)]}
 
         result = self.coord.dp_sync_gradients(
             local_grads,
@@ -199,7 +189,7 @@ class TestSyncCoordinatorDP(absltest.TestCase):
         )
 
         # Norms: 2, 4, 2, 2 -> squared: 4, 16, 4, 4 -> sum: 28 -> sqrt: ~5.29
-        expected = 28 ** 0.5
+        expected = 28**0.5
         self.assertAlmostEqual(norm, expected, places=5)
 
 
@@ -207,9 +197,7 @@ class TestSyncCoordinatorUtilities(absltest.TestCase):
     """Tests for coordinator utilities."""
 
     def test_summary(self):
-        spec = TensorParallelSpec(
-            {"layers.*.self_attn.o_proj.weight": Shard(dim=1)}
-        )
+        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         worker_ids = [f"w{i}" for i in range(8)]
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
@@ -234,9 +222,7 @@ class TestSyncCoordinatorUtilities(absltest.TestCase):
     def test_repr(self):
         config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         worker_ids = [f"w{i}" for i in range(8)]
-        spec = TensorParallelSpec(
-            {"layers.*.self_attn.o_proj.weight": Shard(dim=1)}
-        )
+        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
 
         repr_str = repr(coord)
@@ -248,4 +234,3 @@ class TestSyncCoordinatorUtilities(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

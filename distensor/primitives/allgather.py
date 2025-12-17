@@ -311,4 +311,3 @@ def select_allgather_algorithm(
         topology,
         available_algorithms=list(ALLGATHER_ALGORITHMS.keys()),
     )
-

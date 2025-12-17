@@ -278,4 +278,3 @@ def create_step_lr(
         last_epoch=last_epoch,
     )
     return DistributedLRScheduler(base_scheduler, optimizer)
-

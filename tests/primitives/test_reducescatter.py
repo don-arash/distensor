@@ -24,9 +24,7 @@ class TestRingReduceScatter(absltest.TestCase):
     def test_single_participant(self):
         op = RingReduceScatter()
         tensor = torch.randn(10)
-        context = CollectiveContext(
-            participants=[Participant(worker_id="w0", rank=0)]
-        )
+        context = CollectiveContext(participants=[Participant(worker_id="w0", rank=0)])
         result = op.execute(tensor, context)
         torch.testing.assert_close(result, tensor)
 
@@ -39,13 +37,9 @@ class TestRingReduceScatter(absltest.TestCase):
         all_tensors = [torch.ones(8) * (i + 1) for i in range(4)]
 
         # Rank 0 gets first chunk of reduced tensor
-        result0 = op.execute(
-            torch.zeros(8), context, all_tensors=all_tensors, my_rank=0
-        )
+        result0 = op.execute(torch.zeros(8), context, all_tensors=all_tensors, my_rank=0)
         # Rank 1 gets second chunk
-        result1 = op.execute(
-            torch.zeros(8), context, all_tensors=all_tensors, my_rank=1
-        )
+        result1 = op.execute(torch.zeros(8), context, all_tensors=all_tensors, my_rank=1)
 
         # Sum = 1+2+3+4 = 10 for each element
         # Chunk size = 8/4 = 2
@@ -95,4 +89,3 @@ class TestCreateReducescatter(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

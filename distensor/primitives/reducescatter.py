@@ -289,4 +289,3 @@ def create_reducescatter(
 
     cls = REDUCESCATTER_ALGORITHMS[algorithm]
     return cls(reduce_op=reduce_op)
-

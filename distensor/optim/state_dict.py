@@ -195,12 +195,9 @@ def restore_state_dict(
     if strict and set(current_mapping.keys()) != set(state.param_id_mapping.keys()):
         missing = set(current_mapping.keys()) - set(state.param_id_mapping.keys())
         extra = set(state.param_id_mapping.keys()) - set(current_mapping.keys())
-        raise ValueError(
-            f"Parameter mismatch. Missing: {missing}, Extra: {extra}"
-        )
+        raise ValueError(f"Parameter mismatch. Missing: {missing}, Extra: {extra}")
 
     # Load the base optimizer state
     optimizer.load_state_dict(state.base_optimizer_state)
 
     return state.metadata
-

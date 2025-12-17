@@ -421,4 +421,3 @@ class PPTransferExecutor:
             "buffer_activations": self.buffer.num_activations,
             "buffer_gradients": self.buffer.num_gradients,
         }
-

@@ -327,4 +327,3 @@ def create_broadcast(algorithm: str = "tree", root: int = 0, **kwargs: Any) -> B
         branching_factor = kwargs.get("branching_factor", 2)
         return cls(root=root, branching_factor=branching_factor)
     return cls(root=root)
-

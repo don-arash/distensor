@@ -34,8 +34,7 @@ class NetworkTopology:
             )
         if self.latency_matrix.shape != (n, n):
             raise ValueError(
-                f"latency_matrix shape {self.latency_matrix.shape} "
-                f"doesn't match {n} participants"
+                f"latency_matrix shape {self.latency_matrix.shape} doesn't match {n} participants"
             )
 
     @classmethod
@@ -235,9 +234,7 @@ class NetworkTopology:
             for parent in frontier:
                 # Get unassigned nodes sorted by latency from parent
                 candidates = [
-                    (r, self.latency_matrix[parent, r])
-                    for r in range(n)
-                    if r not in assigned
+                    (r, self.latency_matrix[parent, r]) for r in range(n) if r not in assigned
                 ]
                 candidates.sort(key=lambda x: x[1])
 
@@ -395,4 +392,3 @@ def select_optimal_algorithm(
         return "ring"
 
     return available_algorithms[0]
-

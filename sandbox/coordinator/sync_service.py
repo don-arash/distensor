@@ -90,8 +90,7 @@ class TopologyRegistry:
 
         if len(worker_ids) < total_required:
             raise ValueError(
-                f"Need {total_required} workers for {dp}x{tp}x{pp} topology, "
-                f"got {len(worker_ids)}"
+                f"Need {total_required} workers for {dp}x{tp}x{pp} topology, got {len(worker_ids)}"
             )
 
         positions: list[SyncWorkerPosition] = []
@@ -235,4 +234,3 @@ class SyncServiceImpl(SyncServiceServicer):
             version=make_version_header(),
             events=events,
         )
-

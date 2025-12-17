@@ -401,9 +401,7 @@ class CommBackend:
     p2p_manager: P2PManager
     worker_addresses: dict[str, str]
     local_worker_id: str
-    _allreduce_backends: dict[str, DistributedAllReduce] = field(
-        default_factory=dict, init=False
-    )
+    _allreduce_backends: dict[str, DistributedAllReduce] = field(default_factory=dict, init=False)
     _pp_transfer: DistributedPPTransfer | None = field(default=None, init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
 
@@ -540,4 +538,3 @@ class CommBackend:
             "num_allreduce_backends": len(self._allreduce_backends),
             "has_pp_transfer": self._pp_transfer is not None,
         }
-

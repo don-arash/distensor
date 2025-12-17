@@ -134,8 +134,8 @@ class TestOneBitCompressor(absltest.TestCase):
 
         self.assertEqual(decompressed.shape, tensor.shape)
         # Signs should be preserved
-        original_signs = (tensor >= 0)
-        decompressed_signs = (decompressed >= 0)
+        original_signs = tensor >= 0
+        decompressed_signs = decompressed >= 0
         # Allow small tolerance for edge cases
         sign_match = (original_signs == decompressed_signs).float().mean()
         self.assertGreater(sign_match, 0.9)
@@ -236,4 +236,3 @@ class TestCreateCompressedAllreduce(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

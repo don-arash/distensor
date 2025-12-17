@@ -42,9 +42,7 @@ class CoordinatorServer:
         add_CheckpointServiceServicer_to_server(
             CheckpointServiceImpl(self.checkpoint_registry), self._server
         )
-        add_SyncServiceServicer_to_server(
-            SyncServiceImpl(self.topology_registry), self._server
-        )
+        add_SyncServiceServicer_to_server(SyncServiceImpl(self.topology_registry), self._server)
 
         self._server.add_insecure_port(f"[::]:{port}")
         self._stop_event = threading.Event()

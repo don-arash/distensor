@@ -251,9 +251,8 @@ class DistributedOptimizer:
             clip_grad_value(self._model.parameters(), self._grad_clip)
             # Compute norm for stats
             from distensor.optim.clipping import compute_grad_norm
-            self._last_grad_norm = compute_grad_norm(
-                self._model.parameters()
-            ).item()
+
+            self._last_grad_norm = compute_grad_norm(self._model.parameters()).item()
 
     def _sync_gradients(self) -> None:
         """Synchronize gradients across DP replicas."""
@@ -286,10 +285,7 @@ class DistributedOptimizer:
         # Create participants for DP group
         # In real distributed mode, this would come from WorkerTopology
         # For now, create simulated participants
-        participants = [
-            Participant(worker_id=f"worker_{i}", rank=i)
-            for i in range(dp)
-        ]
+        participants = [Participant(worker_id=f"worker_{i}", rank=i) for i in range(dp)]
         self._dp_context = CollectiveContext(participants=participants)
         return self._dp_context
 
@@ -353,4 +349,3 @@ class DistributedOptimizer:
             f"  step_count={self._step_count},\n"
             f")"
         )
-

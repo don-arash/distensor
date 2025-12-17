@@ -36,10 +36,12 @@ class PartitionPlanCreationTest(absltest.TestCase):
 
     def test_from_sharding_basic(self) -> None:
         """Test creation from sharding config."""
-        mapping = StageMapping.from_dict({
-            0: ["layer.0", "layer.1"],
-            1: ["layer.2", "layer.3"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer.0", "layer.1"],
+                1: ["layer.2", "layer.3"],
+            }
+        )
         config = ParallelConfig(pipeline_parallel=2, data_parallel=2)
 
         plan = PartitionPlan.from_sharding(mapping, config)
@@ -51,10 +53,12 @@ class PartitionPlanCreationTest(absltest.TestCase):
 
     def test_from_sharding_with_tp(self) -> None:
         """Test creation with tensor parallelism."""
-        mapping = StageMapping.from_dict({
-            0: ["layer.0"],
-            1: ["layer.1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer.0"],
+                1: ["layer.1"],
+            }
+        )
         config = ParallelConfig(
             pipeline_parallel=2,
             tensor_parallel=2,
@@ -71,10 +75,12 @@ class PartitionPlanCreationTest(absltest.TestCase):
 
     def test_from_sharding_with_stats(self) -> None:
         """Test creation with stage statistics."""
-        mapping = StageMapping.from_dict({
-            0: ["layer.0"],
-            1: ["layer.1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer.0"],
+                1: ["layer.1"],
+            }
+        )
         config = ParallelConfig(pipeline_parallel=2)
         stats = {
             0: {"memory_gb": 8.0, "params": 1_000_000, "flops": 1_000_000_000},
@@ -117,10 +123,12 @@ class PartitionPlanVisualizationTest(absltest.TestCase):
 
     def test_summary(self) -> None:
         """Test summary generation."""
-        mapping = StageMapping.from_dict({
-            0: ["layer.0"],
-            1: ["layer.1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer.0"],
+                1: ["layer.1"],
+            }
+        )
         config = ParallelConfig(pipeline_parallel=2, data_parallel=2)
         plan = PartitionPlan.from_sharding(mapping, config)
 
@@ -133,10 +141,12 @@ class PartitionPlanVisualizationTest(absltest.TestCase):
 
     def test_visualize(self) -> None:
         """Test ASCII visualization."""
-        mapping = StageMapping.from_dict({
-            0: ["embed", "layer.0"],
-            1: ["layer.1", "head"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["embed", "layer.0"],
+                1: ["layer.1", "head"],
+            }
+        )
         config = ParallelConfig(
             pipeline_parallel=2,
             tensor_parallel=2,
@@ -155,10 +165,12 @@ class PartitionPlanVisualizationTest(absltest.TestCase):
 
     def test_to_dict(self) -> None:
         """Test serialization."""
-        mapping = StageMapping.from_dict({
-            0: ["layer.0"],
-            1: ["layer.1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer.0"],
+                1: ["layer.1"],
+            }
+        )
         config = ParallelConfig(pipeline_parallel=2)
         plan = PartitionPlan.from_sharding(mapping, config)
 
@@ -171,4 +183,3 @@ class PartitionPlanVisualizationTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

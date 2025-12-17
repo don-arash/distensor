@@ -179,10 +179,12 @@ class ValidateShardingTest(absltest.TestCase):
     def test_valid_sharding(self) -> None:
         """Test validation passes for valid sharding."""
         model = SimpleModel()
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
 
         errors = validate_sharding_for_model(model, mapping)
 
@@ -191,10 +193,12 @@ class ValidateShardingTest(absltest.TestCase):
     def test_missing_modules(self) -> None:
         """Test validation catches missing modules."""
         model = SimpleModel()
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["missing"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["missing"],
+            }
+        )
 
         errors = validate_sharding_for_model(model, mapping)
 
@@ -203,9 +207,11 @@ class ValidateShardingTest(absltest.TestCase):
     def test_tp_without_spec(self) -> None:
         """Test validation requires spec for TP > 1."""
         model = SimpleModel()
-        mapping = StageMapping.from_dict({
-            0: ["layer0", "layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0", "layer1"],
+            }
+        )
 
         errors = validate_sharding_for_model(model, mapping, tp_degree=2)
 
@@ -235,4 +241,3 @@ class ModelConfigTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

@@ -457,7 +457,9 @@ class CompressedAllReduce(AllReduceOp):
 
         # Add compression/decompression overhead (rough estimate)
         overhead_per_mb = 0.001  # 1ms per MB
-        overhead = (tensor_size_bytes / (1024 * 1024)) * overhead_per_mb * 2  # compress + decompress
+        overhead = (
+            (tensor_size_bytes / (1024 * 1024)) * overhead_per_mb * 2
+        )  # compress + decompress
 
         return base_time + overhead
 
@@ -515,4 +517,3 @@ def create_compressed_allreduce(
     comp = create_compressor(compressor, **compressor_kwargs)
 
     return CompressedAllReduce(base_ar, comp)
-

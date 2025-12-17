@@ -29,9 +29,7 @@ class TestRingAllReduce(absltest.TestCase):
     def test_single_participant(self):
         op = RingAllReduce()
         tensor = torch.randn(10)
-        context = CollectiveContext(
-            participants=[Participant(worker_id="w0", rank=0)]
-        )
+        context = CollectiveContext(participants=[Participant(worker_id="w0", rank=0)])
         result = op.execute(tensor, context)
         torch.testing.assert_close(result, tensor)
 
@@ -187,4 +185,3 @@ class TestSelectAllreduceAlgorithm(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

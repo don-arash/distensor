@@ -399,7 +399,12 @@ def create_collective_from_config(
                 f"Unknown collective type '{collective_type}'",
                 {
                     "type": collective_type,
-                    "available": ["allreduce", "allgather", "scatter", "broadcast", "reducescatter"],
+                    "available": [
+                        "allreduce",
+                        "allgather",
+                        "scatter",
+                        "broadcast",
+                        "reducescatter",
+                    ],
                 },
             )
-

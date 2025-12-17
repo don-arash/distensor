@@ -21,10 +21,9 @@ Example:
     ...     @property
     ...     def name(self) -> str:
     ...         return "my_allreduce"
-    ...     def execute(self, tensor, context, **kwargs):
-    ...         ...
-    ...     def estimate_time(self, tensor_size, context):
-    ...         ...
+    ...
+    ...     def execute(self, tensor, context, **kwargs): ...
+    ...     def estimate_time(self, tensor_size, context): ...
 """
 
 from distensor.primitives.allgather import (
@@ -194,4 +193,3 @@ __all__ = [
     "select_allreduce_algorithm",
     "select_optimal_algorithm",
 ]
-

@@ -35,10 +35,12 @@ def create_optimizer() -> DistributedOptimizer:
     """Create optimizer for testing."""
     model = SimpleModel()
     config = ParallelConfig(pipeline_parallel=2)
-    mapping = StageMapping.from_dict({
-        0: ["layer0"],
-        1: ["layer1"],
-    })
+    mapping = StageMapping.from_dict(
+        {
+            0: ["layer0"],
+            1: ["layer1"],
+        }
+    )
     dist_model = DistributedModel(model, config, mapping)
     base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
     return DistributedOptimizer(base_opt, dist_model)
@@ -272,4 +274,3 @@ class SchedulerReprTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

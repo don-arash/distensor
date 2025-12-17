@@ -54,8 +54,7 @@ class TestTPGroup(absltest.TestCase):
 
     def test_group_with_workers(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0) for i in range(4)
         )
         group = TPGroup(dp_rank=0, pp_stage=0, workers=workers)
         self.assertEqual(group.size, 4)
@@ -63,8 +62,7 @@ class TestTPGroup(absltest.TestCase):
 
     def test_get_worker_by_rank(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0) for i in range(4)
         )
         group = TPGroup(dp_rank=0, pp_stage=0, workers=workers)
         w = group.get_worker_by_rank(2)
@@ -102,8 +100,7 @@ class TestDPGroup(absltest.TestCase):
 
     def test_group_with_workers(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(4)
         )
         group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
         self.assertEqual(group.size, 4)
@@ -262,4 +259,3 @@ class TestWorkerTopology(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

@@ -288,11 +288,7 @@ class WorkerTopology:
     ) -> WorkerPosition | None:
         """Get worker at a specific position in the grid."""
         for pos in self.positions:
-            if (
-                pos.dp_rank == dp_rank
-                and pos.tp_rank == tp_rank
-                and pos.pp_stage == pp_stage
-            ):
+            if pos.dp_rank == dp_rank and pos.tp_rank == tp_rank and pos.pp_stage == pp_stage:
                 return pos
         return None
 
@@ -307,11 +303,7 @@ class WorkerTopology:
             TPGroup containing all TP workers at this position
         """
         workers = sorted(
-            [
-                pos
-                for pos in self.positions
-                if pos.dp_rank == dp_rank and pos.pp_stage == pp_stage
-            ],
+            [pos for pos in self.positions if pos.dp_rank == dp_rank and pos.pp_stage == pp_stage],
             key=lambda p: p.tp_rank,
         )
         return TPGroup(
@@ -331,11 +323,7 @@ class WorkerTopology:
             PPStage with connections to adjacent stages
         """
         workers = sorted(
-            [
-                pos
-                for pos in self.positions
-                if pos.dp_rank == dp_rank and pos.pp_stage == stage_id
-            ],
+            [pos for pos in self.positions if pos.dp_rank == dp_rank and pos.pp_stage == stage_id],
             key=lambda p: p.tp_rank,
         )
 
@@ -362,11 +350,7 @@ class WorkerTopology:
             DPGroup containing all DP replicas at this position
         """
         workers = sorted(
-            [
-                pos
-                for pos in self.positions
-                if pos.tp_rank == tp_rank and pos.pp_stage == pp_stage
-            ],
+            [pos for pos in self.positions if pos.tp_rank == tp_rank and pos.pp_stage == pp_stage],
             key=lambda p: p.dp_rank,
         )
         return DPGroup(
@@ -420,4 +404,3 @@ class WorkerTopology:
             f"WorkerTopology(DP={cfg.data_parallel}, TP={cfg.tensor_parallel}, "
             f"PP={cfg.pipeline_parallel}, workers={self.num_workers})"
         )
-

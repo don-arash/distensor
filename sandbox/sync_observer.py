@@ -103,7 +103,9 @@ class SyncEventRecord:
         elif self.source_position:
             return f"{self.source_position.short()} → ..."
         elif self.participants:
-            return f"[{', '.join(self.participants[:3])}{'...' if len(self.participants) > 3 else ''}]"
+            return (
+                f"[{', '.join(self.participants[:3])}{'...' if len(self.participants) > 3 else ''}]"
+            )
         return self.worker_id
 
 
@@ -243,7 +245,9 @@ class SyncObserver:
         """Log event to standard logger."""
         flow = record.flow_str()
         op_name = self._friendly_op_name(record.event_type)
-        phase_icon = "→" if "FORWARD" in record.phase else "←" if "BACKWARD" in record.phase else "↔"
+        phase_icon = (
+            "→" if "FORWARD" in record.phase else "←" if "BACKWARD" in record.phase else "↔"
+        )
 
         logger.log(
             self._log_level,
@@ -329,12 +333,8 @@ class SyncObserver:
             ),
             "breakdown": {
                 "tp_sync": {
-                    "count": metrics.events_by_type.get(
-                        "SYNC_EVENT_TYPE_TP_ALLREDUCE", 0
-                    ),
-                    "bytes": metrics.bytes_by_type.get(
-                        "SYNC_EVENT_TYPE_TP_ALLREDUCE", 0
-                    ),
+                    "count": metrics.events_by_type.get("SYNC_EVENT_TYPE_TP_ALLREDUCE", 0),
+                    "bytes": metrics.bytes_by_type.get("SYNC_EVENT_TYPE_TP_ALLREDUCE", 0),
                     "avg_latency_ms": metrics.avg_latency_by_type.get(
                         "SYNC_EVENT_TYPE_TP_ALLREDUCE", 0
                     ),
@@ -342,24 +342,16 @@ class SyncObserver:
                 "pp_send": {
                     "count": metrics.events_by_type.get("SYNC_EVENT_TYPE_PP_SEND", 0),
                     "bytes": metrics.bytes_by_type.get("SYNC_EVENT_TYPE_PP_SEND", 0),
-                    "avg_latency_ms": metrics.avg_latency_by_type.get(
-                        "SYNC_EVENT_TYPE_PP_SEND", 0
-                    ),
+                    "avg_latency_ms": metrics.avg_latency_by_type.get("SYNC_EVENT_TYPE_PP_SEND", 0),
                 },
                 "pp_recv": {
                     "count": metrics.events_by_type.get("SYNC_EVENT_TYPE_PP_RECV", 0),
                     "bytes": metrics.bytes_by_type.get("SYNC_EVENT_TYPE_PP_RECV", 0),
-                    "avg_latency_ms": metrics.avg_latency_by_type.get(
-                        "SYNC_EVENT_TYPE_PP_RECV", 0
-                    ),
+                    "avg_latency_ms": metrics.avg_latency_by_type.get("SYNC_EVENT_TYPE_PP_RECV", 0),
                 },
                 "dp_sync": {
-                    "count": metrics.events_by_type.get(
-                        "SYNC_EVENT_TYPE_DP_ALLREDUCE", 0
-                    ),
-                    "bytes": metrics.bytes_by_type.get(
-                        "SYNC_EVENT_TYPE_DP_ALLREDUCE", 0
-                    ),
+                    "count": metrics.events_by_type.get("SYNC_EVENT_TYPE_DP_ALLREDUCE", 0),
+                    "bytes": metrics.bytes_by_type.get("SYNC_EVENT_TYPE_DP_ALLREDUCE", 0),
                     "avg_latency_ms": metrics.avg_latency_by_type.get(
                         "SYNC_EVENT_TYPE_DP_ALLREDUCE", 0
                     ),
@@ -556,4 +548,3 @@ class SyncObserver:
             print(f"{op:<20} {direction:<30} {size:>10} {dur:>10}")
 
         print("=" * 70 + "\n")
-

@@ -244,9 +244,7 @@ class P2PServiceImpl(P2PServiceServicer):
         self._buffer = buffer
         self._event_logger = event_logger
 
-    def TransferTensor(
-        self, request: P2PTensorTransfer, context: grpc.ServicerContext
-    ) -> P2PAck:
+    def TransferTensor(self, request: P2PTensorTransfer, context: grpc.ServicerContext) -> P2PAck:
         """Receive a tensor transfer from another worker."""
         del context  # unused
         start = time.time()
@@ -497,7 +495,9 @@ class WorkerServiceImpl(WorkerServiceServicer):
                 self._last_loss = result.loss
                 logger.info(f"[FORWARD] stage={fwd.target_stage} loss={result.loss:.4f}")
             else:
-                logger.info(f"[FORWARD] stage={fwd.target_stage} output_shape={list(result.output.shape)}")
+                logger.info(
+                    f"[FORWARD] stage={fwd.target_stage} output_shape={list(result.output.shape)}"
+                )
 
             elapsed_ms = (time.time() - start) * 1000
             return {
@@ -558,8 +558,7 @@ class WorkerServiceImpl(WorkerServiceServicer):
 
             elapsed_ms = (time.time() - start) * 1000
             logger.info(
-                f"[BACKWARD] stage={bwd.target_stage} "
-                f"grad_norms={len(result.grad_norms)} params"
+                f"[BACKWARD] stage={bwd.target_stage} grad_norms={len(result.grad_norms)} params"
             )
             return {
                 "success": True,
@@ -844,9 +843,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Sandbox Worker Server")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Port to listen on")
-    parser.add_argument(
-        "--p2p-port", type=int, default=DEFAULT_P2P_PORT, help="P2P port for sync"
-    )
+    parser.add_argument("--p2p-port", type=int, default=DEFAULT_P2P_PORT, help="P2P port for sync")
     parser.add_argument("--worker-id", type=str, default=None, help="Worker ID")
     parser.add_argument(
         "--gpu-type", type=str, default=os.getenv("GPU_TYPE", "A100"), help="GPU type"

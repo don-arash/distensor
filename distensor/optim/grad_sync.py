@@ -187,8 +187,7 @@ class GradientSynchronizer:
             SyncStats with synchronization metrics
         """
         participants = [
-            Participant(worker_id=w.worker_id, rank=w.dp_rank)
-            for w in dp_group.workers
+            Participant(worker_id=w.worker_id, rank=w.dp_rank) for w in dp_group.workers
         ]
         context = CollectiveContext(participants=participants)
         return self.sync_gradients(parameters, context)
@@ -277,9 +276,5 @@ def create_dp_context(
     Returns:
         CollectiveContext configured for the DP group
     """
-    participants = [
-        Participant(worker_id=w.worker_id, rank=w.dp_rank)
-        for w in dp_group.workers
-    ]
+    participants = [Participant(worker_id=w.worker_id, rank=w.dp_rank) for w in dp_group.workers]
     return CollectiveContext(participants=participants, dtype=dtype)
-

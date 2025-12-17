@@ -171,4 +171,3 @@ def check_grad_health(
         "total_params": total_params,
     }
     return is_healthy, stats
-

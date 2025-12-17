@@ -50,10 +50,12 @@ class DistributedModelCreationTest(absltest.TestCase):
         """Test basic creation with valid config."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         self.assertEqual(dist_model.parallel_config, config)
         self.assertEqual(dist_model.stage_mapping, mapping)
@@ -63,9 +65,11 @@ class DistributedModelCreationTest(absltest.TestCase):
         """Test creation with single pipeline stage."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=1)
-        mapping = StageMapping.from_dict({
-            0: ["layer0", "layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0", "layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         self.assertEqual(dist_model.partition_plan.num_stages, 1)
 
@@ -73,10 +77,12 @@ class DistributedModelCreationTest(absltest.TestCase):
         """Test that stage count mismatch raises error."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=4)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         with self.assertRaises(ConfigurationError) as cm:
             DistributedModel(model, config, mapping)
         self.assertIn("Stage count", str(cm.exception))
@@ -85,10 +91,12 @@ class DistributedModelCreationTest(absltest.TestCase):
         """Test that TP > 1 without spec raises error."""
         model = SimpleModel()
         config = ParallelConfig(tensor_parallel=2, pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         with self.assertRaises(ConfigurationError) as cm:
             DistributedModel(model, config, mapping)
         self.assertIn("tensor_parallel_spec", str(cm.exception))
@@ -97,14 +105,18 @@ class DistributedModelCreationTest(absltest.TestCase):
         """Test creation with tensor parallel spec."""
         model = SimpleModel()
         config = ParallelConfig(tensor_parallel=2, pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
-        tp_spec = TensorParallelSpec({
-            "layer*.weight": Shard(dim=0),
-            "layer*.bias": Replicate(),
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
+        tp_spec = TensorParallelSpec(
+            {
+                "layer*.weight": Shard(dim=0),
+                "layer*.bias": Replicate(),
+            }
+        )
         dist_model = DistributedModel(model, config, mapping, tp_spec)
         self.assertEqual(dist_model.tensor_parallel_spec, tp_spec)
 
@@ -116,10 +128,12 @@ class DistributedModelPropertiesTest(absltest.TestCase):
         """Test partition_plan property."""
         model = SimpleModel()
         config = ParallelConfig(data_parallel=2, pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         plan = dist_model.partition_plan
         self.assertEqual(plan.num_stages, 2)
@@ -130,10 +144,12 @@ class DistributedModelPropertiesTest(absltest.TestCase):
         """Test parameters() iterator."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         params = list(dist_model.parameters())
         self.assertEqual(len(params), 4)  # 2 weights + 2 biases
@@ -142,10 +158,12 @@ class DistributedModelPropertiesTest(absltest.TestCase):
         """Test named_parameters() iterator."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         named = dict(dist_model.named_parameters())
         self.assertIn("layer0.weight", named)
@@ -159,10 +177,12 @@ class DistributedModelExecutionTest(absltest.TestCase):
         """Test forward_backward execution."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
 
         batch = torch.randn(4, 10)
@@ -177,10 +197,12 @@ class DistributedModelExecutionTest(absltest.TestCase):
         """Test forward_backward without labels."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
 
         batch = torch.randn(4, 10)
@@ -192,10 +214,12 @@ class DistributedModelExecutionTest(absltest.TestCase):
         """Test step counter increments."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
 
         batch = torch.randn(4, 10)
@@ -215,10 +239,12 @@ class DistributedModelStateManagementTest(absltest.TestCase):
         """Test state_dict() method."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         state = dist_model.state_dict()
         self.assertIn("layer0.weight", state)
@@ -229,10 +255,12 @@ class DistributedModelStateManagementTest(absltest.TestCase):
         model1 = SimpleModel()
         model2 = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist1 = DistributedModel(model1, config, mapping)
         dist2 = DistributedModel(model2, config, mapping)
 
@@ -243,18 +271,18 @@ class DistributedModelStateManagementTest(absltest.TestCase):
         # Load into model2
         dist2.load_state_dict(dist1.state_dict())
 
-        self.assertTrue(
-            torch.allclose(model2.layer0.weight, torch.ones_like(model2.layer0.weight))
-        )
+        self.assertTrue(torch.allclose(model2.layer0.weight, torch.ones_like(model2.layer0.weight)))
 
     def test_train_eval_mode(self) -> None:
         """Test train() and eval() mode switching."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
 
         dist_model.train()
@@ -270,10 +298,12 @@ class DistributedModelStateManagementTest(absltest.TestCase):
         """Test analyze() method."""
         model = ThreeLayerModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["embed", "layer0"],
-            1: ["layer1", "head"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["embed", "layer0"],
+                1: ["layer1", "head"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         analysis = dist_model.analyze()
         self.assertGreater(analysis.balance_score, 0)
@@ -287,10 +317,12 @@ class DistributedModelReprTest(absltest.TestCase):
         """Test __repr__ method."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["layer0"],
-            1: ["layer1"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
         repr_str = repr(dist_model)
         self.assertIn("DistributedModel", repr_str)

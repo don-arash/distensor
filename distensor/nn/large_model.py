@@ -274,9 +274,6 @@ def validate_sharding_for_model(
         spec_errors = tensor_spec.validate_against_params(param_shapes, tp_degree)
         errors.extend(spec_errors)
     elif tp_degree > 1:
-        errors.append(
-            "tensor_parallel > 1 but no TensorParallelSpec provided"
-        )
+        errors.append("tensor_parallel > 1 but no TensorParallelSpec provided")
 
     return errors
-

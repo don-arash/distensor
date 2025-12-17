@@ -183,8 +183,7 @@ class ModelShard:
 
         self._update_metadata()
         logger.info(
-            f"Loaded shard stage={self._metadata.stage_id} "
-            f"params={self._metadata.param_count}"
+            f"Loaded shard stage={self._metadata.stage_id} params={self._metadata.param_count}"
         )
 
     def to_bytes(self) -> bytes:
@@ -484,4 +483,3 @@ def deserialize_tensor(data: bytes, device: str = "cpu") -> torch.Tensor:
     """
     buffer = io.BytesIO(data)
     return torch.load(buffer, map_location=device, weights_only=True)
-

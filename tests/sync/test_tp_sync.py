@@ -121,8 +121,7 @@ class TestTPSyncExecutor(absltest.TestCase):
 
     def test_multi_worker_allreduce_simulation(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0)
-            for i in range(4)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0) for i in range(4)
         )
         group = TPGroup(dp_rank=0, pp_stage=0, workers=workers)
         executor = TPSyncExecutor(tp_group=group)
@@ -137,8 +136,7 @@ class TestTPSyncExecutor(absltest.TestCase):
 
     def test_tp_degree(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0)
-            for i in range(8)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0) for i in range(8)
         )
         group = TPGroup(dp_rank=0, pp_stage=0, workers=workers)
         executor = TPSyncExecutor(tp_group=group)
@@ -146,8 +144,7 @@ class TestTPSyncExecutor(absltest.TestCase):
 
     def test_is_sync_point(self):
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0)
-            for i in range(2)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=i, pp_stage=0) for i in range(2)
         )
         group = TPGroup(dp_rank=0, pp_stage=0, workers=workers)
         executor = TPSyncExecutor(tp_group=group)
@@ -161,18 +158,11 @@ class TestTPSyncExecutor(absltest.TestCase):
         ]
 
         # Should match with wildcard
-        self.assertTrue(
-            executor.is_sync_point("layers.0.self_attn.o_proj", sync_points)
-        )
-        self.assertTrue(
-            executor.is_sync_point("layers.5.self_attn.o_proj", sync_points)
-        )
+        self.assertTrue(executor.is_sync_point("layers.0.self_attn.o_proj", sync_points))
+        self.assertTrue(executor.is_sync_point("layers.5.self_attn.o_proj", sync_points))
         # Should not match non-matching layers
-        self.assertFalse(
-            executor.is_sync_point("layers.0.self_attn.q_proj", sync_points)
-        )
+        self.assertFalse(executor.is_sync_point("layers.0.self_attn.q_proj", sync_points))
 
 
 if __name__ == "__main__":
     absltest.main()
-

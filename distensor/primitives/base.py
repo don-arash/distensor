@@ -237,4 +237,3 @@ class ReduceScatterOp(CollectiveOp):
 
     def __init__(self, reduce_op: ReduceOp = ReduceOp.SUM) -> None:
         self.reduce_op = reduce_op
-

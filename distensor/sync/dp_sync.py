@@ -40,8 +40,7 @@ class DPSyncExecutor:
     def __post_init__(self) -> None:
         """Initialize collective context for this DP group."""
         participants = [
-            Participant(worker_id=w.worker_id, rank=w.dp_rank)
-            for w in self.dp_group.workers
+            Participant(worker_id=w.worker_id, rank=w.dp_rank) for w in self.dp_group.workers
         ]
         self._context = CollectiveContext(participants=participants)
 
@@ -193,4 +192,3 @@ def create_dp_sync_executor(
         Configured DPSyncExecutor
     """
     return DPSyncExecutor(dp_group=dp_group, algorithm=allreduce_op)
-

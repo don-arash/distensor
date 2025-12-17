@@ -452,4 +452,3 @@ def select_allreduce_algorithm(
         topology,
         available_algorithms=list(ALLREDUCE_ALGORITHMS.keys()),
     )
-
