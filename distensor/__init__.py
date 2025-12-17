@@ -1,7 +1,7 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
 # Data and neural network modules for distributed training
-from distensor import data, nn
+from distensor import data, nn, results
 from distensor.core.config import JobConfig, ParallelConfig, Requirements
 from distensor.core.exceptions import (
     CheckpointError,
@@ -13,6 +13,7 @@ from distensor.core.exceptions import (
     MeshError,
     SessionError,
     TraceabilityError,
+    TrainingError,
     ValidationError,
 )
 from distensor.core.modes import Mode
@@ -47,12 +48,24 @@ from distensor.mesh import (
     profile_model,
     query_mesh,
 )
+from distensor.results import (
+    Attribution,
+    Diagnostics,
+    Histogram,
+    LossResult,
+    MemorySnapshot,
+    StageTiming,
+    TensorStats,
+    Timing,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
     # Graph analysis
     "AnalyzedGraph",
+    # Results
+    "Attribution",
     # Mesh
     "Availability",
     "AvailabilityWindow",
@@ -65,12 +78,17 @@ __all__ = [
     # Data module
     "data",
     "DataError",
+    # Results
+    "Diagnostics",
     "DisTensorError",
     "FeasibilityReport",
     "GraphAnalyzer",
+    "Histogram",
     "JobConfig",
     "JobError",
     "LayerProfile",
+    "LossResult",
+    "MemorySnapshot",
     "MeshError",
     "MeshInfo",
     "Mode",
@@ -80,12 +98,18 @@ __all__ = [
     "ParallelConfig",
     "PartitionPlan",
     "Requirements",
+    # Results module
+    "results",
     "SessionError",
     "StageDefinition",
     "StageMapping",
+    "StageTiming",
     "TensorParallelSpec",
     "TensorShardSpec",
+    "TensorStats",
+    "Timing",
     "TraceabilityError",
+    "TrainingError",
     "ValidationError",
     "analyze_config_feasibility",
     "check_availability",
