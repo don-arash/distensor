@@ -1,7 +1,7 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
-# Data and neural network modules for distributed training
-from distensor import data, nn, results
+# Data, neural network, and weights modules for distributed training
+from distensor import data, nn, results, weights
 from distensor.core.config import JobConfig, ParallelConfig, Requirements
 from distensor.core.exceptions import (
     CheckpointError,
@@ -126,4 +126,6 @@ __all__ = [
     "trace_model",
     "validate_stage_mapping",
     "validate_tensor_spec",
+    # Weights module
+    "weights",
 ]

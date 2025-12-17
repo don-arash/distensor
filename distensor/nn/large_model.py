@@ -1,7 +1,14 @@
-"""Large model support with meta device initialization and remote weights."""
+"""Large model support with meta device initialization and remote weights.
+
+Note:
+    For advanced weight loading features (sharding, caching, cloud sources),
+    use the distensor.weights module directly. The WeightsSource class in
+    this module is a simple dataclass for basic use cases.
+"""
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
