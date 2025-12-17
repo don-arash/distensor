@@ -16,7 +16,11 @@ if TYPE_CHECKING:
         MeshInfo,
         ModelProfile,
     )
-    from distensor.proto import common_pb2, config_pb2, mesh_pb2
+    from distensor.proto import common_pb2, config_pb2, mesh_pb2, training_pb2
+    from distensor.results.attribution import Attribution
+    from distensor.results.diagnostics import Diagnostics, TensorStats
+    from distensor.results.loss_result import LossResult
+    from distensor.results.timing import StageTiming, Timing
 
 
 def parallel_config_to_proto(cfg: ParallelConfig) -> "config_pb2.ParallelConfig":
@@ -275,4 +279,268 @@ def cost_estimate_from_proto(pb: "mesh_pb2.CostEstimate") -> "CostEstimate":
         breakdown=breakdown,
         confidence=0.8,
         assumptions=["Estimate from server"],
+    )
+
+
+# --- Results type converters ---
+
+
+def stage_timing_to_proto(st: "StageTiming") -> "training_pb2.StageTiming":
+    """Convert domain StageTiming to protobuf StageTiming."""
+    from distensor.proto import training_pb2
+
+    return training_pb2.StageTiming(
+        forward_ms=st.forward_ms,
+        backward_ms=st.backward_ms,
+        wait_ms=st.waiting_ms,
+        compute_ms=st.compute_ms,
+    )
+
+
+def stage_timing_from_proto(pb: "training_pb2.StageTiming") -> "StageTiming":
+    """Convert protobuf StageTiming to domain StageTiming."""
+    from distensor.results.timing import StageTiming
+
+    return StageTiming(
+        forward_ms=pb.forward_ms,
+        backward_ms=pb.backward_ms,
+        waiting_ms=pb.wait_ms,
+    )
+
+
+def timing_to_proto(timing: "Timing") -> "training_pb2.Timing":
+    """Convert domain Timing to protobuf Timing."""
+    from distensor.proto import training_pb2
+
+    stage_timings = {}
+    for stage_id, st in timing.stage_times.items():
+        stage_timings[stage_id] = stage_timing_to_proto(st)
+
+    return training_pb2.Timing(
+        total_ms=timing.total_ms,
+        forward_ms=timing.forward_ms,
+        backward_ms=timing.backward_ms,
+        comm_ms=timing.communication_ms,
+        stage_timings=stage_timings,
+    )
+
+
+def timing_from_proto(pb: "training_pb2.Timing") -> "Timing":
+    """Convert protobuf Timing to domain Timing."""
+    from distensor.results.timing import StageTiming, Timing
+
+    stage_times = {}
+    for stage_id, st_pb in pb.stage_timings.items():
+        stage_times[stage_id] = StageTiming(
+            forward_ms=st_pb.forward_ms,
+            backward_ms=st_pb.backward_ms,
+            waiting_ms=st_pb.wait_ms,
+        )
+
+    return Timing(
+        total_ms=pb.total_ms,
+        forward_ms=pb.forward_ms,
+        backward_ms=pb.backward_ms,
+        communication_ms=pb.comm_ms,
+        stage_times=stage_times,
+    )
+
+
+def attribution_to_proto(attr: "Attribution") -> "training_pb2.Attribution":
+    """Convert domain Attribution to protobuf Attribution."""
+    from distensor.proto import common_pb2, training_pb2
+
+    workers_by_stage = {}
+    for stage_id, workers in attr.workers_by_stage.items():
+        worker_list = training_pb2.WorkerList(
+            workers=[common_pb2.WorkerId(uuid=w) for w in workers]
+        )
+        workers_by_stage[stage_id] = worker_list
+
+    return training_pb2.Attribution(
+        dp_replicas_used=list(attr.dp_replicas_used),
+        workers_by_stage=workers_by_stage,
+        stage_forward_times_ms=dict(attr.stage_forward_times_ms),
+        stage_backward_times_ms=dict(attr.stage_backward_times_ms),
+    )
+
+
+def attribution_from_proto(pb: "training_pb2.Attribution") -> "Attribution":
+    """Convert protobuf Attribution to domain Attribution."""
+    from distensor.results.attribution import Attribution
+
+    workers_by_stage = {}
+    for stage_id, worker_list in pb.workers_by_stage.items():
+        workers_by_stage[stage_id] = tuple(w.uuid for w in worker_list.workers)
+
+    return Attribution(
+        dp_replicas_used=tuple(pb.dp_replicas_used),
+        workers_by_stage=workers_by_stage,
+        stage_forward_times_ms=dict(pb.stage_forward_times_ms),
+        stage_backward_times_ms=dict(pb.stage_backward_times_ms),
+    )
+
+
+def loss_result_to_proto(result: "LossResult") -> "training_pb2.LossResult":
+    """Convert domain LossResult to protobuf LossResult."""
+    from distensor.proto import training_pb2
+
+    return training_pb2.LossResult(
+        loss=result.loss,
+        gradient_norm=result.gradient_norm,
+        micro_batch_losses=list(result.micro_batch_losses),
+        attribution=attribution_to_proto(result.attribution),
+        timing=timing_to_proto(result.timing),
+        success=result.is_valid(),
+    )
+
+
+def loss_result_from_proto(pb: "training_pb2.LossResult", step: int = 0) -> "LossResult":
+    """Convert protobuf LossResult to domain LossResult."""
+    from distensor.results.loss_result import LossResult
+
+    return LossResult(
+        loss=pb.loss,
+        gradient_norm=pb.gradient_norm,
+        step=step,
+        micro_batch_losses=tuple(pb.micro_batch_losses),
+        attribution=attribution_from_proto(pb.attribution) if pb.attribution else None,
+        timing=timing_from_proto(pb.timing) if pb.timing else None,
+    )
+
+
+def tensor_stats_to_proto(stats: "TensorStats") -> "training_pb2.GradientInfo":
+    """Convert domain TensorStats to protobuf GradientInfo (compatible format)."""
+    from distensor.proto import training_pb2
+
+    return training_pb2.GradientInfo(
+        mean=stats.mean,
+        std=stats.std,
+        min=stats.min,
+        max=stats.max,
+        has_nan=stats.num_nan > 0,
+        has_inf=stats.num_inf > 0,
+    )
+
+
+def tensor_stats_from_gradient_info(pb: "training_pb2.GradientInfo") -> "TensorStats":
+    """Convert protobuf GradientInfo to domain TensorStats."""
+    from distensor.results.diagnostics import TensorStats
+
+    return TensorStats(
+        mean=pb.mean,
+        std=pb.std,
+        min=pb.min,
+        max=pb.max,
+        num_nan=1 if pb.has_nan else 0,
+        num_inf=1 if pb.has_inf else 0,
+    )
+
+
+def diagnostics_to_proto(diag: "Diagnostics") -> "training_pb2.Diagnostics":
+    """Convert domain Diagnostics to protobuf Diagnostics."""
+    from distensor.proto import training_pb2
+
+    gradients = []
+    for name, stats in diag.gradient_stats.items():
+        gradients.append(
+            training_pb2.GradientInfo(
+                layer_name=name,
+                mean=stats.mean,
+                std=stats.std,
+                min=stats.min,
+                max=stats.max,
+                has_nan=stats.num_nan > 0,
+                has_inf=stats.num_inf > 0,
+            )
+        )
+
+    activations = []
+    for name, stats in diag.activation_stats.items():
+        activations.append(
+            training_pb2.ActivationInfo(
+                layer_name=name,
+                mean=stats.mean,
+                std=stats.std,
+                min=stats.min,
+                max=stats.max,
+            )
+        )
+
+    weights = []
+    for name, stats in diag.weight_stats.items():
+        weights.append(
+            training_pb2.WeightInfo(
+                layer_name=name,
+                mean=stats.mean,
+                std=stats.std,
+                min=stats.min,
+                max=stats.max,
+            )
+        )
+
+    memory = None
+    if diag.memory_snapshot:
+        memory = training_pb2.MemoryInfo(
+            allocated_bytes=diag.memory_snapshot.allocated_bytes,
+            reserved_bytes=diag.memory_snapshot.reserved_bytes,
+            peak_allocated_bytes=diag.memory_snapshot.peak_allocated_bytes,
+            by_category=dict(diag.memory_snapshot.by_category),
+        )
+
+    return training_pb2.Diagnostics(
+        gradients=gradients,
+        activations=activations,
+        weights=weights,
+        memory=memory,
+    )
+
+
+def diagnostics_from_proto(pb: "training_pb2.Diagnostics") -> "Diagnostics":
+    """Convert protobuf Diagnostics to domain Diagnostics."""
+    from distensor.results.diagnostics import Diagnostics, MemorySnapshot, TensorStats
+
+    gradient_stats = {}
+    for g in pb.gradients:
+        gradient_stats[g.layer_name] = TensorStats(
+            mean=g.mean,
+            std=g.std,
+            min=g.min,
+            max=g.max,
+            num_nan=1 if g.has_nan else 0,
+            num_inf=1 if g.has_inf else 0,
+        )
+
+    activation_stats = {}
+    for a in pb.activations:
+        activation_stats[a.layer_name] = TensorStats(
+            mean=a.mean,
+            std=a.std,
+            min=a.min,
+            max=a.max,
+        )
+
+    weight_stats = {}
+    for w in pb.weights:
+        weight_stats[w.layer_name] = TensorStats(
+            mean=w.mean,
+            std=w.std,
+            min=w.min,
+            max=w.max,
+        )
+
+    memory_snapshot = None
+    if pb.memory:
+        memory_snapshot = MemorySnapshot(
+            allocated_bytes=pb.memory.allocated_bytes,
+            reserved_bytes=pb.memory.reserved_bytes,
+            peak_allocated_bytes=pb.memory.peak_allocated_bytes,
+            by_category=dict(pb.memory.by_category),
+        )
+
+    return Diagnostics(
+        gradient_stats=gradient_stats,
+        activation_stats=activation_stats,
+        weight_stats=weight_stats,
+        memory_snapshot=memory_snapshot,
     )
