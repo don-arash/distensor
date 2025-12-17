@@ -1,12 +1,13 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
-# Neural network module for distributed training
-from distensor import nn
+# Data and neural network modules for distributed training
+from distensor import data, nn
 from distensor.core.config import JobConfig, ParallelConfig, Requirements
 from distensor.core.exceptions import (
     CheckpointError,
     CommunicationError,
     ConfigurationError,
+    DataError,
     DisTensorError,
     JobError,
     MeshError,
@@ -61,6 +62,9 @@ __all__ = [
     "ConfigurationError",
     "CostBreakdown",
     "CostEstimate",
+    # Data module
+    "data",
+    "DataError",
     "DisTensorError",
     "FeasibilityReport",
     "GraphAnalyzer",

@@ -66,3 +66,7 @@ class CollectiveError(CommunicationError):
 
 class TrainingError(DisTensorError):
     """Training execution error (NaN gradients, sync failures, etc.)."""
+
+
+class DataError(DisTensorError):
+    """Data loading or processing failures."""
