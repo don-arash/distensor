@@ -1,7 +1,12 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
 # Data, neural network, and weights modules for distributed training
-from distensor import data, nn, results, weights
+from distensor import checkpoint, data, nn, results, weights
+from distensor.checkpoint import (
+    CheckpointManifest,
+    load_checkpoint,
+    save_checkpoint,
+)
 from distensor.core.config import JobConfig, ParallelConfig, Requirements
 from distensor.core.exceptions import (
     CheckpointError,
@@ -71,12 +76,11 @@ __all__ = [
     "AvailabilityWindow",
     # Core
     "CheckpointError",
+    "CheckpointManifest",
     "CommunicationError",
     "ConfigurationError",
     "CostBreakdown",
     "CostEstimate",
-    # Data module
-    "data",
     "DataError",
     # Results
     "Diagnostics",
@@ -98,8 +102,6 @@ __all__ = [
     "ParallelConfig",
     "PartitionPlan",
     "Requirements",
-    # Results module
-    "results",
     "SessionError",
     "StageDefinition",
     "StageMapping",
@@ -113,16 +115,25 @@ __all__ = [
     "ValidationError",
     "analyze_config_feasibility",
     "check_availability",
+    # Checkpoint module
+    "checkpoint",
+    # Data module
+    "data",
     "estimate_cost",
     "estimate_training_memory",
     "get_session",
     "init",
     "is_initialized",
+    "load_checkpoint",
     # Neural network module
     "nn",
     "profile_model",
     "query_mesh",
     "reset",
+    # Results module
+    "results",
+    # Checkpoint functions
+    "save_checkpoint",
     "trace_model",
     "validate_stage_mapping",
     "validate_tensor_spec",
