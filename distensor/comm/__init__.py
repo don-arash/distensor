@@ -19,7 +19,10 @@ from distensor.comm.grpc_client import (
     ClientManager,
     JobClient,
     MeshClient,
+    P2PClient,
+    SyncClient,
     TrainingClient,
+    WorkerClient,
 )
 from distensor.comm.messages import PROTOCOL_VERSION, make_version_header
 from distensor.comm.p2p import (
@@ -72,14 +75,17 @@ __all__ = [
     "LocalSocketConnection",
     "LocalSocketTransport",
     "MeshClient",
+    "P2PClient",
     "P2PConfig",
     "P2PManager",
     "PeerConnection",
     "RetryConfig",
     "STUNResponse",
+    "SyncClient",
     "TLSConfig",
     "TrainingClient",
     "Transport",
+    "WorkerClient",
     "calculate_backoff",
     "create_channel_credentials",
     "create_insecure_channel",

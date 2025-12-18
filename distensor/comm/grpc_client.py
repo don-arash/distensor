@@ -18,8 +18,11 @@ from distensor.comm.security import (
 )
 from distensor.core.exceptions import CommunicationError
 from distensor.proto import (
+    AssignTopologyRequest,
+    AssignTopologyResponse,
     Availability,
     CheckAvailabilityRequest,
+    CommandResult,
     CostEstimate,
     DeleteCheckpointRequest,
     DeleteCheckpointResponse,
@@ -28,18 +31,33 @@ from distensor.proto import (
     EstimateCostRequest,
     FeasibleConfigsResponse,
     ForwardBackwardRequest,
+    GetSyncEventsRequest,
+    GetSyncEventsResponse,
+    GetTopologyRequest,
+    HeartbeatRequest,
+    HeartbeatResponse,
     ListCheckpointsRequest,
     ListCheckpointsResponse,
     LoadCheckpointRequest,
     LoadCheckpointResponse,
+    LoadCheckpointShardRequest,
+    LoadCheckpointShardResponse,
+    LoadShardRequest,
+    LoadShardResponse,
     LossResult,
     MeshInfo,
     OptimizerStepRequest,
     OptimizerStepResponse,
+    P2PAck,
+    P2PTensorTransfer,
+    PipelineCommand,
     QueryFeasibleConfigsRequest,
     QueryMeshRequest,
     SaveCheckpointRequest,
     SaveCheckpointResponse,
+    SaveCheckpointShardRequest,
+    SaveCheckpointShardResponse,
+    TopologyResponse,
 )
 from distensor.proto.services_pb2 import (
     CancelJobRequest,
@@ -57,7 +75,10 @@ from distensor.proto.services_pb2_grpc import (
     CheckpointServiceStub,
     JobServiceStub,
     MeshServiceStub,
+    P2PServiceStub,
+    SyncServiceStub,
     TrainingServiceStub,
+    WorkerServiceStub,
 )
 
 
@@ -75,7 +96,20 @@ class ClientConfig:
 
 @dataclass
 class ClientManager:
-    """Manages gRPC channel lifecycle and service stubs."""
+    """Manages gRPC channel lifecycle and service stubs.
+
+    Provides access to all service clients through properties. Use for coordinator
+    services (mesh, job, training, checkpoint, sync) or worker services (worker, p2p).
+
+    Example for coordinator:
+        >>> manager = ClientManager(ClientConfig(endpoint="localhost:50051", insecure=True))
+        >>> mesh_info = manager.mesh.query_mesh(QueryMeshRequest())
+        >>> topology = manager.sync.assign_topology(request)
+
+    Example for worker:
+        >>> manager = ClientManager(ClientConfig(endpoint="localhost:50060", insecure=True))
+        >>> result = manager.worker.load_model_shard(request)
+    """
 
     config: ClientConfig
     credentials: Credentials | None = None
@@ -85,6 +119,9 @@ class ClientManager:
     _job_stub: JobServiceStub | None = field(default=None, init=False)
     _training_stub: TrainingServiceStub | None = field(default=None, init=False)
     _checkpoint_stub: CheckpointServiceStub | None = field(default=None, init=False)
+    _sync_stub: SyncServiceStub | None = field(default=None, init=False)
+    _worker_stub: WorkerServiceStub | None = field(default=None, init=False)
+    _p2p_stub: P2PServiceStub | None = field(default=None, init=False)
 
     def _ensure_channel(self) -> grpc.Channel:
         if self._channel is not None:
@@ -111,29 +148,55 @@ class ClientManager:
 
     @property
     def mesh(self) -> "MeshClient":
+        """Get MeshService client for mesh operations."""
         if self._mesh_stub is None:
             self._mesh_stub = MeshServiceStub(self._ensure_channel())
         return MeshClient(self._mesh_stub, self)
 
     @property
     def job(self) -> "JobClient":
+        """Get JobService client for job management."""
         if self._job_stub is None:
             self._job_stub = JobServiceStub(self._ensure_channel())
         return JobClient(self._job_stub, self)
 
     @property
     def training(self) -> "TrainingClient":
+        """Get TrainingService client for training operations."""
         if self._training_stub is None:
             self._training_stub = TrainingServiceStub(self._ensure_channel())
         return TrainingClient(self._training_stub, self)
 
     @property
     def checkpoint(self) -> "CheckpointClient":
+        """Get CheckpointService client for checkpoint operations."""
         if self._checkpoint_stub is None:
             self._checkpoint_stub = CheckpointServiceStub(self._ensure_channel())
         return CheckpointClient(self._checkpoint_stub, self)
 
+    @property
+    def sync(self) -> "SyncClient":
+        """Get SyncService client for topology and sync operations."""
+        if self._sync_stub is None:
+            self._sync_stub = SyncServiceStub(self._ensure_channel())
+        return SyncClient(self._sync_stub, self)
+
+    @property
+    def worker(self) -> "WorkerClient":
+        """Get WorkerService client for worker operations."""
+        if self._worker_stub is None:
+            self._worker_stub = WorkerServiceStub(self._ensure_channel())
+        return WorkerClient(self._worker_stub, self)
+
+    @property
+    def p2p(self) -> "P2PClient":
+        """Get P2PService client for peer-to-peer tensor transfers."""
+        if self._p2p_stub is None:
+            self._p2p_stub = P2PServiceStub(self._ensure_channel())
+        return P2PClient(self._p2p_stub, self)
+
     def close(self) -> None:
+        """Close the channel and clear all stubs."""
         with self._lock:
             if self._channel is not None:
                 self._channel.close()
@@ -142,6 +205,9 @@ class ClientManager:
             self._job_stub = None
             self._training_stub = None
             self._checkpoint_stub = None
+            self._sync_stub = None
+            self._worker_stub = None
+            self._p2p_stub = None
 
 
 @dataclass
@@ -369,3 +435,252 @@ class CheckpointClient:
             )
 
         return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+
+@dataclass
+class SyncClient:
+    """Client for SyncService operations (topology management and sync events)."""
+
+    _stub: SyncServiceStub
+    _manager: ClientManager
+
+    def assign_topology(self, request: AssignTopologyRequest) -> AssignTopologyResponse:
+        """Assign workers to a 4D parallelism topology.
+
+        Args:
+            request: Topology assignment request with parallelism config and worker IDs.
+
+        Returns:
+            Response with worker position assignments.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> AssignTopologyResponse:
+            return self._stub.AssignTopology(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def get_topology(self, request: GetTopologyRequest) -> TopologyResponse:
+        """Get the current topology for a job.
+
+        Args:
+            request: Request with job ID.
+
+        Returns:
+            Response with worker positions and parallelism config.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> TopologyResponse:
+            return self._stub.GetTopology(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+    def get_sync_events(self, request: GetSyncEventsRequest) -> GetSyncEventsResponse:
+        """Get sync events for observability.
+
+        Args:
+            request: Request with job ID and optional filters.
+
+        Returns:
+            Response with list of sync events.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> GetSyncEventsResponse:
+            return self._stub.GetSyncEvents(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+
+@dataclass
+class WorkerClient:
+    """Client for WorkerService operations (model loading, pipeline execution, checkpoints)."""
+
+    _stub: WorkerServiceStub
+    _manager: ClientManager
+
+    def load_model_shard(self, request: LoadShardRequest) -> LoadShardResponse:
+        """Load a model shard onto the worker.
+
+        Args:
+            request: Request with job ID, stage ID, and model state.
+
+        Returns:
+            Response with load status and memory usage.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> LoadShardResponse:
+            return self._stub.LoadModelShard(
+                request,
+                timeout=self._manager.config.timeout_seconds * 2,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def execute_command(self, commands: Iterator[PipelineCommand]) -> Iterator[CommandResult]:
+        """Execute pipeline commands (bidirectional streaming).
+
+        Args:
+            commands: Iterator of pipeline commands (forward, backward, sync).
+
+        Yields:
+            Command execution results.
+        """
+        try:
+            yield from self._stub.ExecuteCommand(
+                commands,
+                metadata=self._manager._get_metadata(),
+            )
+        except grpc.RpcError as e:
+            raise CommunicationError(
+                f"ExecuteCommand stream error: {e.code().name}",
+                {"code": e.code().name, "details": e.details()},
+            ) from e
+
+    def heartbeat(self, request: HeartbeatRequest) -> HeartbeatResponse:
+        """Send heartbeat to worker.
+
+        Args:
+            request: Heartbeat request.
+
+        Returns:
+            Heartbeat response with ack and optional commands.
+        """
+
+        def call() -> HeartbeatResponse:
+            return self._stub.Heartbeat(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+    def stream_heartbeat(self, requests: Iterator[HeartbeatRequest]) -> Iterator[HeartbeatResponse]:
+        """Stream heartbeats (bidirectional streaming).
+
+        Args:
+            requests: Iterator of heartbeat requests.
+
+        Yields:
+            Heartbeat responses.
+        """
+        try:
+            yield from self._stub.StreamHeartbeat(
+                requests,
+                metadata=self._manager._get_metadata(),
+            )
+        except grpc.RpcError as e:
+            raise CommunicationError(
+                f"Heartbeat stream error: {e.code().name}",
+                {"code": e.code().name, "details": e.details()},
+            ) from e
+
+    def save_checkpoint_shard(
+        self, request: SaveCheckpointShardRequest
+    ) -> SaveCheckpointShardResponse:
+        """Save this worker's checkpoint shard.
+
+        Args:
+            request: Request with checkpoint config and destination.
+
+        Returns:
+            Response with shard locations.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> SaveCheckpointShardResponse:
+            return self._stub.SaveCheckpointShard(
+                request,
+                timeout=self._manager.config.timeout_seconds * 10,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def load_checkpoint_shard(
+        self, request: LoadCheckpointShardRequest
+    ) -> LoadCheckpointShardResponse:
+        """Load a checkpoint shard into this worker.
+
+        Args:
+            request: Request with shard locations.
+
+        Returns:
+            Response with load status.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> LoadCheckpointShardResponse:
+            return self._stub.LoadCheckpointShard(
+                request,
+                timeout=self._manager.config.timeout_seconds * 10,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+
+@dataclass
+class P2PClient:
+    """Client for P2PService operations (direct worker-to-worker tensor transfer)."""
+
+    _stub: P2PServiceStub
+    _manager: ClientManager
+
+    def transfer_tensor(self, request: P2PTensorTransfer) -> P2PAck:
+        """Transfer a tensor to another worker.
+
+        Args:
+            request: Transfer request with tensor data and metadata.
+
+        Returns:
+            Acknowledgment with success status.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> P2PAck:
+            return self._stub.TransferTensor(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def allreduce_stream(
+        self, requests: Iterator[P2PTensorTransfer]
+    ) -> Iterator[P2PTensorTransfer]:
+        """Bidirectional streaming AllReduce operation.
+
+        Args:
+            requests: Iterator of tensor chunks to reduce.
+
+        Yields:
+            Reduced tensor chunks.
+        """
+        try:
+            yield from self._stub.AllReduceStream(
+                requests,
+                metadata=self._manager._get_metadata(),
+            )
+        except grpc.RpcError as e:
+            raise CommunicationError(
+                f"AllReduce stream error: {e.code().name}",
+                {"code": e.code().name, "details": e.details()},
+            ) from e
