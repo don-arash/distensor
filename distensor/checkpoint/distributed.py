@@ -170,9 +170,7 @@ class DistributedCheckpointer:
         model_state = model.state_dict()
         for stage_id in range(config.pipeline_parallel):
             for tp_rank in range(config.tensor_parallel):
-                filename = create_shard_filename(
-                    "model", stage_id, tp_rank, extension=".pt"
-                )
+                filename = create_shard_filename("model", stage_id, tp_rank, extension=".pt")
                 path = f"{checkpoint_dir}/model/{filename}"
 
                 try:
@@ -281,9 +279,7 @@ class DistributedCheckpointer:
 
         # Load model shards
         if manifest.shard_files:
-            model_state = self._load_shards(
-                checkpoint_dir, manifest.shard_files, "model"
-            )
+            model_state = self._load_shards(checkpoint_dir, manifest.shard_files, "model")
             if model_state:
                 result = model._model.load_state_dict(model_state, strict=strict)
                 if hasattr(result, "missing_keys"):
@@ -632,9 +628,7 @@ class DistributedCheckpointer:
         # Map shards to workers by path pattern
         for worker_id, stub in worker_stubs.items():
             # Find shards belonging to this worker
-            worker_model_shards = [
-                s for s in manifest.shard_files if worker_id in s.filename
-            ]
+            worker_model_shards = [s for s in manifest.shard_files if worker_id in s.filename]
             worker_opt_shards = [
                 s for s in manifest.optimizer_state_files if worker_id in s.filename
             ]
@@ -718,5 +712,3 @@ def create_checkpointer(
         Configured DistributedCheckpointer
     """
     return DistributedCheckpointer(storage=storage, compression=compression)
-
-

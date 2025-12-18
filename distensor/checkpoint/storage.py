@@ -263,11 +263,7 @@ class LocalStorage(StorageBackend):
             return []
 
         # List all files under prefix directory
-        return [
-            str(p.relative_to(self._root))
-            for p in prefix_path.rglob("*")
-            if p.is_file()
-        ]
+        return [str(p.relative_to(self._root)) for p in prefix_path.rglob("*") if p.is_file()]
 
     def exists(self, path: str) -> bool:
         """Check if file exists."""
@@ -567,4 +563,3 @@ def get_storage_backend(path: str) -> tuple[StorageBackend, str]:
     # Use parent as root, filename as relative path
     path_obj = Path(path)
     return LocalStorage(path_obj.parent), path_obj.name
-

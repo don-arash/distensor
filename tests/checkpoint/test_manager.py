@@ -181,9 +181,7 @@ class ConvenienceFunctionsTest(absltest.TestCase):
         model, optimizer = create_test_model()
 
         # Get original weights
-        original_weights = {
-            name: param.clone() for name, param in model.named_parameters()
-        }
+        original_weights = {name: param.clone() for name, param in model.named_parameters()}
 
         with tempfile.TemporaryDirectory() as tmpdir:
             path = str(Path(tmpdir) / "checkpoint")
@@ -212,9 +210,7 @@ class ConvenienceFunctionsTest(absltest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             path = str(Path(tmpdir) / "checkpoint")
 
-            manifest = save_checkpoint(
-                model, optimizer, path, extra={"key": "value"}
-            )
+            manifest = save_checkpoint(model, optimizer, path, extra={"key": "value"})
 
             self.assertEqual(manifest.metadata["key"], "value")
 

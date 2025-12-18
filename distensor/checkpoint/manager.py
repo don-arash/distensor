@@ -410,5 +410,3 @@ def load_checkpoint(
     """
     manager = get_checkpoint_manager()
     return manager.load(model, optimizer, path, data_loader)
-
-

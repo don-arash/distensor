@@ -102,8 +102,7 @@ def convert_to_huggingface(
         config_file.write_text(json.dumps(model_config, indent=2))
 
     logger.info(
-        f"Converted checkpoint to HuggingFace format at {output_path} "
-        f"({len(merged_state)} tensors)"
+        f"Converted checkpoint to HuggingFace format at {output_path} ({len(merged_state)} tensors)"
     )
 
 
@@ -371,14 +370,10 @@ def split_checkpoint(
     if optimizer_state:
         for pp_rank in range(pipeline_parallel):
             for tp_rank in range(tensor_parallel):
-                filename = create_shard_filename(
-                    "optimizer", pp_rank, tp_rank, extension=".pt"
-                )
+                filename = create_shard_filename("optimizer", pp_rank, tp_rank, extension=".pt")
                 shard_path = output_dir / "optimizer" / filename
 
-                shard_data = (
-                    optimizer_state if (pp_rank == 0 and tp_rank == 0) else {}
-                )
+                shard_data = optimizer_state if (pp_rank == 0 and tp_rank == 0) else {}
 
                 buffer = io.BytesIO()
                 torch.save(shard_data, buffer)
@@ -414,9 +409,6 @@ def split_checkpoint(
     manifest_path = output_dir / "manifest.json"
     manifest_path.write_text(manifest.to_json())
 
-    logger.info(
-        f"Split checkpoint into {len(shard_files)} model shards at {output_path}"
-    )
+    logger.info(f"Split checkpoint into {len(shard_files)} model shards at {output_path}")
 
     return manifest
-

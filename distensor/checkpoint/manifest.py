@@ -200,18 +200,14 @@ class CheckpointManifest:
     def from_dict(cls, data: dict[str, Any]) -> CheckpointManifest:
         """Deserialize from dict."""
         created_at_str = data.get("created_at", "")
-        created_at = (
-            datetime.fromisoformat(created_at_str) if created_at_str else datetime.now()
-        )
+        created_at = datetime.fromisoformat(created_at_str) if created_at_str else datetime.now()
 
         return cls(
             version=data.get("version", MANIFEST_VERSION),
             step=data.get("step", 0),
             created_at=created_at,
             model_info=ModelCheckpointInfo.from_dict(data.get("model_info", {})),
-            shard_files=[
-                ShardFileInfo.from_dict(s) for s in data.get("shard_files", [])
-            ],
+            shard_files=[ShardFileInfo.from_dict(s) for s in data.get("shard_files", [])],
             optimizer_state_files=[
                 ShardFileInfo.from_dict(s) for s in data.get("optimizer_state_files", [])
             ],
@@ -320,4 +316,3 @@ def parse_shard_filename(filename: str) -> dict[str, int]:
         result["dp_rank"] = int(dp_match.group(1))
 
     return result
-
