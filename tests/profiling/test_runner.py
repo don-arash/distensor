@@ -31,7 +31,11 @@ class SimpleModel(nn.Module):
             # Handle dict input from synthetic data
             x = input_ids.float()
             # Reduce to expected input size
-            x = x[:, :512] if x.shape[1] >= 512 else torch.nn.functional.pad(x, (0, 512 - x.shape[1]))
+            x = (
+                x[:, :512]
+                if x.shape[1] >= 512
+                else torch.nn.functional.pad(x, (0, 512 - x.shape[1]))
+            )
         if x is None:
             raise ValueError("Either x or input_ids must be provided")
         x = torch.relu(self.linear1(x))
@@ -250,10 +254,12 @@ class MultiStageProfilingTest(absltest.TestCase):
         """Test profiling with multi-stage model."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
-        mapping = StageMapping.from_dict({
-            0: ["linear1", "linear2"],
-            1: ["linear3"],
-        })
+        mapping = StageMapping.from_dict(
+            {
+                0: ["linear1", "linear2"],
+                1: ["linear3"],
+            }
+        )
         dist_model = DistributedModel(model, config, mapping)
 
         result = profile_training(
@@ -268,4 +274,3 @@ class MultiStageProfilingTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

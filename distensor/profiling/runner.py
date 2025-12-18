@@ -292,7 +292,9 @@ class _ProfileRunner:
             if isinstance(batch, torch.Tensor):
                 return batch.to(device)
             if isinstance(batch, dict):
-                return {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+                return {
+                    k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in batch.items()
+                }
         except ImportError:
             pass
 
@@ -366,7 +368,9 @@ class _ProfileRunner:
             return dict.fromkeys(range(num_stages), 0.5)
 
         avg_total = sum(t.total_ms for t in self._step_timings) / len(self._step_timings)
-        avg_compute = sum(t.forward_ms + t.backward_ms for t in self._step_timings) / len(self._step_timings)
+        avg_compute = sum(t.forward_ms + t.backward_ms for t in self._step_timings) / len(
+            self._step_timings
+        )
 
         base_util = avg_compute / avg_total if avg_total > 0 else 0.5
 
@@ -460,4 +464,3 @@ class _SyntheticDataIterator:
             "attention_mask": torch.ones(self._batch_size, self._seq_len, dtype=torch.long),
             "labels": torch.randint(0, 32000, (self._batch_size, self._seq_len)),
         }
-

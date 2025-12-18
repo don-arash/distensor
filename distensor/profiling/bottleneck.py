@@ -95,9 +95,7 @@ def analyze_bottleneck(
 
     # Average compute utilization across stages
     avg_utilization = (
-        sum(stage_utilization.values()) / len(stage_utilization)
-        if stage_utilization
-        else 0.5
+        sum(stage_utilization.values()) / len(stage_utilization) if stage_utilization else 0.5
     )
 
     # Memory pressure
@@ -275,4 +273,3 @@ def classify_bottleneck(
         return BottleneckType.COMPUTE
 
     return BottleneckType.UNKNOWN
-

@@ -225,13 +225,9 @@ class ProfileResult:
             for t in data.get("step_timings", [])
         ]
 
-        recommendations = [
-            Recommendation.from_dict(r) for r in data.get("recommendations", [])
-        ]
+        recommendations = [Recommendation.from_dict(r) for r in data.get("recommendations", [])]
 
-        stage_util = {
-            int(k): v for k, v in data.get("stage_utilization", {}).items()
-        }
+        stage_util = {int(k): v for k, v in data.get("stage_utilization", {}).items()}
 
         return cls(
             actual_throughput=data.get("actual_throughput", 0.0),
@@ -247,4 +243,3 @@ class ProfileResult:
             step_timings=step_timings,
             num_steps=data.get("num_steps", 0),
         )
-

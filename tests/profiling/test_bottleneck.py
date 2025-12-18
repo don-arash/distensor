@@ -104,7 +104,9 @@ class AnalyzeBottleneckTest(absltest.TestCase):
         )
 
         self.assertIsNotNone(analysis.bottleneck)
-        self.assertIn(analysis.bottleneck.value, ["compute", "memory", "network", "pipeline", "unknown"])
+        self.assertIn(
+            analysis.bottleneck.value, ["compute", "memory", "network", "pipeline", "unknown"]
+        )
         self.assertTrue(len(analysis.details) > 0)
 
     def test_compute_bound_analysis(self) -> None:
@@ -242,4 +244,3 @@ class AnalyzeBottleneckTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

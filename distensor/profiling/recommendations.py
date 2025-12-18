@@ -209,7 +209,7 @@ def _generate_memory_recommendations(
             Recommendation(
                 type=RecommendationType.SHARDING,
                 description=f"Increase tensor_parallel from {current_tp} to {new_tp}.",
-                expected_improvement=f"Reduce per-worker memory by ~{(1 - current_tp/new_tp)*100:.0f}%",
+                expected_improvement=f"Reduce per-worker memory by ~{(1 - current_tp / new_tp) * 100:.0f}%",
                 automatic=True,
                 priority=2,
                 config_changes={"tensor_parallel": new_tp},
@@ -279,7 +279,7 @@ def _generate_pipeline_recommendations(
             Recommendation(
                 type=RecommendationType.CONFIG_CHANGE,
                 description="Increase micro_batch count to reduce pipeline bubble.",
-                expected_improvement=f"Reduce bubble from {bubble_fraction:.0%} to ~{bubble_fraction/2:.0%}",
+                expected_improvement=f"Reduce bubble from {bubble_fraction:.0%} to ~{bubble_fraction / 2:.0%}",
                 automatic=False,
                 priority=1,
             )
@@ -417,4 +417,3 @@ def apply_recommendations(
             except NotImplementedError:
                 continue
     return result
-
