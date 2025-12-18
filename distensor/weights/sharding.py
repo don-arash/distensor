@@ -172,8 +172,7 @@ def get_shard_spec(model_type: str, layer_name: str) -> ShardSpec:
     model_type = model_type.lower()
     if model_type not in MODEL_SHARD_RULES:
         raise ValueError(
-            f"Unknown model type: {model_type}. "
-            f"Supported: {list(MODEL_SHARD_RULES.keys())}"
+            f"Unknown model type: {model_type}. Supported: {list(MODEL_SHARD_RULES.keys())}"
         )
 
     rules = MODEL_SHARD_RULES[model_type]
@@ -210,9 +209,7 @@ def compute_tp_shards(
 
     size = tensor.size(dim)
     if size % tp_degree != 0:
-        raise ValueError(
-            f"Dimension {dim} size {size} not divisible by tp_degree {tp_degree}"
-        )
+        raise ValueError(f"Dimension {dim} size {size} not divisible by tp_degree {tp_degree}")
 
     return list(tensor.chunk(tp_degree, dim=dim))
 
@@ -299,9 +296,7 @@ def validate_shardable(
 
     dim = spec.dim.value
     if dim >= len(tensor_shape):
-        errors.append(
-            f"Shard dimension {dim} exceeds tensor rank {len(tensor_shape)}"
-        )
+        errors.append(f"Shard dimension {dim} exceeds tensor rank {len(tensor_shape)}")
         return errors
 
     if tensor_shape[dim] % tp_degree != 0:
@@ -402,8 +397,10 @@ def filter_layers_for_rank(
                 result.append(name)
         else:
             # Embeddings go to first stage
-            if ("embed" in name.lower() and pp_rank == 0) or (("lm_head" in name.lower() or name.endswith(".norm.weight")) and pp_rank == pp_degree - 1):
+            if ("embed" in name.lower() and pp_rank == 0) or (
+                ("lm_head" in name.lower() or name.endswith(".norm.weight"))
+                and pp_rank == pp_degree - 1
+            ):
                 result.append(name)
 
     return result
-

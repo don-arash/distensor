@@ -136,15 +136,12 @@ class WeightLoader:
             # Apply TP sharding if needed
             if self._tp_degree > 1:
                 spec = get_shard_spec(self._model_type, name)
-                tensor = get_shard_for_rank(
-                    tensor, spec, self._tp_rank, self._tp_degree
-                )
+                tensor = get_shard_for_rank(tensor, spec, self._tp_rank, self._tp_degree)
 
             # Verify shape matches
             if tensor.shape != param.shape:
                 result.errors.append(
-                    f"Shape mismatch for {name}: "
-                    f"expected {param.shape}, got {tensor.shape}"
+                    f"Shape mismatch for {name}: expected {param.shape}, got {tensor.shape}"
                 )
                 result.skipped_params += 1
                 continue
@@ -380,9 +377,7 @@ def create_shard_files(
     try:
         from safetensors.torch import load_file, save_file
     except ImportError as e:
-        raise ImportError(
-            "safetensors is required. Install with: pip install safetensors"
-        ) from e
+        raise ImportError("safetensors is required. Install with: pip install safetensors") from e
 
     from distensor.weights.manifest import (
         ShardConfig,
@@ -459,4 +454,3 @@ def create_shard_files(
     manifest.save(output_dir / "manifest.json")
 
     return manifest
-

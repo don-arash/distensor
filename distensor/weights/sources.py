@@ -661,4 +661,3 @@ def distensor(
         DisTensorSource instance
     """
     return DisTensorSource(model_id=model_id, cache_url=cache_url)
-

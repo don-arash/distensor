@@ -310,4 +310,3 @@ def create_manifest_for_config(
     """
     config = ShardConfig(tp_degree=tp_degree, pp_degree=pp_degree, dtype=dtype)
     return ShardManifest(model_id=model_id, config=config)
-

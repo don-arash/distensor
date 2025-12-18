@@ -371,9 +371,7 @@ class LocalCache:
         Returns:
             Total size in bytes
         """
-        return sum(
-            e.size_bytes for e in self._entries.values() if e.model_id == model_id
-        )
+        return sum(e.size_bytes for e in self._entries.values() if e.model_id == model_id)
 
     def clear(self) -> int:
         """Clear entire cache.
@@ -631,4 +629,3 @@ def get_models_api() -> ModelsAPI:
         ModelsAPI instance using default cache
     """
     return ModelsAPI(get_cache())
-

@@ -320,4 +320,3 @@ def mask_credentials(credentials: dict[str, str]) -> dict[str, str]:
         else:
             masked[key] = "***"
     return masked
-
