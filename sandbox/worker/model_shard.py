@@ -405,6 +405,22 @@ class ModelShard:
         if self._module is not None:
             self._module.load_state_dict(state_dict)
 
+    def get_optimizer_state(self) -> dict[str, Any] | None:
+        """Get stored optimizer state for this shard.
+
+        Returns:
+            Optimizer state dict if stored, None otherwise
+        """
+        return getattr(self, "_optimizer_state", None)
+
+    def set_optimizer_state(self, state: dict[str, Any]) -> None:
+        """Set optimizer state for this shard.
+
+        Args:
+            state: Optimizer state dict
+        """
+        self._optimizer_state = state
+
 
 def _extract_module_config(module: nn.Module) -> dict[str, Any]:
     """Extract configuration needed to reconstruct a module.

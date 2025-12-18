@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 from distensor.proto import (
     Duration,
+    Error,
+    ErrorCode,
     P2PAck,
     P2PTensorTransfer,
     SyncEvent,
@@ -30,6 +32,17 @@ from distensor.proto import (
     Timestamp,
     TransferType,
     VersionHeader,
+)
+from distensor.proto.checkpoint_pb2 import (
+    CheckpointFinalizeRequest,
+    CheckpointFinalizeResponse,
+    CheckpointPrepareRequest,
+    CheckpointPrepareResponse,
+    LoadCheckpointShardRequest,
+    LoadCheckpointShardResponse,
+    SaveCheckpointShardRequest,
+    SaveCheckpointShardResponse,
+    ShardLocation,
 )
 from distensor.proto.services_pb2_grpc import (
     P2PServiceServicer,
@@ -852,6 +865,292 @@ class WorkerServiceImpl(WorkerServiceServicer):
         del context  # unused
         for _ in request_iterator:
             yield HeartbeatResponse(ack=True, commands=[])
+
+    # =========================================================================
+    # Checkpoint Operations - Worker saves/loads its own shard
+    # =========================================================================
+
+    def SaveCheckpointShard(
+        self, request: SaveCheckpointShardRequest, context: grpc.ServicerContext
+    ) -> SaveCheckpointShardResponse:
+        """Save this worker's model and/or optimizer shard to storage.
+
+        Called by coordinator during distributed checkpoint save. Each worker
+        saves only its own portion of the model/optimizer state.
+
+        Args:
+            request: SaveCheckpointShardRequest with checkpoint config
+            context: gRPC context
+
+        Returns:
+            SaveCheckpointShardResponse with shard locations
+        """
+        import hashlib
+        import io
+
+        import torch
+
+        del context  # unused
+        start = time.time()
+
+        job_id = request.job_id.uuid if request.HasField("job_id") else "default"
+        checkpoint_id = request.checkpoint_id
+        dest_path = request.destination_path
+
+        logger.info(
+            f"SaveCheckpointShard job={job_id} checkpoint={checkpoint_id} path={dest_path}"
+        )
+
+        model_shard_loc = None
+        optimizer_shard_loc = None
+
+        try:
+            shard = self._model_shards.get(job_id)
+            if shard is None:
+                return SaveCheckpointShardResponse(
+                    version=make_version_header(),
+                    success=False,
+                    error=Error(
+                        code=ErrorCode.ERROR_CODE_NOT_FOUND,
+                        message=f"No model shard found for job {job_id}",
+                    ),
+                )
+
+            # Save model shard
+            if request.save_model and shard.module is not None:
+                model_state = shard.module.state_dict()
+                buffer = io.BytesIO()
+                torch.save(model_state, buffer)
+                model_bytes = buffer.getvalue()
+
+                # Write to destination
+                model_path = f"{dest_path}/model_{self.worker_id}.pt"
+                self._write_checkpoint_file(model_path, model_bytes)
+
+                checksum = hashlib.sha256(model_bytes).hexdigest()
+                model_shard_loc = ShardLocation(
+                    shard_id=shard.metadata.stage_id,
+                    path=model_path,
+                    size_bytes=len(model_bytes),
+                    checksum=f"sha256:{checksum}",
+                    stage_id=shard.metadata.stage_id,
+                    dp_rank=0,  # TODO: Get from worker position
+                )
+                logger.info(f"Saved model shard: {model_path} ({len(model_bytes)} bytes)")
+
+            # Save optimizer shard if requested
+            if request.save_optimizer:
+                opt_state = shard.get_optimizer_state()
+                if opt_state:
+                    buffer = io.BytesIO()
+                    torch.save(opt_state, buffer)
+                    opt_bytes = buffer.getvalue()
+
+                    opt_path = f"{dest_path}/optimizer_{self.worker_id}.pt"
+                    self._write_checkpoint_file(opt_path, opt_bytes)
+
+                    checksum = hashlib.sha256(opt_bytes).hexdigest()
+                    optimizer_shard_loc = ShardLocation(
+                        shard_id=shard.metadata.stage_id,
+                        path=opt_path,
+                        size_bytes=len(opt_bytes),
+                        checksum=f"sha256:{checksum}",
+                        stage_id=shard.metadata.stage_id,
+                        dp_rank=0,
+                    )
+                    logger.info(f"Saved optimizer shard: {opt_path} ({len(opt_bytes)} bytes)")
+
+            elapsed = time.time() - start
+            return SaveCheckpointShardResponse(
+                version=make_version_header(),
+                success=True,
+                model_shard=model_shard_loc,
+                optimizer_shard=optimizer_shard_loc,
+                save_duration=Duration(seconds=int(elapsed), nanos=int((elapsed % 1) * 1e9)),
+            )
+
+        except Exception as e:
+            logger.error(f"SaveCheckpointShard failed: {e}")
+            return SaveCheckpointShardResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(code=ErrorCode.ERROR_CODE_INTERNAL, message=str(e)),
+            )
+
+    def LoadCheckpointShard(
+        self, request: LoadCheckpointShardRequest, context: grpc.ServicerContext
+    ) -> LoadCheckpointShardResponse:
+        """Load a checkpoint shard into this worker's model/optimizer.
+
+        Called by coordinator during distributed checkpoint load. Each worker
+        loads only its own portion of the model/optimizer state.
+
+        Args:
+            request: LoadCheckpointShardRequest with shard locations
+            context: gRPC context
+
+        Returns:
+            LoadCheckpointShardResponse with load status
+        """
+        import io
+
+        import torch
+
+        del context  # unused
+        start = time.time()
+
+        job_id = request.job_id.uuid if request.HasField("job_id") else "default"
+        checkpoint_id = request.checkpoint_id
+        strict = request.strict
+
+        logger.info(f"LoadCheckpointShard job={job_id} checkpoint={checkpoint_id}")
+
+        missing_keys: list[str] = []
+        unexpected_keys: list[str] = []
+
+        try:
+            shard = self._model_shards.get(job_id)
+            if shard is None:
+                return LoadCheckpointShardResponse(
+                    version=make_version_header(),
+                    success=False,
+                    error=Error(
+                        code=ErrorCode.ERROR_CODE_NOT_FOUND,
+                        message=f"No model shard found for job {job_id}",
+                    ),
+                )
+
+            # Load model shard
+            if request.HasField("model_shard") and shard.module is not None:
+                model_path = request.model_shard.path
+                model_bytes = self._read_checkpoint_file(model_path)
+
+                buffer = io.BytesIO(model_bytes)
+                model_state = torch.load(buffer, weights_only=True)
+
+                result = shard.module.load_state_dict(model_state, strict=strict)
+                if hasattr(result, "missing_keys"):
+                    missing_keys.extend(result.missing_keys)
+                if hasattr(result, "unexpected_keys"):
+                    unexpected_keys.extend(result.unexpected_keys)
+
+                logger.info(f"Loaded model shard from {model_path}")
+
+            # Load optimizer shard
+            if request.HasField("optimizer_shard"):
+                opt_path = request.optimizer_shard.path
+                opt_bytes = self._read_checkpoint_file(opt_path)
+
+                buffer = io.BytesIO(opt_bytes)
+                opt_state = torch.load(buffer, weights_only=True)
+
+                shard.set_optimizer_state(opt_state)
+                logger.info(f"Loaded optimizer shard from {opt_path}")
+
+            elapsed = time.time() - start
+            return LoadCheckpointShardResponse(
+                version=make_version_header(),
+                success=True,
+                missing_keys=missing_keys,
+                unexpected_keys=unexpected_keys,
+                load_duration=Duration(seconds=int(elapsed), nanos=int((elapsed % 1) * 1e9)),
+            )
+
+        except Exception as e:
+            logger.error(f"LoadCheckpointShard failed: {e}")
+            return LoadCheckpointShardResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(code=ErrorCode.ERROR_CODE_INTERNAL, message=str(e)),
+            )
+
+    def PrepareCheckpoint(
+        self, request: CheckpointPrepareRequest, context: grpc.ServicerContext
+    ) -> CheckpointPrepareResponse:
+        """Prepare for a checkpoint operation.
+
+        Called by coordinator to ensure all workers are ready before saving.
+        Workers can flush pending gradients, sync buffers, etc.
+
+        Args:
+            request: CheckpointPrepareRequest with checkpoint config
+            context: gRPC context
+
+        Returns:
+            CheckpointPrepareResponse indicating readiness
+        """
+        del context  # unused
+
+        checkpoint_id = request.checkpoint_id
+        step = request.step
+        logger.info(f"PrepareCheckpoint id={checkpoint_id} step={step}")
+
+        # In a real implementation, we would:
+        # 1. Finish any pending micro-batches
+        # 2. Sync any buffered gradients
+        # 3. Ensure model state is consistent
+
+        return CheckpointPrepareResponse(version=make_version_header(), ready=True)
+
+    def FinalizeCheckpoint(
+        self, request: CheckpointFinalizeRequest, context: grpc.ServicerContext
+    ) -> CheckpointFinalizeResponse:
+        """Finalize a checkpoint operation.
+
+        Called by coordinator after all shards are saved. Workers can:
+        - Commit: rename temp files to final names, clean up
+        - Rollback: delete temp files on failure
+
+        Args:
+            request: CheckpointFinalizeRequest with commit/rollback flag
+            context: gRPC context
+
+        Returns:
+            CheckpointFinalizeResponse indicating success
+        """
+        del context  # unused
+
+        checkpoint_id = request.checkpoint_id
+        commit = request.commit
+
+        logger.info(f"FinalizeCheckpoint id={checkpoint_id} commit={commit}")
+
+        # In a real implementation, we would:
+        # - If commit: rename temp files to final, update metadata
+        # - If rollback: delete temp files, restore previous state
+
+        return CheckpointFinalizeResponse(version=make_version_header(), success=True)
+
+    def _write_checkpoint_file(self, path: str, data: bytes) -> None:
+        """Write checkpoint data to a file.
+
+        In a real implementation, this would support cloud storage (S3, GCS).
+
+        Args:
+            path: Destination path
+            data: Bytes to write
+        """
+        from pathlib import Path
+
+        # For local paths, create directory and write
+        filepath = Path(path)
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+        filepath.write_bytes(data)
+
+    def _read_checkpoint_file(self, path: str) -> bytes:
+        """Read checkpoint data from a file.
+
+        In a real implementation, this would support cloud storage (S3, GCS).
+
+        Args:
+            path: Source path
+
+        Returns:
+            File contents as bytes
+        """
+        from pathlib import Path
+
+        return Path(path).read_bytes()
 
 
 class WorkerServer:
