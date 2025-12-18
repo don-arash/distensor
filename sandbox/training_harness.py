@@ -60,9 +60,11 @@ from sandbox.worker.model_shard import serialize_tensor
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from distensor.checkpoint import CheckpointManifest
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
     from distensor.proto import SyncWorkerPosition
+    from sandbox.checkpoint_harness import CheckpointVerificationResult
 
 logger = logging.getLogger(__name__)
 
@@ -1290,6 +1292,128 @@ class TrainingHarness(SyncTestHarness):
         """Reset loss history and step counter."""
         self._losses.clear()
         self._current_step = 0
+
+    # =========================================================================
+    # Checkpoint Integration
+    # =========================================================================
+
+    def save_checkpoint(
+        self,
+        model: DistributedModel,
+        optimizer: DistributedOptimizer,
+        path: str,
+        extra_metadata: dict[str, str] | None = None,
+    ) -> CheckpointManifest:
+        """Save a distributed checkpoint.
+
+        Saves model weights, optimizer state, and training metadata to the
+        specified path. Each worker saves its own shard, and the coordinator
+        creates a manifest file linking all shards together.
+
+        Args:
+            model: The DistributedModel to checkpoint
+            optimizer: The DistributedOptimizer to checkpoint
+            path: Destination directory path (local or cloud URL)
+            extra_metadata: Additional key-value metadata to include
+
+        Returns:
+            CheckpointManifest describing the saved checkpoint
+        """
+        from sandbox.checkpoint_harness import CheckpointHarness
+
+        checkpoint_harness = CheckpointHarness(
+            checkpoint_dir=path,
+            worker_stubs=self._worker_stubs,
+            worker_ids=list(self._worker_stubs.keys()),
+        )
+
+        metadata = {
+            "current_step": str(self._current_step),
+            "num_losses": str(len(self._losses)),
+            "job_id": self._job_id or "",
+        }
+        if extra_metadata:
+            metadata.update(extra_metadata)
+
+        manifest, verification = checkpoint_harness.save_distributed_checkpoint(
+            model=model,
+            optimizer=optimizer,
+            name=f"step_{self._current_step}",
+            extra_metadata=metadata,
+        )
+
+        if not verification.success:
+            logger.warning(f"Checkpoint verification had issues: {verification.errors}")
+
+        logger.info(f"Saved checkpoint to {path} at step {self._current_step}")
+        return manifest
+
+    def load_checkpoint(
+        self,
+        model: DistributedModel,
+        optimizer: DistributedOptimizer,
+        path: str,
+        strict: bool = True,
+    ) -> dict[str, str]:
+        """Load a distributed checkpoint.
+
+        Restores model weights and optimizer state from a saved checkpoint.
+        Each worker loads its corresponding shard based on the manifest.
+
+        Args:
+            model: The DistributedModel to load into
+            optimizer: The DistributedOptimizer to load into
+            path: Source checkpoint directory path
+            strict: If True, all keys must match exactly
+
+        Returns:
+            Extra metadata that was stored with the checkpoint
+        """
+        from sandbox.checkpoint_harness import CheckpointHarness
+
+        checkpoint_harness = CheckpointHarness(
+            checkpoint_dir=path,
+            worker_stubs=self._worker_stubs,
+            worker_ids=list(self._worker_stubs.keys()),
+        )
+
+        extra_metadata, verification = checkpoint_harness.load_distributed_checkpoint(
+            model=model,
+            optimizer=optimizer,
+            name=path.split("/")[-1] if "/" in path else path,
+            strict=strict,
+        )
+
+        if not verification.success:
+            logger.warning(f"Checkpoint load verification had issues: {verification.errors}")
+
+        # Restore training state from metadata
+        if "current_step" in extra_metadata:
+            self._current_step = int(extra_metadata["current_step"])
+
+        logger.info(f"Loaded checkpoint from {path}, restored to step {self._current_step}")
+        return extra_metadata
+
+    def verify_checkpoint(
+        self,
+        path: str,
+        expect_optimizer: bool = True,
+    ) -> CheckpointVerificationResult:
+        """Verify the integrity of a checkpoint.
+
+        Checks that the manifest is valid, all referenced shards exist,
+        and checksums match.
+
+        Args:
+            path: Checkpoint directory path to verify
+            expect_optimizer: Whether to expect optimizer state shards
+
+        Returns:
+            Verification result with success flag and any errors
+        """
+        from sandbox.checkpoint_harness import verify_checkpoint
+
+        return verify_checkpoint(path, expect_optimizer=expect_optimizer)
 
     def close(self) -> None:
         """Close all worker connections and data resources."""
