@@ -70,3 +70,7 @@ class TrainingError(DisTensorError):
 
 class DataError(DisTensorError):
     """Data loading or processing failures."""
+
+
+class ProfilingError(DisTensorError):
+    """Profiling execution or analysis failures."""

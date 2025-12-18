@@ -1,7 +1,7 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
-# Data, neural network, and weights modules for distributed training
-from distensor import checkpoint, data, nn, results, weights
+# Data, neural network, profiling, and weights modules for distributed training
+from distensor import checkpoint, data, nn, profiling, results, weights
 from distensor.checkpoint import (
     CheckpointManifest,
     load_checkpoint,
@@ -16,6 +16,7 @@ from distensor.core.exceptions import (
     DisTensorError,
     JobError,
     MeshError,
+    ProfilingError,
     SessionError,
     TraceabilityError,
     TrainingError,
@@ -53,6 +54,7 @@ from distensor.mesh import (
     profile_model,
     query_mesh,
 )
+from distensor.profiling import ProfileResult, profile_training
 from distensor.results import (
     Attribution,
     Diagnostics,
@@ -101,6 +103,9 @@ __all__ = [
     "NodeInfo",
     "ParallelConfig",
     "PartitionPlan",
+    # Profiling
+    "ProfileResult",
+    "ProfilingError",
     "Requirements",
     "SessionError",
     "StageDefinition",
@@ -128,6 +133,9 @@ __all__ = [
     # Neural network module
     "nn",
     "profile_model",
+    # Profiling module
+    "profile_training",
+    "profiling",
     "query_mesh",
     "reset",
     # Results module
