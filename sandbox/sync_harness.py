@@ -12,8 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import grpc
-
+from distensor.comm import ClientConfig, ClientManager, SyncClient
 from distensor.proto import (
     AssignTopologyRequest,
     GetSyncEventsRequest,
@@ -22,17 +21,10 @@ from distensor.proto import (
     ParallelismConfig,
     SyncEvent,
     SyncWorkerPosition,
-    VersionHeader,
 )
-from distensor.proto.services_pb2_grpc import SyncServiceStub
 from sandbox.harness import HarnessConfig, MeshHarness
 
 logger = logging.getLogger(__name__)
-
-
-def make_version_header() -> VersionHeader:
-    """Create a version header."""
-    return VersionHeader(protocol_version=65536)
 
 
 @dataclass
@@ -44,6 +36,8 @@ class SyncHarnessConfig(HarnessConfig):
     default_workers: int = 8  # 2x2x2 by default
     p2p_base_port: int = 50053
     use_scale: bool = False  # Compose has explicit worker_0 through worker_7
+    timeout_seconds: float = 30.0
+    max_retries: int = 3
 
 
 @dataclass
@@ -64,24 +58,35 @@ class SyncTestHarness(MeshHarness):
     - Topology assignment for 4D grids
     - Sync event observation
     - Forward/backward pass orchestration
+
+    Uses distensor.comm.ClientManager for managed gRPC connections with
+    automatic retry logic.
     """
 
     def __init__(self, config: SyncHarnessConfig | None = None) -> None:
         super().__init__(config or SyncHarnessConfig())
         self._sync_config = config or SyncHarnessConfig()
-        self._channel: grpc.Channel | None = None
-        self._sync_stub: SyncServiceStub | None = None
+        self._client_manager: ClientManager | None = None
         self._current_topology: TopologyInfo | None = None
         self._collected_events: list[SyncEvent] = []
         self._event_lock = threading.Lock()
 
-    def _get_sync_stub(self) -> SyncServiceStub:
-        """Get or create SyncService stub."""
-        if self._sync_stub is None:
+    def _get_client_manager(self) -> ClientManager:
+        """Get or create ClientManager for coordinator connection."""
+        if self._client_manager is None:
             endpoint = self.coordinator_endpoint()
-            self._channel = grpc.insecure_channel(endpoint)
-            self._sync_stub = SyncServiceStub(self._channel)
-        return self._sync_stub
+            client_config = ClientConfig(
+                endpoint=endpoint,
+                timeout_seconds=self._sync_config.timeout_seconds,
+                max_retries=self._sync_config.max_retries,
+                insecure=True,
+            )
+            self._client_manager = ClientManager(config=client_config)
+        return self._client_manager
+
+    def _get_sync_client(self) -> SyncClient:
+        """Get SyncClient for sync operations."""
+        return self._get_client_manager().sync
 
     def setup_4d_topology(
         self,
@@ -116,10 +121,9 @@ class SyncTestHarness(MeshHarness):
         containers = self.get_worker_containers()
         worker_ids = [c.name for c in containers[:total_workers]]
 
-        # Request topology assignment from coordinator
-        stub = self._get_sync_stub()
+        # Request topology assignment from coordinator using SyncClient
+        client = self._get_sync_client()
         request = AssignTopologyRequest(
-            version=make_version_header(),
             job_id=JobId(uuid=job_id),
             parallelism=ParallelismConfig(
                 data_parallel=dp,
@@ -129,7 +133,7 @@ class SyncTestHarness(MeshHarness):
             worker_ids=worker_ids,
         )
 
-        response = stub.AssignTopology(request)
+        response = client.assign_topology(request)
         if not response.success:
             error_msg = response.error.message if response.error else "Unknown error"
             raise RuntimeError(f"Failed to assign topology: {error_msg}")
@@ -158,12 +162,11 @@ class SyncTestHarness(MeshHarness):
         if job_id is None:
             return self._current_topology
 
-        stub = self._get_sync_stub()
+        client = self._get_sync_client()
         request = GetTopologyRequest(
-            version=make_version_header(),
             job_id=JobId(uuid=job_id),
         )
-        response = stub.GetTopology(request)
+        response = client.get_topology(request)
 
         if not response.workers:
             return None
@@ -239,13 +242,12 @@ class SyncTestHarness(MeshHarness):
         if not job_id:
             return []
 
-        stub = self._get_sync_stub()
+        client = self._get_sync_client()
         request = GetSyncEventsRequest(
-            version=make_version_header(),
             job_id=JobId(uuid=job_id),
             limit=limit,
         )
-        response = stub.GetSyncEvents(request)
+        response = client.get_sync_events(request)
         return list(response.events)
 
     def collect_events(self) -> None:
@@ -381,11 +383,10 @@ class SyncTestHarness(MeshHarness):
         return results
 
     def close(self) -> None:
-        """Close gRPC channel."""
-        if self._channel:
-            self._channel.close()
-            self._channel = None
-            self._sync_stub = None
+        """Close ClientManager and release resources."""
+        if self._client_manager is not None:
+            self._client_manager.close()
+            self._client_manager = None
 
     def __enter__(self) -> SyncTestHarness:
         """Context manager entry."""

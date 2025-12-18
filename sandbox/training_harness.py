@@ -8,6 +8,9 @@ Extends SyncTestHarness to provide complete training loop support with:
 - Loss tracking and verification
 - Data pipeline integration for user-side loading and streaming
 - Weight distribution from various sources (HuggingFace, S3, GCS, local)
+
+Uses distensor.comm for all gRPC communication with managed connections
+and automatic retry logic.
 """
 
 from __future__ import annotations
@@ -20,11 +23,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import grpc
 import torch
 import torch.nn as nn
 
+from distensor.comm import (
+    ClientConfig,
+    ClientManager,
+    P2PClient,
+    WorkerClient,
+    make_version_header,
+)
 from distensor.core.config import ParallelConfig
+from distensor.core.exceptions import CommunicationError
 from distensor.data import (
     BatchSplitter,
     DataLoader,
@@ -34,13 +44,9 @@ from distensor.data import (
     StreamManager,
 )
 from distensor.proto import (
-    JobId,
-    VersionHeader,
-)
-from distensor.proto.services_pb2_grpc import P2PServiceStub, WorkerServiceStub
-from distensor.proto.worker_pb2 import (
     BackwardMicrobatch,
     ForwardMicrobatch,
+    JobId,
     LoadShardRequest,
     PipelineCommand,
 )
@@ -67,11 +73,6 @@ if TYPE_CHECKING:
     from sandbox.checkpoint_harness import CheckpointVerificationResult
 
 logger = logging.getLogger(__name__)
-
-
-def make_version_header() -> VersionHeader:
-    """Create a version header."""
-    return VersionHeader(protocol_version=65536)
 
 
 @dataclass
@@ -230,10 +231,9 @@ class TrainingHarness(SyncTestHarness):
         self._current_step = 0
         self._job_id: str | None = None
 
-        # Worker connections
-        self._worker_channels: dict[str, grpc.Channel] = {}
-        self._worker_stubs: dict[str, WorkerServiceStub] = {}
-        self._p2p_stubs: dict[str, P2PServiceStub] = {}
+        # Worker connections (using ClientManager for managed connections)
+        self._worker_managers: dict[str, ClientManager] = {}  # worker_id -> ClientManager
+        self._p2p_managers: dict[str, ClientManager] = {}  # worker_id -> ClientManager (P2P port)
 
         # Data pipeline
         self._data_loader: DataLoader | None = None
@@ -285,6 +285,25 @@ class TrainingHarness(SyncTestHarness):
     def weight_load_results(self) -> dict[str, LoadResult]:
         """Get weight load results per worker."""
         return self._weight_load_results.copy()
+
+    def _get_worker_stubs(self) -> dict[str, Any]:
+        """Get raw WorkerServiceStubs for APIs that expect them.
+
+        This is provided for backward compatibility with DataLoader and
+        StreamManager APIs that expect raw gRPC stubs.
+
+        Returns:
+            Dict mapping worker_id to WorkerServiceStub.
+        """
+        from distensor.proto.services_pb2_grpc import WorkerServiceStub
+
+        stubs = {}
+        for worker_id, manager in self._worker_managers.items():
+            # Access the underlying stub from the manager
+            if manager._worker_stub is None:
+                manager._worker_stub = WorkerServiceStub(manager._ensure_channel())
+            stubs[worker_id] = manager._worker_stub
+        return stubs
 
     def create_data_loader(
         self,
@@ -338,7 +357,7 @@ class TrainingHarness(SyncTestHarness):
             micro_batch_size=self._training_config.micro_batch_size,
             parallel_config=parallel_config,
             job_id=job_id,
-            worker_stubs=self._worker_stubs,
+            worker_stubs=self._get_worker_stubs(),
             dp_assignments=dp_assignments,
             prefetch_batches=self._training_config.prefetch_batches,
             num_io_workers=self._training_config.num_io_workers,
@@ -372,7 +391,7 @@ class TrainingHarness(SyncTestHarness):
 
         job_id = JobId(uuid=self._job_id or "default")
 
-        if local_mode or not self._worker_stubs:
+        if local_mode or not self._worker_managers:
             self._stream_manager = LocalStreamManager(
                 job_id=job_id,
                 dp_degree=dp_degree,
@@ -388,7 +407,7 @@ class TrainingHarness(SyncTestHarness):
             self._stream_manager = StreamManager(
                 job_id=job_id,
                 dp_degree=dp_degree,
-                worker_stubs=self._worker_stubs,
+                worker_stubs=self._get_worker_stubs(),
                 dp_assignments=dp_assignments,
             )
 
@@ -418,22 +437,39 @@ class TrainingHarness(SyncTestHarness):
             idx = 0
         return self._training_config.p2p_base_port + idx
 
-    def _get_worker_stub(self, worker_id: str) -> WorkerServiceStub:
-        """Get or create a worker service stub."""
-        if worker_id not in self._worker_stubs:
+    def _get_worker_manager(self, worker_id: str) -> ClientManager:
+        """Get or create a ClientManager for a worker."""
+        if worker_id not in self._worker_managers:
             port = self._get_worker_host_port(worker_id)
-            channel = grpc.insecure_channel(f"localhost:{port}")
-            self._worker_channels[worker_id] = channel
-            self._worker_stubs[worker_id] = WorkerServiceStub(channel)
-        return self._worker_stubs[worker_id]
+            config = ClientConfig(
+                endpoint=f"localhost:{port}",
+                timeout_seconds=self._training_config.timeout_seconds,
+                max_retries=self._training_config.max_retries,
+                insecure=True,
+            )
+            self._worker_managers[worker_id] = ClientManager(config=config)
+        return self._worker_managers[worker_id]
 
-    def _get_p2p_stub(self, worker_id: str) -> P2PServiceStub:
-        """Get or create a P2P service stub."""
-        if worker_id not in self._p2p_stubs:
+    def _get_worker_client(self, worker_id: str) -> WorkerClient:
+        """Get WorkerClient for a specific worker."""
+        return self._get_worker_manager(worker_id).worker
+
+    def _get_p2p_manager(self, worker_id: str) -> ClientManager:
+        """Get or create a ClientManager for P2P communication with a worker."""
+        if worker_id not in self._p2p_managers:
             port = self._get_p2p_host_port(worker_id)
-            channel = grpc.insecure_channel(f"localhost:{port}")
-            self._p2p_stubs[worker_id] = P2PServiceStub(channel)
-        return self._p2p_stubs[worker_id]
+            config = ClientConfig(
+                endpoint=f"localhost:{port}",
+                timeout_seconds=self._training_config.timeout_seconds,
+                max_retries=self._training_config.max_retries,
+                insecure=True,
+            )
+            self._p2p_managers[worker_id] = ClientManager(config=config)
+        return self._p2p_managers[worker_id]
+
+    def _get_p2p_client(self, worker_id: str) -> P2PClient:
+        """Get P2PClient for a specific worker."""
+        return self._get_p2p_manager(worker_id).p2p
 
     def _serialize_model_shard(self, model: DistributedModel) -> bytes:
         """Serialize model state for transfer to workers."""
@@ -492,12 +528,11 @@ class TrainingHarness(SyncTestHarness):
             is_first_stage = stage_id == 0
             is_last_stage = stage_id == pp_stages - 1
 
-            # Send shard to worker via gRPC
+            # Send shard to worker via gRPC using WorkerClient
             if self._training_config.use_real_workers:
                 try:
-                    stub = self._get_worker_stub(worker_id)
+                    client = self._get_worker_client(worker_id)
                     request = LoadShardRequest(
-                        version=make_version_header(),
                         job_id=JobId(uuid=job_id),
                         stage_id=stage_id,
                         layer_names=[name for name, _ in model.named_parameters()],
@@ -505,7 +540,7 @@ class TrainingHarness(SyncTestHarness):
                         is_first_stage=is_first_stage,
                         is_last_stage=is_last_stage,
                     )
-                    response = stub.LoadModelShard(request, timeout=30.0)
+                    response = client.load_model_shard(request)
 
                     if not response.success:
                         logger.warning(f"Failed to load shard to {worker_id}")
@@ -515,8 +550,8 @@ class TrainingHarness(SyncTestHarness):
                         f"Loaded shard to {worker_id}: stage={stage_id} "
                         f"memory={response.memory_used_bytes} bytes"
                     )
-                except grpc.RpcError as e:
-                    logger.warning(f"gRPC error loading shard to {worker_id}: {e}")
+                except CommunicationError as e:
+                    logger.warning(f"Communication error loading shard to {worker_id}: {e}")
 
             # Record shard info
             shard_info = ShardInfo(
@@ -645,9 +680,7 @@ class TrainingHarness(SyncTestHarness):
                         f"bytes={load_result.total_bytes / 1e6:.1f}MB"
                     )
                 else:
-                    logger.warning(
-                        f"Failed to load weights to {worker_id}: {load_result.errors}"
-                    )
+                    logger.warning(f"Failed to load weights to {worker_id}: {load_result.errors}")
             else:
                 # Local simulation - load directly
                 load_result = loader.load_into_model(
@@ -696,7 +729,9 @@ class TrainingHarness(SyncTestHarness):
             ShardManifest describing created shards
         """
         # Create temporary directory for shards
-        cache_dir = self._local_cache.cache_dir if self._local_cache else Path("/tmp/distensor_shards")
+        cache_dir = (
+            self._local_cache.cache_dir if self._local_cache else Path("/tmp/distensor_shards")
+        )
         model_id = getattr(source, "model_id", "model")
         shard_dir = cache_dir / f"{model_id}_tp{tp_degree}_pp{pp_degree}"
         shard_dir.mkdir(parents=True, exist_ok=True)
@@ -721,9 +756,7 @@ class TrainingHarness(SyncTestHarness):
             model_type=model_type,
         )
 
-        logger.info(
-            f"Created {len(manifest.shards)} shard files in {shard_dir}"
-        )
+        logger.info(f"Created {len(manifest.shards)} shard files in {shard_dir}")
         return manifest
 
     def _get_source_weights_path(self, source: WeightsSource) -> Path | None:
@@ -755,7 +788,8 @@ class TrainingHarness(SyncTestHarness):
     ) -> LoadResult:
         """Load weights to a specific worker via gRPC.
 
-        Uses the WeightLoader to load and shard weights, then sends to worker.
+        Uses the WeightLoader to load and shard weights, then sends to worker
+        via WorkerClient from distensor.comm.
 
         Args:
             worker_id: Target worker ID
@@ -771,7 +805,7 @@ class TrainingHarness(SyncTestHarness):
         result = LoadResult()
 
         try:
-            stub = self._get_worker_stub(worker_id)
+            client = self._get_worker_client(worker_id)
 
             # Load weights through WeightLoader locally first
             local_result = loader.load_into_model(
@@ -797,9 +831,8 @@ class TrainingHarness(SyncTestHarness):
             )
             model_state = buffer.getvalue()
 
-            # Send to worker
+            # Send to worker using WorkerClient
             request = LoadShardRequest(
-                version=make_version_header(),
                 job_id=JobId(uuid=self._job_id or "default"),
                 stage_id=loader._pp_rank,
                 layer_names=[name for name, _ in model.named_parameters()],
@@ -808,7 +841,7 @@ class TrainingHarness(SyncTestHarness):
                 is_last_stage=is_last_stage,
             )
 
-            response = stub.LoadModelShard(request, timeout=60.0)
+            response = client.load_model_shard(request)
 
             if response.success:
                 result.loaded_params = local_result.loaded_params
@@ -817,12 +850,10 @@ class TrainingHarness(SyncTestHarness):
                     response.load_time.seconds + response.load_time.nanos / 1e9
                 )
             else:
-                result.errors.append(
-                    response.error_message or "Worker failed to load shard"
-                )
+                result.errors.append(response.error_message or "Worker failed to load shard")
 
-        except grpc.RpcError as e:
-            result.errors.append(f"gRPC error: {e}")
+        except CommunicationError as e:
+            result.errors.append(f"Communication error: {e}")
 
         return result
 
@@ -873,8 +904,8 @@ class TrainingHarness(SyncTestHarness):
         source_stage: int,
         target_stage: int,
     ) -> dict[str, Any]:
-        """Execute forward pass on a specific worker."""
-        stub = self._get_worker_stub(worker_id)
+        """Execute forward pass on a specific worker using WorkerClient."""
+        client = self._get_worker_client(worker_id)
 
         # Create forward command
         fwd = ForwardMicrobatch(
@@ -887,16 +918,16 @@ class TrainingHarness(SyncTestHarness):
 
         cmd = PipelineCommand(version=make_version_header(), forward=fwd)
 
-        # Execute command
+        # Execute command using WorkerClient
         try:
-            responses = list(stub.ExecuteCommand(iter([cmd]), timeout=30.0))
+            responses = list(client.execute_command(iter([cmd])))
             if responses and responses[0].success:
                 return {
                     "success": True,
                     "output_data": responses[0].output_data,
                     "execution_time_ns": responses[0].execution_time.nanos,
                 }
-        except grpc.RpcError as e:
+        except CommunicationError as e:
             logger.error(f"Forward error on {worker_id}: {e}")
 
         return {"success": False, "output_data": b""}
@@ -909,8 +940,8 @@ class TrainingHarness(SyncTestHarness):
         source_stage: int,
         target_stage: int,
     ) -> dict[str, Any]:
-        """Execute backward pass on a specific worker."""
-        stub = self._get_worker_stub(worker_id)
+        """Execute backward pass on a specific worker using WorkerClient."""
+        client = self._get_worker_client(worker_id)
 
         bwd = BackwardMicrobatch(
             micro_batch_id=micro_batch_id,
@@ -923,14 +954,14 @@ class TrainingHarness(SyncTestHarness):
         cmd = PipelineCommand(version=make_version_header(), backward=bwd)
 
         try:
-            responses = list(stub.ExecuteCommand(iter([cmd]), timeout=30.0))
+            responses = list(client.execute_command(iter([cmd])))
             if responses and responses[0].success:
                 return {
                     "success": True,
                     "output_data": responses[0].output_data,
                     "execution_time_ns": responses[0].execution_time.nanos,
                 }
-        except grpc.RpcError as e:
+        except CommunicationError as e:
             logger.error(f"Backward error on {worker_id}: {e}")
 
         return {"success": False, "output_data": b""}
@@ -1323,8 +1354,8 @@ class TrainingHarness(SyncTestHarness):
 
         checkpoint_harness = CheckpointHarness(
             checkpoint_dir=path,
-            worker_stubs=self._worker_stubs,
-            worker_ids=list(self._worker_stubs.keys()),
+            worker_stubs=self._get_worker_stubs(),
+            worker_ids=list(self._worker_managers.keys()),
         )
 
         metadata = {
@@ -1373,8 +1404,8 @@ class TrainingHarness(SyncTestHarness):
 
         checkpoint_harness = CheckpointHarness(
             checkpoint_dir=path,
-            worker_stubs=self._worker_stubs,
-            worker_ids=list(self._worker_stubs.keys()),
+            worker_stubs=self._get_worker_stubs(),
+            worker_ids=list(self._worker_managers.keys()),
         )
 
         extra_metadata, verification = checkpoint_harness.load_distributed_checkpoint(
@@ -1425,12 +1456,16 @@ class TrainingHarness(SyncTestHarness):
         # Clear stream manager
         self._stream_manager = None
 
-        # Close worker connections
-        for channel in self._worker_channels.values():
-            channel.close()
-        self._worker_channels.clear()
-        self._worker_stubs.clear()
-        self._p2p_stubs.clear()
+        # Close worker ClientManagers
+        for manager in self._worker_managers.values():
+            manager.close()
+        self._worker_managers.clear()
+
+        # Close P2P ClientManagers
+        for manager in self._p2p_managers.values():
+            manager.close()
+        self._p2p_managers.clear()
+
         super().close()
 
     def __enter__(self) -> TrainingHarness:

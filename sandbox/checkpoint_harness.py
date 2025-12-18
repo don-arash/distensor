@@ -4,6 +4,8 @@ Provides helper functions and test utilities for checkpoint operations:
 - Saving distributed checkpoints with multiple workers
 - Verifying checkpoint integrity across workers
 - Testing fault scenarios (worker failure during checkpoint)
+
+Supports both raw WorkerServiceStub and WorkerClient from distensor.comm.
 """
 
 from __future__ import annotations
@@ -32,8 +34,12 @@ from distensor.nn import DistributedModel, StageMapping
 from distensor.optim import DistributedOptimizer
 
 if TYPE_CHECKING:
+    from distensor.comm import WorkerClient
     from distensor.proto.services_pb2_grpc import WorkerServiceStub
     from sandbox.training_harness import TrainingHarness
+
+    # Type alias for either raw stub or WorkerClient
+    WorkerStubLike = WorkerServiceStub | WorkerClient
 
 logger = logging.getLogger(__name__)
 
@@ -257,7 +263,7 @@ class CheckpointHarness:
         self,
         training_harness: TrainingHarness | None = None,
         checkpoint_dir: str | None = None,
-        worker_stubs: dict[str, WorkerServiceStub] | None = None,
+        worker_stubs: dict[str, Any] | None = None,
         worker_ids: list[str] | None = None,
     ) -> None:
         """Initialize checkpoint harness.
@@ -265,7 +271,7 @@ class CheckpointHarness:
         Args:
             training_harness: Optional training harness for distributed tests
             checkpoint_dir: Optional directory for checkpoints
-            worker_stubs: Optional map of worker_id -> gRPC stub for distributed mode
+            worker_stubs: Optional map of worker_id -> WorkerServiceStub or WorkerClient
             worker_ids: Optional list of worker IDs
         """
         self._training_harness = training_harness
@@ -283,11 +289,11 @@ class CheckpointHarness:
         """Get the distributed checkpointer."""
         return self._distributed_checkpointer
 
-    def set_worker_stubs(self, stubs: dict[str, WorkerServiceStub]) -> None:
+    def set_worker_stubs(self, stubs: dict[str, Any]) -> None:
         """Set worker stubs for distributed checkpoint operations.
 
         Args:
-            stubs: Map of worker_id -> gRPC stub
+            stubs: Map of worker_id -> WorkerServiceStub or WorkerClient
         """
         self._worker_stubs = stubs
         self._worker_ids = list(stubs.keys())
@@ -517,14 +523,10 @@ def run_checkpoint_integration_tests(
 
     try:
         # Test 1: Basic roundtrip
-        results["roundtrip_pp1"] = harness.test_save_load_roundtrip(
-            pipeline_parallel=1
-        )
+        results["roundtrip_pp1"] = harness.test_save_load_roundtrip(pipeline_parallel=1)
 
         # Test 2: Multi-stage roundtrip
-        results["roundtrip_pp2"] = harness.test_save_load_roundtrip(
-            pipeline_parallel=2
-        )
+        results["roundtrip_pp2"] = harness.test_save_load_roundtrip(pipeline_parallel=2)
 
         # Test 3: Atomicity
         atomicity = harness.test_atomicity_on_failure()
@@ -538,4 +540,3 @@ def run_checkpoint_integration_tests(
     logger.info(f"Checkpoint integration tests: {passed}/{total} passed")
 
     return results
-

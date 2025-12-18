@@ -2,6 +2,8 @@
 
 Docker-based mesh emulator for 4D parallelism integration testing. Provides a coordinator + 8 workers with full gRPC services, P2P communication, network shaping, observability, and data pipeline integration.
 
+**Communication:** All sandbox components use `distensor.comm` for managed gRPC connections with automatic retry logic. See `distensor/comm/README.md` for the client API.
+
 ## Quick Start
 
 ```bash
@@ -40,9 +42,10 @@ make sandbox-down
 │                          └────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────┘
          ▲
-         │
+         │ distensor.comm (ClientManager)
     ┌────┴─────┐
-    │ Harness  │ ◄─── SyncTestHarness
+    │ Harness  │ ◄─── SyncTestHarness (uses SyncClient)
+    │ Training │ ◄─── TrainingHarness (uses WorkerClient, P2PClient)
     │ Observer │ ◄─── SyncObserver
     └──────────┘
 ```
@@ -92,11 +95,13 @@ sandbox/
 
 ## Python Harness API
 
+The harnesses use `distensor.comm.ClientManager` for all gRPC communication with automatic retry and managed channel lifecycle.
+
 ```python
 from sandbox.sync_harness import SyncTestHarness
 
 with SyncTestHarness() as harness:
-    # Set up 4D topology
+    # Set up 4D topology (uses SyncClient internally)
     topology = harness.setup_4d_topology(dp=2, tp=2, pp=2)
     
     # Get worker groups
@@ -121,6 +126,8 @@ with SyncTestHarness() as harness:
 ## Training Harness API
 
 The `TrainingHarness` extends `SyncTestHarness` to provide **full distributed training** across the Docker mesh with real computation on workers.
+
+Uses `distensor.comm.WorkerClient` and `P2PClient` for worker communication with automatic retry logic.
 
 ```python
 from sandbox.training_harness import TrainingHarness, TrainStepResult
@@ -165,11 +172,12 @@ with TrainingHarness() as harness:
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                      TrainingHarness                            │
+│  Uses: WorkerClient (load shards, commands), P2PClient (sync)  │
 │  1. load_model() - Serialize & distribute shards to workers    │
 │  2. train_step() - Orchestrate forward/backward across mesh    │
 │  3. verify_loss_decreases() - Validate training progress       │
 └─────────────────────────────────────────────────────────────────┘
-                               │
+                               │ ClientManager per worker
         ┌──────────────────────┴─────────────────────┐
         ▼                                            ▼
 ┌───────────────────┐                      ┌───────────────────┐
@@ -695,35 +703,47 @@ Worker RPCs (in `sandbox/worker/server.py`):
 
 | Component | File | Key Classes/Functions |
 |-----------|------|----------------------|
+| **Communication** | | |
+| Client Manager | `distensor/comm/grpc_client.py` | `ClientManager`, `ClientConfig` |
+| Sync Client | `distensor/comm/grpc_client.py` | `SyncClient` (topology, events) |
+| Worker Client | `distensor/comm/grpc_client.py` | `WorkerClient` (shards, commands, checkpoints) |
+| P2P Client | `distensor/comm/grpc_client.py` | `P2PClient` (tensor transfers) |
+| Retry Logic | `distensor/comm/retry.py` | `RetryConfig`, `retry_call()` |
+| **Sandbox** | | |
 | Tensor Storage | `sandbox/worker/server.py` | `TensorBuffer` |
 | Forward/Backward | `sandbox/worker/server.py` | `_handle_forward/backward_microbatch()` |
-| PP Transfer | `distensor/sync/pp_transfer.py` | `PPTransferExecutor` |
-| TP AllReduce | `distensor/sync/tp_sync.py` | `TPSyncExecutor` |
-| DP AllReduce | `distensor/sync/dp_sync.py` | `DPSyncExecutor` |
 | P2P Service | `sandbox/worker/server.py` | `P2PServiceImpl` |
-| Comm Backend | `distensor/sync/comm_backend.py` | `CommBackend` |
-| Proto Messages | `distensor/proto/sync.proto` | `P2PTensorTransfer`, `SyncEvent` |
 | Harness API | `sandbox/sync_harness.py` | `SyncTestHarness` |
 | Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `save_checkpoint()`, `load_checkpoint()` |
 | Checkpoint Harness | `sandbox/checkpoint_harness.py` | `CheckpointHarness`, `verify_checkpoint()` |
 | Weights Harness | `sandbox/weights_harness.py` | `WeightsHarness`, `TestLLMModel` |
 | Data Harness | `sandbox/data_harness.py` | `DataHarness`, `TestDataGenerator` |
+| Observer | `sandbox/sync_observer.py` | `SyncObserver`, `SyncMetrics` |
+| Event Logger | `sandbox/coordinator/sync_service.py` | `SyncEventLogger` |
+| **Sync** | | |
+| PP Transfer | `distensor/sync/pp_transfer.py` | `PPTransferExecutor` |
+| TP AllReduce | `distensor/sync/tp_sync.py` | `TPSyncExecutor` |
+| DP AllReduce | `distensor/sync/dp_sync.py` | `DPSyncExecutor` |
+| Comm Backend | `distensor/sync/comm_backend.py` | `CommBackend` |
+| **Data** | | |
 | Data Source | `distensor/data/sources.py` | `DataSource`, `FileSource` |
 | Data Loader | `distensor/data/loader.py` | `DataLoader` |
 | Batch Splitting | `distensor/data/batching.py` | `BatchSplitter`, `collate_samples()` |
 | Prefetching | `distensor/data/prefetch.py` | `PrefetchQueue` |
 | Streaming | `distensor/data/streaming.py` | `StreamManager`, `LocalStreamManager` |
+| **Weights** | | |
 | Weight Sources | `distensor/weights/sources.py` | `WeightsSource`, `HuggingFaceSource` |
 | Weight Loading | `distensor/weights/loader.py` | `WeightLoader`, `load_sharded_model()` |
 | Weight Sharding | `distensor/weights/sharding.py` | `compute_tp_shards()`, `get_shard_spec()` |
 | Shard Manifest | `distensor/weights/manifest.py` | `ShardManifest`, `ShardInfo` |
 | Weight Cache | `distensor/weights/cache.py` | `LocalCache`, `ModelsAPI` |
+| **Checkpoint** | | |
 | Checkpoint Manager | `distensor/checkpoint/manager.py` | `CheckpointManager`, `CheckpointOptions` |
 | Checkpoint Storage | `distensor/checkpoint/storage.py` | `StorageBackend`, `LocalStorage`, `S3Storage` |
 | Checkpoint Manifest | `distensor/checkpoint/manifest.py` | `CheckpointManifest`, `ShardFileInfo` |
 | Checkpoint Conversion | `distensor/checkpoint/conversion.py` | `convert_to_huggingface()`, `merge_shards()` |
-| Observer | `sandbox/sync_observer.py` | `SyncObserver`, `SyncMetrics` |
-| Event Logger | `sandbox/coordinator/sync_service.py` | `SyncEventLogger` |
+| **Proto** | | |
+| Proto Messages | `distensor/proto/sync.proto` | `P2PTensorTransfer`, `SyncEvent` |
 
 ## Integration Tests
 

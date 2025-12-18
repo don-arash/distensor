@@ -1,4 +1,7 @@
-"""Worker gRPC server for sandbox mesh with P2P sync support."""
+"""Worker gRPC server for sandbox mesh with P2P sync support.
+
+Uses distensor.comm for peer-to-peer communication with managed connections.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +22,12 @@ if TYPE_CHECKING:
 
     import torch
 
+from distensor.comm import (
+    ClientConfig,
+    ClientManager,
+    P2PClient,
+    make_version_header,
+)
 from distensor.proto import (
     Duration,
     Error,
@@ -31,7 +40,6 @@ from distensor.proto import (
     TensorMetadata,
     Timestamp,
     TransferType,
-    VersionHeader,
 )
 from distensor.proto.checkpoint_pb2 import (
     CheckpointFinalizeRequest,
@@ -86,11 +94,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PORT = 50052
 DEFAULT_P2P_PORT = 50053
-
-
-def make_version_header() -> VersionHeader:
-    """Create a version header."""
-    return VersionHeader(protocol_version=65536)  # 1.0
 
 
 def make_timestamp() -> Timestamp:
@@ -357,7 +360,7 @@ class WorkerServiceImpl(WorkerServiceServicer):
         self._device = device
         self._buffer = buffer or TensorBuffer()
         self._event_logger = event_logger or SyncEventLogger(worker_id)
-        self._peer_channels: dict[str, grpc.Channel] = {}
+        self._peer_channels: dict[str, ClientManager] = {}  # address -> ClientManager for P2P
 
         # Model shards: job_id -> ModelShard
         self._model_shards: dict[str, ModelShard] = {}
@@ -427,13 +430,26 @@ class WorkerServiceImpl(WorkerServiceServicer):
         if shard is not None:
             shard.set_gradients(gradients)
 
-    def _get_peer_stub(self, address: str) -> P2PServiceServicer:
-        """Get or create a P2P stub for a peer."""
-        from distensor.proto.services_pb2_grpc import P2PServiceStub
+    def _get_peer_client(self, address: str) -> P2PClient:
+        """Get or create a P2PClient for a peer.
 
+        Uses ClientManager from distensor.comm for managed connections.
+
+        Args:
+            address: Peer address in format "host:port".
+
+        Returns:
+            P2PClient for the peer.
+        """
         if address not in self._peer_channels:
-            self._peer_channels[address] = grpc.insecure_channel(address)
-        return P2PServiceStub(self._peer_channels[address])
+            config = ClientConfig(
+                endpoint=address,
+                timeout_seconds=30.0,
+                max_retries=3,
+                insecure=True,
+            )
+            self._peer_channels[address] = ClientManager(config=config)
+        return self._peer_channels[address].p2p
 
     def ExecuteCommand(
         self, request_iterator: Iterator[PipelineCommand], context: grpc.ServicerContext
@@ -897,9 +913,7 @@ class WorkerServiceImpl(WorkerServiceServicer):
         checkpoint_id = request.checkpoint_id
         dest_path = request.destination_path
 
-        logger.info(
-            f"SaveCheckpointShard job={job_id} checkpoint={checkpoint_id} path={dest_path}"
-        )
+        logger.info(f"SaveCheckpointShard job={job_id} checkpoint={checkpoint_id} path={dest_path}")
 
         model_shard_loc = None
         optimizer_shard_loc = None
