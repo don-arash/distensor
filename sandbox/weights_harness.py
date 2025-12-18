@@ -152,14 +152,16 @@ class TestLLMModel(nn.Module):
         self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size)
 
         # Transformer layers
-        self.layers = nn.ModuleList([
-            TransformerLikeBlock(
-                hidden_size=config.hidden_size,
-                intermediate_size=config.intermediate_size,
-                num_heads=config.num_heads,
-            )
-            for _ in range(config.num_layers)
-        ])
+        self.layers = nn.ModuleList(
+            [
+                TransformerLikeBlock(
+                    hidden_size=config.hidden_size,
+                    intermediate_size=config.intermediate_size,
+                    num_heads=config.num_heads,
+                )
+                for _ in range(config.num_layers)
+            ]
+        )
 
         # Final norm and LM head
         self.norm = nn.LayerNorm(config.hidden_size)
@@ -518,9 +520,7 @@ class WeightsHarness:
                 continue
 
             if not load_result.success:
-                result.mismatches.append(
-                    f"Load failed for {worker_id}: {load_result.errors}"
-                )
+                result.mismatches.append(f"Load failed for {worker_id}: {load_result.errors}")
                 continue
 
             result.workers_verified += 1
@@ -548,4 +548,3 @@ def create_weights_harness(
         Configured WeightsHarness instance
     """
     return WeightsHarness(training_harness=training_harness)
-

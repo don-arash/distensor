@@ -221,7 +221,9 @@ class DistributedCheckpointOrchestrator:
                 shard_locations=all_shards,
                 metadata=metadata,
             )
-            logger.info(f"Checkpoint {checkpoint_id} saved successfully with {len(all_shards)} shards")
+            logger.info(
+                f"Checkpoint {checkpoint_id} saved successfully with {len(all_shards)} shards"
+            )
             return True, all_shards, ""
         else:
             error_msg = f"Failed workers: {failed_workers}"

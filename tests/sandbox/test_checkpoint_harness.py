@@ -245,9 +245,7 @@ def _get_worker_stubs() -> dict:
     return stubs
 
 
-@unittest.skipUnless(
-    REQUIRE_RUNNING_SANDBOX, "Requires running sandbox (set SANDBOX_RUNNING=1)"
-)
+@unittest.skipUnless(REQUIRE_RUNNING_SANDBOX, "Requires running sandbox (set SANDBOX_RUNNING=1)")
 class DistributedCheckpointIntegrationTest(absltest.TestCase):
     """Integration tests for distributed checkpoint with Docker workers.
 
@@ -361,9 +359,7 @@ class DistributedCheckpointIntegrationTest(absltest.TestCase):
             print(f"Worker {worker_id} has no model loaded (expected)")
 
 
-@unittest.skipUnless(
-    REQUIRE_RUNNING_SANDBOX, "Requires running sandbox (set SANDBOX_RUNNING=1)"
-)
+@unittest.skipUnless(REQUIRE_RUNNING_SANDBOX, "Requires running sandbox (set SANDBOX_RUNNING=1)")
 class CoordinatorCheckpointServiceTest(absltest.TestCase):
     """Test coordinator's CheckpointService integration."""
 
