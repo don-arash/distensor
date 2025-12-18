@@ -176,10 +176,10 @@ class TestClearRegistry(absltest.TestCase):
             def name(self) -> str:
                 return "to_clear"
 
-            def execute(self, t: torch.Tensor, c: CollectiveContext, **k: Any) -> torch.Tensor:
+            def execute(self, t: torch.Tensor, c: CollectiveContext, **k: Any) -> torch.Tensor:  # noqa: ARG002
                 return t
 
-            def estimate_time(self, s: int, c: CollectiveContext) -> float:
+            def estimate_time(self, s: int, c: CollectiveContext) -> float:  # noqa: ARG002
                 return 0.0
 
         self.assertIn("to_clear", list_collectives())
