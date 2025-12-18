@@ -161,3 +161,79 @@ message DeleteCheckpointResponse {
   Error error = 3;
   int64 bytes_deleted = 4;
 }
+
+// ============================================================================
+// Worker-level checkpoint shard operations
+// ============================================================================
+
+// Request for a worker to save its model/optimizer shard to checkpoint
+message SaveCheckpointShardRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  string checkpoint_id = 3;        // Unique checkpoint identifier
+  string destination_path = 4;     // Where to save the shard file
+  bool save_model = 5;             // Save model weights
+  bool save_optimizer = 6;         // Save optimizer state
+  CompressionType compression = 7;
+}
+
+// Response from worker after saving its checkpoint shard
+message SaveCheckpointShardResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  ShardLocation model_shard = 4;    // Location of saved model shard
+  ShardLocation optimizer_shard = 5; // Location of saved optimizer shard
+  Duration save_duration = 6;
+}
+
+// Request for a worker to load a checkpoint shard into its model/optimizer
+message LoadCheckpointShardRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  string checkpoint_id = 3;
+  ShardLocation model_shard = 4;     // Model shard to load
+  ShardLocation optimizer_shard = 5; // Optimizer shard to load (optional)
+  bool strict = 6;                   // Fail on key mismatch
+}
+
+// Response from worker after loading its checkpoint shard
+message LoadCheckpointShardResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  repeated string missing_keys = 4;
+  repeated string unexpected_keys = 5;
+  Duration load_duration = 6;
+}
+
+// Coordinator broadcasts this to initiate distributed checkpoint
+message CheckpointPrepareRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  string checkpoint_id = 3;
+  int64 step = 4;
+  string base_path = 5;            // Base directory for all shards
+  CheckpointOptions options = 6;
+}
+
+// Worker acknowledges checkpoint preparation
+message CheckpointPrepareResponse {
+  VersionHeader version = 1;
+  bool ready = 2;
+  Error error = 3;
+}
+
+// Coordinator sends this after all shards are saved to finalize
+message CheckpointFinalizeRequest {
+  VersionHeader version = 1;
+  string checkpoint_id = 2;
+  bool commit = 3;                 // True = commit, False = rollback
+}
+
+// Worker acknowledges finalization
+message CheckpointFinalizeResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+}

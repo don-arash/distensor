@@ -198,6 +198,14 @@ service WorkerService {
   
   // Stream heartbeats (for long-lived connections)
   rpc StreamHeartbeat(stream HeartbeatRequest) returns (stream HeartbeatResponse);
+  
+  // Checkpoint operations - worker saves/loads its own shard
+  rpc SaveCheckpointShard(SaveCheckpointShardRequest) returns (SaveCheckpointShardResponse);
+  rpc LoadCheckpointShard(LoadCheckpointShardRequest) returns (LoadCheckpointShardResponse);
+  
+  // Checkpoint coordination from coordinator
+  rpc PrepareCheckpoint(CheckpointPrepareRequest) returns (CheckpointPrepareResponse);
+  rpc FinalizeCheckpoint(CheckpointFinalizeRequest) returns (CheckpointFinalizeResponse);
 }
 
 // Service for sync topology and observability
