@@ -81,7 +81,9 @@ sandbox/
 ├── harness.py               # Base test orchestration API
 ├── sync_harness.py          # 4D sync test orchestration
 ├── training_harness.py      # Full distributed training orchestration
+├── checkpoint_harness.py    # Checkpoint save/load testing
 ├── data_harness.py          # Data pipeline test utilities
+├── weights_harness.py       # Weight distribution testing
 ├── sync_observer.py         # Sync event observability
 ├── network.py               # Network shaping (tc/iptables)
 ├── docker-compose.yml       # 8 workers (2x2x2)
@@ -568,6 +570,127 @@ print(f"Verified {result.workers_verified}/{result.total_workers} workers")
 | `LocalSource` | Local filesystem | None |
 | `DisTensorSource` | disTensor cache | API key |
 
+## Checkpoint Integration
+
+The sandbox supports distributed checkpoint save/load operations, allowing training state to be persisted and restored across workers.
+
+### CheckpointHarness API
+
+```python
+from sandbox.checkpoint_harness import CheckpointHarness, verify_checkpoint
+
+# Using directly
+with CheckpointHarness() as harness:
+    # Save checkpoint
+    manifest, verification = harness.save_distributed_checkpoint(
+        model=dist_model,
+        optimizer=optimizer,
+        name="epoch_10",
+        extra_metadata={"loss": "0.5"},
+    )
+    print(f"Saved {manifest.num_shards} shards")
+    
+    # Load checkpoint into fresh model
+    extra, verification = harness.load_distributed_checkpoint(
+        model=new_model,
+        optimizer=new_optimizer,
+        name="epoch_10",
+    )
+    print(f"Restored from step {extra.get('current_step', 0)}")
+
+# Verify checkpoint integrity
+result = verify_checkpoint("/path/to/checkpoint", expect_optimizer=True)
+if result.success:
+    print(f"Valid checkpoint with {result.total_size_bytes} bytes")
+```
+
+### TrainingHarness Integration
+
+Checkpoint operations are available directly from `TrainingHarness`:
+
+```python
+from sandbox.training_harness import TrainingHarness
+
+with TrainingHarness() as harness:
+    topology = harness.setup_4d_topology(dp=2, tp=2, pp=2)
+    harness.load_model(model)
+    
+    # Train for some steps
+    for _ in range(100):
+        harness.train_step(model, optimizer, batch, labels)
+    
+    # Save checkpoint
+    manifest = harness.save_checkpoint(
+        model=model,
+        optimizer=optimizer,
+        path="/checkpoints/step_100",
+        extra_metadata={"accuracy": "0.85"},
+    )
+    
+    # Later: restore checkpoint
+    metadata = harness.load_checkpoint(
+        model=new_model,
+        optimizer=new_optimizer,
+        path="/checkpoints/step_100",
+    )
+    print(f"Restored to step {harness.current_step}")
+```
+
+### Checkpoint Structure
+
+```
+checkpoint_step_100/
+├── manifest.json              # Manifest with all shard info
+├── model/
+│   ├── pp0_tp0.safetensors   # Model shard (stage 0, TP rank 0)
+│   ├── pp0_tp1.safetensors   # Model shard (stage 0, TP rank 1)
+│   ├── pp1_tp0.safetensors   # Model shard (stage 1, TP rank 0)
+│   └── pp1_tp1.safetensors   # Model shard (stage 1, TP rank 1)
+└── optimizer/
+    ├── pp0_tp0.pt            # Optimizer state (stage 0, TP rank 0)
+    ├── pp0_tp1.pt
+    ├── pp1_tp0.pt
+    └── pp1_tp1.pt
+```
+
+### Checkpoint Features
+
+| Feature | Description |
+|---------|-------------|
+| Atomic saves | Write-to-temp + rename ensures no partial checkpoints |
+| Distributed coordination | All workers save shards in parallel |
+| Checksum verification | SHA256 checksums validate shard integrity |
+| HuggingFace export | Convert sharded checkpoint to single safetensors |
+| Cloud storage | Save directly to S3 (`s3://`) or GCS (`gs://`) |
+| Compression | Optional GZIP, LZ4, or ZSTD compression |
+
+### Distributed Checkpoint Protocol
+
+Workers implement checkpoint RPCs for coordinator-driven distributed saves:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                      COORDINATOR                                         │
+│  CheckpointService.SaveCheckpoint()                                     │
+│       │                                                                 │
+│       ├──► Phase 1: PrepareCheckpoint (all workers)                     │
+│       │         Workers acknowledge readiness                           │
+│       │                                                                 │
+│       ├──► Phase 2: SaveCheckpointShard (parallel)                      │
+│       │         Workers save model/optimizer to temp files              │
+│       │                                                                 │
+│       └──► Phase 3: FinalizeCheckpoint (commit/rollback)                │
+│                 Success: rename temp → final, write manifest            │
+│                 Failure: delete temp files                              │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+Worker RPCs (in `sandbox/worker/server.py`):
+- `PrepareCheckpoint`: Acknowledge readiness, allocate temp directory
+- `SaveCheckpointShard`: Save model/optimizer state to temp path
+- `LoadCheckpointShard`: Load model/optimizer state from path
+- `FinalizeCheckpoint`: Commit (rename temp) or rollback (delete temp)
+
 ### File Reference
 
 | Component | File | Key Classes/Functions |
@@ -581,7 +704,8 @@ print(f"Verified {result.workers_verified}/{result.total_workers} workers")
 | Comm Backend | `distensor/sync/comm_backend.py` | `CommBackend` |
 | Proto Messages | `distensor/proto/sync.proto` | `P2PTensorTransfer`, `SyncEvent` |
 | Harness API | `sandbox/sync_harness.py` | `SyncTestHarness` |
-| Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `load_model_from_source()` |
+| Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `save_checkpoint()`, `load_checkpoint()` |
+| Checkpoint Harness | `sandbox/checkpoint_harness.py` | `CheckpointHarness`, `verify_checkpoint()` |
 | Weights Harness | `sandbox/weights_harness.py` | `WeightsHarness`, `TestLLMModel` |
 | Data Harness | `sandbox/data_harness.py` | `DataHarness`, `TestDataGenerator` |
 | Data Source | `distensor/data/sources.py` | `DataSource`, `FileSource` |
@@ -594,6 +718,10 @@ print(f"Verified {result.workers_verified}/{result.total_workers} workers")
 | Weight Sharding | `distensor/weights/sharding.py` | `compute_tp_shards()`, `get_shard_spec()` |
 | Shard Manifest | `distensor/weights/manifest.py` | `ShardManifest`, `ShardInfo` |
 | Weight Cache | `distensor/weights/cache.py` | `LocalCache`, `ModelsAPI` |
+| Checkpoint Manager | `distensor/checkpoint/manager.py` | `CheckpointManager`, `CheckpointOptions` |
+| Checkpoint Storage | `distensor/checkpoint/storage.py` | `StorageBackend`, `LocalStorage`, `S3Storage` |
+| Checkpoint Manifest | `distensor/checkpoint/manifest.py` | `CheckpointManifest`, `ShardFileInfo` |
+| Checkpoint Conversion | `distensor/checkpoint/conversion.py` | `convert_to_huggingface()`, `merge_shards()` |
 | Observer | `sandbox/sync_observer.py` | `SyncObserver`, `SyncMetrics` |
 | Event Logger | `sandbox/coordinator/sync_service.py` | `SyncEventLogger` |
 
@@ -648,6 +776,21 @@ print(f"Verified {result.workers_verified}/{result.total_workers} workers")
 | `WeightLoaderTest` | Loading sharded weights into model |
 | `WeightDistributionTest` | Distributing weights to workers by PP/TP rank |
 | `WeightsSourceIntegrationTest` | Loading from various weight sources |
+
+### Checkpoint Tests (`test_checkpoint_harness.py`)
+
+| Test Class | Coverage |
+|------------|----------|
+| `SimpleTestModelTest` | Test model initialization and forward pass |
+| `CreateTestDistributedModelTest` | Distributed model/optimizer creation |
+| `VerifyCheckpointTest` | Checkpoint verification with valid/invalid data |
+| `CompareModelWeightsTest` | Model weight comparison utilities |
+| `CheckpointHarnessTest` | Save/load roundtrip with integrity verification |
+| `IntegrationTestsTest` | Full integration test suite execution |
+| `DistributedCheckpointIntegrationTest` | Worker RPCs (PrepareCheckpoint, SaveCheckpointShard) |
+| `CoordinatorCheckpointServiceTest` | Coordinator checkpoint orchestration |
+
+**Note:** `DistributedCheckpointIntegrationTest` and `CoordinatorCheckpointServiceTest` require `SANDBOX_RUNNING=1`.
 
 ### Running Tests
 
