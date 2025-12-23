@@ -79,6 +79,13 @@ These principles from the PRD should guide all implementation decisions:
 | 15 | [Integration Testing](15_integration_testing.md) | Test infrastructure, CI/CD, examples | All |
 | 16 | [Documentation](16_documentation.md) | API docs, guides, tutorials | All |
 | 17 | [Fault Tolerance](17_fault_tolerance.md) | Worker failure detection & recovery | 03, 11, 12 |
+| 18 | [Authentication](18_authentication.md) | API keys, client auth, gRPC interceptors | 01, 02, 03 |
+| 19 | [Hub](19_hub.md) | Orchestration hub, node/job registries | 18, 02, 03, 04 |
+| 20 | [Node](20_node.md) | Compute node, daemon, model shards | 19, 02, 03, 06, 11 |
+| 21 | [Compute Backends](21_compute_backends.md) | CUDA, MPS, CPU backend abstraction | 20 |
+| 22 | [Kernels](22_kernels.md) | Kernel registry, dispatch, optimized ops | 21, 07 |
+| 23 | [Platform Integration](23_platform_integration.md) | Callbacks, metrics, billing, webhooks | 19, 20, 10, 12 |
+| 24 | [CLI](24_cli.md) | CLI entry points, config files, services | 19, 20, 01 |
 
 ---
 
@@ -107,39 +114,84 @@ These principles from the PRD should guide all implementation decisions:
 ┌─────────┐  ┌─────────┐    ┌──────────────┐          │                 │
 │   04    │  │   10    │    │      06      │◄─────────┘                 │
 │  Mesh   │  │ Results │    │   Dist Model │                            │
-└─────────┘  └─────────┘    └──────┬───────┘                            │
-                                   │                                     │
-              ┌────────────────────┼────────────────────┐               │
-              │                    │                    │               │
-              ▼                    ▼                    ▼               │
-       ┌──────────────┐    ┌──────────────┐    ┌──────────────┐        │
-       │      08      │    │      09      │    │      11      │        │
-       │  Optimizer   │    │    Data      │    │   Weights    │        │
-       └──────┬───────┘    └──────┬───────┘    └──────────────┘        │
-              │                   │                                     │
-              └─────────┬─────────┘                                     │
-                        │                                               │
-                        ▼                                               │
-                 ┌──────────────┐                                       │
-                 │      12      │                                       │
-                 │  Checkpoint  │                                       │
-                 └──────────────┘                                       │
-                                                                        │
-       ┌──────────────┐    ┌──────────────┐                            │
-       │      13      │    │      14      │                            │
-       │   Profiling  │    │  Extensions  │                            │
-       └──────────────┘    └──────────────┘                            │
-                                                                        │
-                        ┌───────────────────────────────────────────────┘
-                        │
-                        ▼
-       ┌──────────────┐    ┌──────────────┐
-       │      15      │    │      16      │
-       │   Testing    │    │    Docs      │
-       └──────────────┘    └──────────────┘
+└────┬────┘  └────┬────┘    └──────┬───────┘                            │
+     │            │                │                                     │
+     │            │   ┌────────────┼────────────────────┐               │
+     │            │   │            │                    │               │
+     │            ▼   ▼            ▼                    ▼               │
+     │     ┌──────────────┐ ┌──────────────┐    ┌──────────────┐        │
+     │     │      08      │ │      09      │    │      11      │        │
+     │     │  Optimizer   │ │    Data      │    │   Weights    │        │
+     │     └──────┬───────┘ └──────┬───────┘    └──────┬───────┘        │
+     │            │                │                   │                 │
+     │            └─────────┬──────┴───────────────────┘                │
+     │                      │                                           │
+     │                      ▼                                           │
+     │               ┌──────────────┐                                   │
+     │               │      12      │                                   │
+     │               │  Checkpoint  │                                   │
+     │               └──────────────┘                                   │
+     │                                                                   │
+     │  ┌──────────────┐    ┌──────────────┐                            │
+     │  │      13      │    │      14      │                            │
+     │  │   Profiling  │    │  Extensions  │                            │
+     │  └──────────────┘    └──────────────┘                            │
+     │                                                                   │
+     │                  ┌────────────────────────────────────────────────┘
+     │                  │
+     │                  ▼
+     │  ┌──────────────┐    ┌──────────────┐
+     │  │      15      │    │      16      │
+     │  │   Testing    │    │    Docs      │
+     │  └──────────────┘    └──────────────┘
+     │
+     │  ════════════════════════════════════════════════════════════════
+     │                    HUB & NODE ARCHITECTURE (Phase 6)
+     │  ════════════════════════════════════════════════════════════════
+     │
+     │               ┌──────────────┐
+     │               │      18      │
+     └──────────────►│     Auth     │◄─────────────────┐
+                     └──────┬───────┘                  │
+                            │                          │
+                            ▼                          │
+                     ┌──────────────┐                  │
+                     │      19      │◄─────────────────┤
+                     │     Hub      │                  │
+                     └──────┬───────┘                  │
+                            │                          │
+                            ▼                          │
+                     ┌──────────────┐                  │
+                     │      20      │◄─────────────────┤
+                     │     Node     │                  │
+                     └──────┬───────┘                  │
+                            │                          │
+              ┌─────────────┼─────────────┐            │
+              │             │             │            │
+              ▼             ▼             ▼            │
+       ┌──────────────┐  ┌────────┐  ┌─────────┐      │
+       │      21      │  │   22   │  │   23    │      │
+       │   Backends   │  │Kernels │  │Platform │      │
+       └──────┬───────┘  └────────┘  └─────────┘      │
+              │                                        │
+              └──────────────┬─────────────────────────┘
+                             │
+                             ▼
+                      ┌──────────────┐
+                      │      24      │
+                      │     CLI      │
+                      └──────────────┘
 ```
 
 **Note:** Plan **03.5 (Sandbox Mesh Emulator)** is a *testing harness*, not a strict code dependency. It is intentionally built early (right after Plan 03) and then used by Plans 04+ for realistic integration and fault/network scenarios.
+
+**Plans 18-24 (Hub & Node)** introduce production server components:
+- **18 Auth**: API key authentication for the platform
+- **19 Hub**: Orchestration layer (migrates sandbox/coordinator)
+- **20 Node**: Compute layer (migrates sandbox/worker)
+- **21-22**: Backend/kernel abstractions for heterogeneous compute
+- **23**: Platform integration (metrics, billing, webhooks)
+- **24**: CLI and service templates
 
 ---
 
@@ -180,11 +232,23 @@ These principles from the PRD should guide all implementation decisions:
 14. **Plan 13: Profiling** - Performance optimization.
 15. **Plan 14: Extensions** - Extensibility.
 
-### Phase 5: Polish (Plans 15-16)
+### Phase 5: Polish (Plans 15-17)
 **Goal:** Production-ready open source project
 
 16. **Plan 15: Integration Testing** - Comprehensive validation.
 17. **Plan 16: Documentation** - API docs and guides.
+18. **Plan 17: Fault Tolerance** - Worker failure detection & recovery.
+
+### Phase 6: Hub & Node Architecture (Plans 18-24)
+**Goal:** Production server orchestration and compute node infrastructure
+
+19. **Plan 18: Authentication** - API key flow, gRPC interceptors.
+20. **Plan 19: Hub** - Orchestration hub (migrated from sandbox coordinator).
+21. **Plan 20: Node** - Compute nodes (migrated from sandbox worker).
+22. **Plan 21: Compute Backends** - CUDA, MPS, CPU abstraction.
+23. **Plan 22: Kernels** - Kernel registry and dispatch.
+24. **Plan 23: Platform Integration** - Callbacks, metrics, billing.
+25. **Plan 24: CLI** - Command-line interfaces and service templates.
 
 ---
 
@@ -209,6 +273,7 @@ Each plan can be implemented incrementally:
 
 The following are user-facing APIs that should be stable:
 
+**Client APIs:**
 - `ds.init()`
 - `ds.ParallelConfig`
 - `ds.nn.DistributedModel`
@@ -216,6 +281,12 @@ The following are user-facing APIs that should be stable:
 - `ds.data.DataLoader`
 - `ds.save_checkpoint()` / `ds.load_checkpoint()`
 - `ds.query_mesh()` / `ds.check_availability()`
+
+**Hub & Node APIs (Plan 18-24):**
+- `distensor.hub.Hub` / `HubConfig`
+- `distensor.node.Node` / `NodeConfig`
+- `distensor.auth.load_api_key()` / `require_api_key()`
+- CLI: `distensor hub start` / `distensor node start`
 
 Internal APIs (in submodules like `graph`, `primitives`, `comm`) can evolve more freely.
 
