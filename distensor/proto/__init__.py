@@ -4,6 +4,15 @@ This package contains .proto source files and Python code generated from them.
 Run `make proto` to regenerate after modifying .proto files.
 """
 
+from distensor.proto.auth_pb2 import (
+    CreateSessionRequest,
+    CreateSessionResponse,
+    RateLimitInfo,
+    RefreshSessionRequest,
+    RefreshSessionResponse,
+    ValidateKeyRequest,
+    ValidateKeyResponse,
+)
 from distensor.proto.checkpoint_pb2 import (
     CheckpointFinalizeRequest,
     CheckpointFinalizeResponse,
@@ -155,6 +164,8 @@ __all__ = [
     "CompressionType",
     "ConfigUpdateCommand",
     "CostEstimate",
+    "CreateSessionRequest",
+    "CreateSessionResponse",
     "DataShardInfo",
     "DeleteCheckpointRequest",
     "DeleteCheckpointResponse",
@@ -207,7 +218,10 @@ __all__ = [
     "PipelineCommand",
     "QueryFeasibleConfigsRequest",
     "QueryMeshRequest",
+    "RateLimitInfo",
     "ReductionOp",
+    "RefreshSessionRequest",
+    "RefreshSessionResponse",
     "RegisterWorkerRequest",
     "RegisterWorkerResponse",
     "Requirements",
@@ -239,6 +253,8 @@ __all__ = [
     "Timing",
     "TopologyResponse",
     "TransferType",
+    "ValidateKeyRequest",
+    "ValidateKeyResponse",
     "VersionHeader",
     "VisualizationData",
     "WeightInfo",

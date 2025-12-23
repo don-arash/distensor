@@ -74,3 +74,27 @@ class DataError(DisTensorError):
 
 class ProfilingError(DisTensorError):
     """Profiling execution or analysis failures."""
+
+
+class AuthenticationError(DisTensorError):
+    """Authentication failed (invalid or missing credentials)."""
+
+
+class AuthorizationError(DisTensorError):
+    """User lacks required permissions for the operation."""
+
+
+class RateLimitError(DisTensorError):
+    """Rate limit exceeded.
+
+    Attributes:
+        retry_after_seconds: Seconds to wait before retrying, if known.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds

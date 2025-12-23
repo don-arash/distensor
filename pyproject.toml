@@ -51,6 +51,10 @@ sandbox = [
     "docker>=7.0",
 ]
 
+[project.scripts]
+distensor-hub = "distensor.hub:main"
+distensor-node = "distensor.node:main"
+
 [project.urls]
 Homepage = "https://github.com/distensor/distensor"
 Documentation = "https://distensor.dev/docs"

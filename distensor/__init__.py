@@ -9,6 +9,8 @@ from distensor.checkpoint import (
 )
 from distensor.core.config import JobConfig, ParallelConfig, Requirements
 from distensor.core.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
     CheckpointError,
     CommunicationError,
     ConfigurationError,
@@ -17,6 +19,7 @@ from distensor.core.exceptions import (
     JobError,
     MeshError,
     ProfilingError,
+    RateLimitError,
     SessionError,
     TraceabilityError,
     TrainingError,
@@ -73,6 +76,9 @@ __all__ = [
     "AnalyzedGraph",
     # Results
     "Attribution",
+    # Auth exceptions
+    "AuthenticationError",
+    "AuthorizationError",
     # Mesh
     "Availability",
     "AvailabilityWindow",
@@ -106,6 +112,7 @@ __all__ = [
     # Profiling
     "ProfileResult",
     "ProfilingError",
+    "RateLimitError",
     "Requirements",
     "SessionError",
     "StageDefinition",
