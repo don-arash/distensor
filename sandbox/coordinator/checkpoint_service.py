@@ -2,6 +2,8 @@
 
 Provides distributed checkpoint orchestration by coordinating workers to save/load
 their respective model and optimizer shards.
+
+Uses distensor.comm for version headers.
 """
 
 from __future__ import annotations
@@ -17,7 +19,8 @@ from typing import Any
 
 import grpc
 
-from distensor.proto import Duration, Error, ErrorCode, Timestamp, VersionHeader
+from distensor.comm import make_version_header
+from distensor.proto import Duration, Error, ErrorCode, Timestamp
 from distensor.proto.checkpoint_pb2 import (
     CheckpointFinalizeRequest,
     CheckpointPrepareRequest,
@@ -38,11 +41,6 @@ from distensor.proto.checkpoint_pb2 import (
 from distensor.proto.services_pb2_grpc import CheckpointServiceServicer, WorkerServiceStub
 
 logger = logging.getLogger(__name__)
-
-
-def make_version_header() -> VersionHeader:
-    """Create a version header."""
-    return VersionHeader(protocol_version=65536)  # 1.0
 
 
 @dataclass

@@ -25,10 +25,15 @@ from distensor.data import (
     LocalStreamManager,
     StreamManager,
 )
-from distensor.proto import JobId
 
 if TYPE_CHECKING:
+    from distensor.comm import WorkerClient
+
+    # WorkerServiceStub still used for backward compatibility with APIs expecting raw stubs
     from distensor.proto.services_pb2_grpc import WorkerServiceStub
+
+    # Type alias for either raw stub or WorkerClient
+    WorkerStubLike = WorkerServiceStub | WorkerClient
 
 logger = logging.getLogger(__name__)
 
@@ -422,16 +427,20 @@ class DataHarness:
         if dp_assignments is None:
             dp_assignments = {}
 
+        # NOTE: The actual DataLoader API differs from this call signature.
+        # This harness uses an extended constructor that includes job_id and worker_stubs.
+        # The actual DataLoader takes: source, global_batch_size, micro_batch_size,
+        # dp_degree, prefetch_batches, num_workers, shuffle, seed, drop_last, pin_memory,
+        # stream_manager
+        dp_degree = parallel_config.data_parallel if parallel_config else 1
+
         self._loader = DataLoader(
             source=source,
             global_batch_size=self._harness_config.global_batch_size,
             micro_batch_size=self._harness_config.micro_batch_size,
-            parallel_config=parallel_config,
-            job_id=JobId(uuid=job_id),
-            worker_stubs=worker_stubs,
-            dp_assignments=dp_assignments,
+            dp_degree=dp_degree,
             prefetch_batches=self._harness_config.prefetch_batches,
-            num_io_workers=self._harness_config.num_io_workers,
+            num_workers=self._harness_config.num_io_workers,
             shuffle=self._harness_config.shuffle,
             seed=self._data_config.seed,
             drop_last=self._harness_config.drop_last,
@@ -444,51 +453,43 @@ class DataHarness:
 
     def create_local_stream_manager(
         self,
-        job_id: str | None = None,
-        dp_degree: int = 1,
+        micro_batch_size: int | None = None,
     ) -> LocalStreamManager:
         """Create a local stream manager for testing without workers.
 
         Args:
-            job_id: Job ID.
-            dp_degree: Data parallelism degree.
+            micro_batch_size: Size of each micro-batch.
 
         Returns:
             LocalStreamManager for local testing.
         """
-        if job_id is None:
-            import uuid
-
-            job_id = str(uuid.uuid4())
+        if micro_batch_size is None:
+            micro_batch_size = self._harness_config.micro_batch_size
 
         return LocalStreamManager(
-            job_id=JobId(uuid=job_id),
-            dp_degree=dp_degree,
+            micro_batch_size=micro_batch_size,
         )
 
     def create_stream_manager(
         self,
-        job_id: str,
-        dp_degree: int,
-        worker_stubs: dict[str, WorkerServiceStub],
-        dp_assignments: dict[int, list[str]],
+        worker_stubs: dict[int, WorkerStubLike] | None = None,
+        micro_batch_size: int | None = None,
     ) -> StreamManager:
         """Create a stream manager for distributed training.
 
         Args:
-            job_id: Job ID.
-            dp_degree: Data parallelism degree.
-            worker_stubs: gRPC stubs for workers.
-            dp_assignments: DP rank to worker ID mapping.
+            worker_stubs: Dict mapping DP rank to WorkerServiceStub or WorkerClient.
+            micro_batch_size: Size of each micro-batch.
 
         Returns:
             StreamManager for distributed streaming.
         """
+        if micro_batch_size is None:
+            micro_batch_size = self._harness_config.micro_batch_size
+
         return StreamManager(
-            job_id=JobId(uuid=job_id),
-            dp_degree=dp_degree,
             worker_stubs=worker_stubs,
-            dp_assignments=dp_assignments,
+            micro_batch_size=micro_batch_size,
         )
 
     def get_legacy_data_list(

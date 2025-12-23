@@ -1,6 +1,8 @@
 """SyncTestHarness - Orchestration for 4D parallelism sync tests.
 
 Extends MeshHarness to provide sync-specific testing capabilities.
+
+Uses distensor.comm for all gRPC communication and domain types internally.
 """
 
 from __future__ import annotations
@@ -11,18 +13,29 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from distensor.comm import ClientConfig, ClientManager, SyncClient, load_credentials
+from distensor.comm import (
+    ClientConfig,
+    ClientManager,
+    SyncClient,
+    SyncEvent,
+    load_credentials,
+    parallelism_config_to_proto,
+    sync_event_from_proto,
+    worker_position_from_proto,
+)
+from distensor.core.config import ParallelConfig
 from distensor.proto import (
     AssignTopologyRequest,
     GetSyncEventsRequest,
     GetTopologyRequest,
     JobId,
-    ParallelismConfig,
-    SyncEvent,
-    SyncWorkerPosition,
 )
 from sandbox.harness import HarnessConfig, MeshHarness
+
+if TYPE_CHECKING:
+    from distensor.sync import WorkerPosition
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +61,7 @@ class TopologyInfo:
     dp: int
     tp: int
     pp: int
-    workers: list[SyncWorkerPosition]
+    workers: list[WorkerPosition]
 
 
 class SyncTestHarness(MeshHarness):
@@ -135,13 +148,14 @@ class SyncTestHarness(MeshHarness):
 
         # Request topology assignment from coordinator using SyncClient
         client = self._get_sync_client()
+        parallel_config = ParallelConfig(
+            data_parallel=dp,
+            tensor_parallel=tp,
+            pipeline_parallel=pp,
+        )
         request = AssignTopologyRequest(
             job_id=JobId(uuid=job_id),
-            parallelism=ParallelismConfig(
-                data_parallel=dp,
-                tensor_parallel=tp,
-                pipeline_parallel=pp,
-            ),
+            parallelism=parallelism_config_to_proto(parallel_config),
             worker_ids=worker_ids,
         )
 
@@ -150,12 +164,14 @@ class SyncTestHarness(MeshHarness):
             error_msg = response.error.message if response.error else "Unknown error"
             raise RuntimeError(f"Failed to assign topology: {error_msg}")
 
+        # Convert proto positions to domain WorkerPosition
+        workers = [worker_position_from_proto(w) for w in response.assignments]
         topology = TopologyInfo(
             job_id=job_id,
             dp=dp,
             tp=tp,
             pp=pp,
-            workers=list(response.assignments),
+            workers=workers,
         )
         self._current_topology = topology
 
@@ -183,12 +199,14 @@ class SyncTestHarness(MeshHarness):
         if not response.workers:
             return None
 
+        # Convert proto positions to domain WorkerPosition
+        workers = [worker_position_from_proto(w) for w in response.workers]
         return TopologyInfo(
             job_id=job_id,
             dp=response.parallelism.data_parallel,
             tp=response.parallelism.tensor_parallel,
             pp=response.parallelism.pipeline_parallel,
-            workers=list(response.workers),
+            workers=workers,
         )
 
     def get_workers_by_position(
@@ -196,7 +214,7 @@ class SyncTestHarness(MeshHarness):
         dp_rank: int | None = None,
         tp_rank: int | None = None,
         pp_stage: int | None = None,
-    ) -> list[SyncWorkerPosition]:
+    ) -> list[WorkerPosition]:
         """Get workers matching the specified position criteria.
 
         Args:
@@ -222,15 +240,15 @@ class SyncTestHarness(MeshHarness):
 
         return workers
 
-    def get_tp_group(self, dp_rank: int, pp_stage: int) -> list[SyncWorkerPosition]:
+    def get_tp_group(self, dp_rank: int, pp_stage: int) -> list[WorkerPosition]:
         """Get all workers in a TP group."""
         return self.get_workers_by_position(dp_rank=dp_rank, pp_stage=pp_stage)
 
-    def get_pp_stage(self, dp_rank: int, tp_rank: int) -> list[SyncWorkerPosition]:
+    def get_pp_stage(self, dp_rank: int, tp_rank: int) -> list[WorkerPosition]:
         """Get all workers at the same DP/TP position across PP stages."""
         return self.get_workers_by_position(dp_rank=dp_rank, tp_rank=tp_rank)
 
-    def get_dp_group(self, tp_rank: int, pp_stage: int) -> list[SyncWorkerPosition]:
+    def get_dp_group(self, tp_rank: int, pp_stage: int) -> list[WorkerPosition]:
         """Get all workers in a DP group."""
         return self.get_workers_by_position(tp_rank=tp_rank, pp_stage=pp_stage)
 
@@ -246,7 +264,7 @@ class SyncTestHarness(MeshHarness):
             limit: Maximum events to return
 
         Returns:
-            List of sync events
+            List of sync events (domain type)
         """
         if job_id is None and self._current_topology:
             job_id = self._current_topology.job_id
@@ -260,7 +278,8 @@ class SyncTestHarness(MeshHarness):
             limit=limit,
         )
         response = client.get_sync_events(request)
-        return list(response.events)
+        # Convert proto events to domain SyncEvent
+        return [sync_event_from_proto(e) for e in response.events]
 
     def collect_events(self) -> None:
         """Start collecting sync events in the background."""

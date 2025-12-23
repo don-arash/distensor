@@ -1,6 +1,9 @@
 """Converters between Python dataclasses and protobuf messages."""
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import TYPE_CHECKING, Any
 
 from distensor.core.config import (
     JobConfig,
@@ -16,11 +19,89 @@ if TYPE_CHECKING:
         MeshInfo,
         ModelProfile,
     )
-    from distensor.proto import common_pb2, config_pb2, mesh_pb2, training_pb2
+    from distensor.proto import common_pb2, config_pb2, mesh_pb2, sync_pb2, training_pb2
     from distensor.results.attribution import Attribution
     from distensor.results.diagnostics import Diagnostics, TensorStats
     from distensor.results.loss_result import LossResult
     from distensor.results.timing import StageTiming, Timing
+    from distensor.sync.groups import WorkerPosition
+
+
+# --- Sync domain types ---
+
+
+class SyncEventType(Enum):
+    """Type of sync event."""
+
+    UNSPECIFIED = "unspecified"
+    TP_ALLREDUCE = "tp_allreduce"
+    PP_SEND = "pp_send"
+    PP_RECV = "pp_recv"
+    DP_ALLREDUCE = "dp_allreduce"
+
+
+class SyncPhase(Enum):
+    """Phase of computation."""
+
+    UNSPECIFIED = "unspecified"
+    FORWARD = "forward"
+    BACKWARD = "backward"
+
+
+@dataclass
+class SyncEvent:
+    """Domain representation of a sync event for observability.
+
+    Attributes:
+        timestamp: When the event occurred
+        event_type: Type of sync operation
+        worker_id: Worker that reported this event
+        tensor_size_bytes: Size of tensor involved
+        duration_ms: Duration in milliseconds
+        participants: Workers participating in this sync
+        sync_id: Unique ID for correlating events
+        phase: Forward or backward pass
+        micro_batch_id: Micro-batch identifier
+        source_worker: Worker that initiated/sent (optional)
+        target_worker: Worker that received (optional)
+        source_position: 4D position of source worker (optional)
+        target_position: 4D position of target worker (optional)
+        operation_desc: Human-readable description
+    """
+
+    timestamp: datetime
+    event_type: SyncEventType
+    worker_id: str
+    tensor_size_bytes: int = 0
+    duration_ms: float = 0.0
+    participants: list[str] = field(default_factory=list)
+    sync_id: str = ""
+    phase: SyncPhase = SyncPhase.UNSPECIFIED
+    micro_batch_id: int = 0
+    source_worker: str | None = None
+    target_worker: str | None = None
+    source_position: "WorkerPosition | None" = None
+    target_position: "WorkerPosition | None" = None
+    operation_desc: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict."""
+        return {
+            "timestamp": self.timestamp.isoformat(),
+            "event_type": self.event_type.value,
+            "worker_id": self.worker_id,
+            "tensor_size_bytes": self.tensor_size_bytes,
+            "duration_ms": self.duration_ms,
+            "participants": self.participants,
+            "sync_id": self.sync_id,
+            "phase": self.phase.value,
+            "micro_batch_id": self.micro_batch_id,
+            "source_worker": self.source_worker,
+            "target_worker": self.target_worker,
+            "source_position": self.source_position.to_dict() if self.source_position else None,
+            "target_position": self.target_position.to_dict() if self.target_position else None,
+            "operation_desc": self.operation_desc,
+        }
 
 
 def parallel_config_to_proto(cfg: ParallelConfig) -> "config_pb2.ParallelConfig":
@@ -543,4 +624,219 @@ def diagnostics_from_proto(pb: "training_pb2.Diagnostics") -> "Diagnostics":
         activation_stats=activation_stats,
         weight_stats=weight_stats,
         memory_snapshot=memory_snapshot,
+    )
+
+
+# --- Sync type converters ---
+
+
+def worker_position_to_proto(
+    pos: "WorkerPosition",
+    address: str = "",
+    p2p_port: int = 0,
+) -> "sync_pb2.SyncWorkerPosition":
+    """Convert domain WorkerPosition to protobuf SyncWorkerPosition.
+
+    Args:
+        pos: Domain WorkerPosition
+        address: Network address for P2P communication
+        p2p_port: P2P port for direct communication
+
+    Returns:
+        Protobuf SyncWorkerPosition message
+    """
+    from distensor.proto import sync_pb2
+
+    return sync_pb2.SyncWorkerPosition(
+        worker_id=pos.worker_id,
+        address=address or f"{pos.worker_id}:{p2p_port}",
+        dp_rank=pos.dp_rank,
+        tp_rank=pos.tp_rank,
+        pp_stage=pos.pp_stage,
+        p2p_port=p2p_port,
+    )
+
+
+def worker_position_from_proto(pb: "sync_pb2.SyncWorkerPosition") -> "WorkerPosition":
+    """Convert protobuf SyncWorkerPosition to domain WorkerPosition.
+
+    Args:
+        pb: Protobuf SyncWorkerPosition message
+
+    Returns:
+        Domain WorkerPosition (note: address and p2p_port are not preserved)
+    """
+    from distensor.sync.groups import WorkerPosition
+
+    return WorkerPosition(
+        worker_id=pb.worker_id,
+        dp_rank=pb.dp_rank,
+        tp_rank=pb.tp_rank,
+        pp_stage=pb.pp_stage,
+    )
+
+
+def parallelism_config_to_proto(cfg: ParallelConfig) -> "sync_pb2.ParallelismConfig":
+    """Convert ParallelConfig to protobuf ParallelismConfig (sync version).
+
+    Args:
+        cfg: Domain ParallelConfig
+
+    Returns:
+        Protobuf ParallelismConfig message
+    """
+    from distensor.proto import sync_pb2
+
+    return sync_pb2.ParallelismConfig(
+        data_parallel=cfg.data_parallel,
+        tensor_parallel=cfg.tensor_parallel,
+        pipeline_parallel=cfg.pipeline_parallel,
+    )
+
+
+def parallelism_config_from_proto(pb: "sync_pb2.ParallelismConfig") -> ParallelConfig:
+    """Convert protobuf ParallelismConfig to domain ParallelConfig.
+
+    Args:
+        pb: Protobuf ParallelismConfig message
+
+    Returns:
+        Domain ParallelConfig
+    """
+    return ParallelConfig(
+        data_parallel=pb.data_parallel or 1,
+        tensor_parallel=pb.tensor_parallel or 1,
+        pipeline_parallel=pb.pipeline_parallel or 1,
+    )
+
+
+def sync_event_type_to_proto(event_type: SyncEventType) -> "sync_pb2.SyncEventType":
+    """Convert domain SyncEventType to protobuf enum."""
+    from distensor.proto import sync_pb2
+
+    type_map = {
+        SyncEventType.UNSPECIFIED: sync_pb2.SYNC_EVENT_TYPE_UNSPECIFIED,
+        SyncEventType.TP_ALLREDUCE: sync_pb2.SYNC_EVENT_TYPE_TP_ALLREDUCE,
+        SyncEventType.PP_SEND: sync_pb2.SYNC_EVENT_TYPE_PP_SEND,
+        SyncEventType.PP_RECV: sync_pb2.SYNC_EVENT_TYPE_PP_RECV,
+        SyncEventType.DP_ALLREDUCE: sync_pb2.SYNC_EVENT_TYPE_DP_ALLREDUCE,
+    }
+    return type_map.get(event_type, sync_pb2.SYNC_EVENT_TYPE_UNSPECIFIED)
+
+
+def sync_event_type_from_proto(pb: "sync_pb2.SyncEventType") -> SyncEventType:
+    """Convert protobuf SyncEventType to domain enum."""
+    from distensor.proto import sync_pb2
+
+    type_map = {
+        sync_pb2.SYNC_EVENT_TYPE_UNSPECIFIED: SyncEventType.UNSPECIFIED,
+        sync_pb2.SYNC_EVENT_TYPE_TP_ALLREDUCE: SyncEventType.TP_ALLREDUCE,
+        sync_pb2.SYNC_EVENT_TYPE_PP_SEND: SyncEventType.PP_SEND,
+        sync_pb2.SYNC_EVENT_TYPE_PP_RECV: SyncEventType.PP_RECV,
+        sync_pb2.SYNC_EVENT_TYPE_DP_ALLREDUCE: SyncEventType.DP_ALLREDUCE,
+    }
+    return type_map.get(pb, SyncEventType.UNSPECIFIED)
+
+
+def sync_phase_to_proto(phase: SyncPhase) -> "sync_pb2.SyncPhase":
+    """Convert domain SyncPhase to protobuf enum."""
+    from distensor.proto import sync_pb2
+
+    phase_map = {
+        SyncPhase.UNSPECIFIED: sync_pb2.SYNC_PHASE_UNSPECIFIED,
+        SyncPhase.FORWARD: sync_pb2.SYNC_PHASE_FORWARD,
+        SyncPhase.BACKWARD: sync_pb2.SYNC_PHASE_BACKWARD,
+    }
+    return phase_map.get(phase, sync_pb2.SYNC_PHASE_UNSPECIFIED)
+
+
+def sync_phase_from_proto(pb: "sync_pb2.SyncPhase") -> SyncPhase:
+    """Convert protobuf SyncPhase to domain enum."""
+    from distensor.proto import sync_pb2
+
+    phase_map = {
+        sync_pb2.SYNC_PHASE_UNSPECIFIED: SyncPhase.UNSPECIFIED,
+        sync_pb2.SYNC_PHASE_FORWARD: SyncPhase.FORWARD,
+        sync_pb2.SYNC_PHASE_BACKWARD: SyncPhase.BACKWARD,
+    }
+    return phase_map.get(pb, SyncPhase.UNSPECIFIED)
+
+
+def sync_event_to_proto(event: SyncEvent) -> "sync_pb2.SyncEvent":
+    """Convert domain SyncEvent to protobuf SyncEvent.
+
+    Args:
+        event: Domain SyncEvent
+
+    Returns:
+        Protobuf SyncEvent message
+    """
+    from distensor.comm.messages import make_version_header
+    from distensor.proto import common_pb2, sync_pb2
+
+    # Convert timestamp
+    ts_seconds = int(event.timestamp.timestamp())
+    ts_nanos = int((event.timestamp.timestamp() % 1) * 1e9)
+
+    # Convert duration (ms to seconds/nanos)
+    duration_seconds = int(event.duration_ms / 1000)
+    duration_nanos = int((event.duration_ms % 1000) * 1e6)
+
+    return sync_pb2.SyncEvent(
+        version=make_version_header(),
+        timestamp=common_pb2.Timestamp(seconds=ts_seconds, nanos=ts_nanos),
+        event_type=sync_event_type_to_proto(event.event_type),
+        worker_id=event.worker_id,
+        tensor_size_bytes=event.tensor_size_bytes,
+        duration=common_pb2.Duration(seconds=duration_seconds, nanos=duration_nanos),
+        participants=event.participants,
+        sync_id=event.sync_id,
+        phase=sync_phase_to_proto(event.phase),
+        micro_batch_id=event.micro_batch_id,
+        source_worker=event.source_worker or "",
+        target_worker=event.target_worker or "",
+        source_position=worker_position_to_proto(event.source_position)
+        if event.source_position
+        else None,
+        target_position=worker_position_to_proto(event.target_position)
+        if event.target_position
+        else None,
+        operation_desc=event.operation_desc,
+    )
+
+
+def sync_event_from_proto(pb: "sync_pb2.SyncEvent") -> SyncEvent:
+    """Convert protobuf SyncEvent to domain SyncEvent.
+
+    Args:
+        pb: Protobuf SyncEvent message
+
+    Returns:
+        Domain SyncEvent
+    """
+    # Convert timestamp
+    timestamp = datetime.fromtimestamp(pb.timestamp.seconds + pb.timestamp.nanos / 1e9)
+
+    # Convert duration (seconds/nanos to ms)
+    duration_ms = pb.duration.seconds * 1000 + pb.duration.nanos / 1e6
+
+    return SyncEvent(
+        timestamp=timestamp,
+        event_type=sync_event_type_from_proto(pb.event_type),
+        worker_id=pb.worker_id,
+        tensor_size_bytes=pb.tensor_size_bytes,
+        duration_ms=duration_ms,
+        participants=list(pb.participants),
+        sync_id=pb.sync_id,
+        phase=sync_phase_from_proto(pb.phase),
+        micro_batch_id=pb.micro_batch_id,
+        source_worker=pb.source_worker or None,
+        target_worker=pb.target_worker or None,
+        source_position=worker_position_from_proto(pb.source_position)
+        if pb.HasField("source_position")
+        else None,
+        target_position=worker_position_from_proto(pb.target_position)
+        if pb.HasField("target_position")
+        else None,
+        operation_desc=pb.operation_desc,
     )

@@ -1,6 +1,8 @@
 """SyncService implementation for coordinator.
 
 Manages worker topology assignments for 4D parallel sync operations.
+
+Uses distensor.comm for version headers and converters.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from distensor.comm import make_version_header
 from distensor.proto import (
     AssignTopologyRequest,
     AssignTopologyResponse,
@@ -24,7 +27,6 @@ from distensor.proto import (
     SyncEvent,
     SyncWorkerPosition,
     TopologyResponse,
-    VersionHeader,
 )
 from distensor.proto.services_pb2_grpc import SyncServiceServicer
 
@@ -32,11 +34,6 @@ if TYPE_CHECKING:
     import grpc
 
 logger = logging.getLogger(__name__)
-
-
-def make_version_header() -> VersionHeader:
-    """Create a version header."""
-    return VersionHeader(protocol_version=65536)  # 1.0
 
 
 @dataclass

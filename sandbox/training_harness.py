@@ -70,7 +70,7 @@ if TYPE_CHECKING:
 
     from distensor.checkpoint import CheckpointManifest
     from distensor.optim import DistributedOptimizer
-    from distensor.proto import SyncWorkerPosition
+    from distensor.sync import WorkerPosition
     from sandbox.checkpoint_harness import CheckpointVerificationResult
 
 logger = logging.getLogger(__name__)
@@ -1020,7 +1020,7 @@ class TrainingHarness(SyncTestHarness):
             "source": self._weights_source.to_dict() if self._weights_source else None,
         }
 
-    def _get_workers_by_stage(self, stage: int) -> list[SyncWorkerPosition]:
+    def _get_workers_by_stage(self, stage: int) -> list[WorkerPosition]:
         """Get all workers at a given pipeline stage."""
         if self._current_topology is None:
             return []

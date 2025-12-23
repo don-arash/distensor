@@ -1,6 +1,8 @@
 """SyncObserver - Observability for sync operations.
 
 Provides logging, metrics, and visualization for sync events.
+
+Accepts both proto SyncEvent and domain SyncEvent for backward compatibility.
 """
 
 from __future__ import annotations
@@ -12,8 +14,12 @@ import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from typing import TYPE_CHECKING, Any
 
-from distensor.proto import SyncEvent, SyncEventType, SyncPhase
+from distensor.comm import SyncEvent, SyncEventType, sync_event_from_proto
+
+if TYPE_CHECKING:
+    from distensor.proto import sync_pb2
 
 logger = logging.getLogger(__name__)
 
@@ -111,14 +117,14 @@ class SyncEventRecord:
 
 def categorize_event(event_type: SyncEventType) -> EventCategory:
     """Categorize a sync event type."""
-    if event_type == SyncEventType.SYNC_EVENT_TYPE_TP_ALLREDUCE:
+    if event_type == SyncEventType.TP_ALLREDUCE:
         return EventCategory.TP_SYNC
     elif event_type in (
-        SyncEventType.SYNC_EVENT_TYPE_PP_SEND,
-        SyncEventType.SYNC_EVENT_TYPE_PP_RECV,
+        SyncEventType.PP_SEND,
+        SyncEventType.PP_RECV,
     ):
         return EventCategory.PP_TRANSFER
-    elif event_type == SyncEventType.SYNC_EVENT_TYPE_DP_ALLREDUCE:
+    elif event_type == SyncEventType.DP_ALLREDUCE:
         return EventCategory.DP_SYNC
     else:
         return EventCategory.TP_SYNC  # Default
@@ -149,57 +155,66 @@ class SyncObserver:
         self._latencies: dict[str, list[float]] = defaultdict(list)
         self._start_time = time.time()
 
-    def observe(self, event: SyncEvent) -> None:
+    def observe(self, event: SyncEvent | sync_pb2.SyncEvent | Any) -> None:
         """Observe a sync event.
 
+        Accepts both domain SyncEvent and proto SyncEvent for backward compatibility.
+
         Args:
-            event: Sync event proto
+            event: Sync event (domain or proto)
         """
+        # Convert proto to domain if needed (proto has HasField method, dataclass doesn't)
+        if hasattr(event, "HasField"):
+            event = sync_event_from_proto(event)
+
         record = self._process_event(event)
         self._record_event(record)
         self._update_metrics(record)
         self._log_event(record)
 
-    def observe_batch(self, events: list[SyncEvent]) -> None:
+    def observe_batch(self, events: list[SyncEvent | sync_pb2.SyncEvent | Any]) -> None:
         """Observe multiple events.
 
         Args:
-            events: List of sync events
+            events: List of sync events (domain or proto)
         """
         for event in events:
             self.observe(event)
 
     def _process_event(self, event: SyncEvent) -> SyncEventRecord:
-        """Process a proto event into a record."""
-        timestamp = event.timestamp.seconds + event.timestamp.nanos / 1e9
-        duration_ms = event.duration.seconds * 1000 + event.duration.nanos / 1e6
-        event_type = SyncEventType.Name(event.event_type)
-        category = categorize_event(event.event_type).value
-        phase = SyncPhase.Name(event.phase)
+        """Process a domain SyncEvent into a record."""
+        # Domain SyncEvent has datetime timestamp and float duration_ms
+        timestamp = event.timestamp.timestamp()
+        duration_ms = event.duration_ms
 
-        # Extract source/target positions
+        # Get string representation of event type and phase
+        event_type_str = f"SYNC_EVENT_TYPE_{event.event_type.value.upper()}"
+        category = categorize_event(event.event_type).value
+        phase_str = f"SYNC_PHASE_{event.phase.value.upper()}"
+
+        # Extract source/target positions from domain WorkerPosition
         source_pos = None
         target_pos = None
-        if event.HasField("source_position") and event.source_position.worker_id:
+        if event.source_position:
             sp = event.source_position
             source_pos = WorkerPos(sp.worker_id, sp.dp_rank, sp.tp_rank, sp.pp_stage)
-        if event.HasField("target_position") and event.target_position.worker_id:
+        if event.target_position:
             tp = event.target_position
             target_pos = WorkerPos(tp.worker_id, tp.dp_rank, tp.tp_rank, tp.pp_stage)
 
         return SyncEventRecord(
             timestamp=timestamp,
-            event_type=event_type,
+            event_type=event_type_str,
             category=category,
             worker_id=event.worker_id,
             tensor_size_bytes=event.tensor_size_bytes,
             duration_ms=duration_ms,
-            participants=list(event.participants),
+            participants=event.participants,
             sync_id=event.sync_id,
-            phase=phase,
+            phase=phase_str,
             micro_batch_id=event.micro_batch_id,
-            source_worker=event.source_worker or None,
-            target_worker=event.target_worker or None,
+            source_worker=event.source_worker,
+            target_worker=event.target_worker,
             source_position=source_pos,
             target_position=target_pos,
             operation_desc=event.operation_desc or "",
