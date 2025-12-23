@@ -19,10 +19,19 @@ COPY sandbox/ sandbox/
 # Ensure sandbox is in Python path
 ENV PYTHONPATH=/app
 
+# Auth configuration (disabled by default for open-source)
+ENV DISTENSOR_AUTH_ENABLED=0
+ENV DISTENSOR_API_KEY=
+
 EXPOSE 50051
 
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
     CMD python -c "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)" || exit 1
 
-CMD ["python", "-m", "sandbox.coordinator.server", "--port", "50051"]
-
+# Use distensor.hub entry point, with optional auth via env var
+# When DISTENSOR_AUTH_ENABLED=1, add --auth flag
+CMD if [ "${DISTENSOR_AUTH_ENABLED}" = "1" ]; then \
+        python -m distensor.hub --port 50051; \
+    else \
+        python -m distensor.hub --port 50051 --no-auth; \
+    fi

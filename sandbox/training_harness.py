@@ -31,6 +31,7 @@ from distensor.comm import (
     ClientManager,
     P2PClient,
     WorkerClient,
+    load_credentials,
     make_version_header,
 )
 from distensor.core.config import ParallelConfig
@@ -438,7 +439,10 @@ class TrainingHarness(SyncTestHarness):
         return self._training_config.p2p_base_port + idx
 
     def _get_worker_manager(self, worker_id: str) -> ClientManager:
-        """Get or create a ClientManager for a worker."""
+        """Get or create a ClientManager for a worker.
+
+        Uses credentials when auth is enabled in config.
+        """
         if worker_id not in self._worker_managers:
             port = self._get_worker_host_port(worker_id)
             config = ClientConfig(
@@ -447,7 +451,16 @@ class TrainingHarness(SyncTestHarness):
                 max_retries=self._training_config.max_retries,
                 insecure=True,
             )
-            self._worker_managers[worker_id] = ClientManager(config=config)
+
+            # Load credentials if auth is enabled
+            credentials = None
+            if self._training_config.auth_enabled:
+                credentials = load_credentials(self._training_config.api_key)
+
+            self._worker_managers[worker_id] = ClientManager(
+                config=config,
+                credentials=credentials,
+            )
         return self._worker_managers[worker_id]
 
     def _get_worker_client(self, worker_id: str) -> WorkerClient:
@@ -455,7 +468,10 @@ class TrainingHarness(SyncTestHarness):
         return self._get_worker_manager(worker_id).worker
 
     def _get_p2p_manager(self, worker_id: str) -> ClientManager:
-        """Get or create a ClientManager for P2P communication with a worker."""
+        """Get or create a ClientManager for P2P communication with a worker.
+
+        Uses credentials when auth is enabled in config.
+        """
         if worker_id not in self._p2p_managers:
             port = self._get_p2p_host_port(worker_id)
             config = ClientConfig(
@@ -464,7 +480,16 @@ class TrainingHarness(SyncTestHarness):
                 max_retries=self._training_config.max_retries,
                 insecure=True,
             )
-            self._p2p_managers[worker_id] = ClientManager(config=config)
+
+            # Load credentials if auth is enabled
+            credentials = None
+            if self._training_config.auth_enabled:
+                credentials = load_credentials(self._training_config.api_key)
+
+            self._p2p_managers[worker_id] = ClientManager(
+                config=config,
+                credentials=credentials,
+            )
         return self._p2p_managers[worker_id]
 
     def _get_p2p_client(self, worker_id: str) -> P2PClient:

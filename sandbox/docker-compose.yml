@@ -13,6 +13,9 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    environment:
+      - DISTENSOR_AUTH_ENABLED=${DISTENSOR_AUTH_ENABLED:-0}
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)"]
       interval: 5s
@@ -35,6 +38,7 @@ services:
       - DP_RANK=0
       - TP_RANK=0
       - PP_STAGE=0
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50060:50052"
       - "50070:50053"
@@ -61,6 +65,7 @@ services:
       - DP_RANK=0
       - TP_RANK=1
       - PP_STAGE=0
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50061:50052"
       - "50071:50053"
@@ -87,6 +92,7 @@ services:
       - DP_RANK=0
       - TP_RANK=0
       - PP_STAGE=1
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50062:50052"
       - "50072:50053"
@@ -113,6 +119,7 @@ services:
       - DP_RANK=0
       - TP_RANK=1
       - PP_STAGE=1
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50063:50052"
       - "50073:50053"
@@ -139,6 +146,7 @@ services:
       - DP_RANK=1
       - TP_RANK=0
       - PP_STAGE=0
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50064:50052"
       - "50074:50053"
@@ -165,6 +173,7 @@ services:
       - DP_RANK=1
       - TP_RANK=1
       - PP_STAGE=0
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50065:50052"
       - "50075:50053"
@@ -191,6 +200,7 @@ services:
       - DP_RANK=1
       - TP_RANK=0
       - PP_STAGE=1
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50066:50052"
       - "50076:50053"
@@ -217,6 +227,7 @@ services:
       - DP_RANK=1
       - TP_RANK=1
       - PP_STAGE=1
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50067:50052"
       - "50077:50053"

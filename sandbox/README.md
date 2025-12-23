@@ -2,7 +2,13 @@
 
 Docker-based mesh emulator for 4D parallelism integration testing. Provides a coordinator + 8 workers with full gRPC services, P2P communication, network shaping, observability, and data pipeline integration.
 
+**Architecture:** The sandbox uses production `distensor` modules:
+- **Coordinator** → Wraps `distensor.hub.Hub` for node registry, job management, and sync coordination
+- **Workers** → Wraps `distensor.node.Node` for compute services, P2P, and model shard execution
+
 **Communication:** All sandbox components use `distensor.comm` for managed gRPC connections with automatic retry logic. See `distensor/comm/README.md` for the client API.
+
+**Authentication:** Optional API key authentication (disabled by default for open-source use). See [Authentication](#authentication) section.
 
 ## Quick Start
 
@@ -26,29 +32,56 @@ make sandbox-demo
 make sandbox-down
 ```
 
+### CLI Entry Points
+
+After installing distensor, you can run hub and node directly:
+
+```bash
+# Start a hub (coordinator)
+distensor-hub --port 50051 --no-auth
+
+# Start a node (worker)
+distensor-node --hub localhost:50051 --port 50052 --p2p-port 50053
+
+# With authentication
+distensor-hub --port 50051
+distensor-node --hub localhost:50051 --api-key dst_test_xxx...
+```
+
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                     Docker Compose                               │
-│  ┌──────────────────┐    ┌────────────────────────────────────┐ │
-│  │   Coordinator    │    │        8 Workers (2x2x2)           │ │
-│  │  + SyncService   │◄───│  + P2PService (port 50053)         │ │
-│  │  - AssignTopology│    │  + TensorBuffer                    │ │
-│  │  - GetTopology   │    │  + SyncEventLogger                 │ │
-│  │  - GetSyncEvents │    │  - ForwardMicrobatch               │ │
-│  └──────────────────┘    │  - BackwardMicrobatch              │ │
-│                          │  - SyncGradients                   │ │
-│                          └────────────────────────────────────┘ │
+│  ┌───────────────────────┐  ┌─────────────────────────────────┐ │
+│  │ Coordinator Container │  │      8 Worker Containers        │ │
+│  │                       │  │                                 │ │
+│  │  distensor.hub.Hub    │  │  distensor.node.Node            │ │
+│  │  ├─ NodeRegistry      │◄─│  ├─ ComputeServiceImpl          │ │
+│  │  ├─ JobRegistry       │  │  ├─ P2PServiceImpl              │ │
+│  │  ├─ SyncService       │  │  ├─ TensorBuffer                │ │
+│  │  ├─ CheckpointService │  │  ├─ ComputeBackend (CPU/CUDA)   │ │
+│  │  └─ HubAuthInterceptor│  │  └─ ModelShard                  │ │
+│  │      (optional)       │  │                                 │ │
+│  └───────────────────────┘  └─────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────┘
          ▲
-         │ distensor.comm (ClientManager)
+         │ distensor.comm (ClientManager + Credentials)
     ┌────┴─────┐
     │ Harness  │ ◄─── SyncTestHarness (uses SyncClient)
     │ Training │ ◄─── TrainingHarness (uses WorkerClient, P2PClient)
     │ Observer │ ◄─── SyncObserver
     └──────────┘
 ```
+
+### Integration with distensor Modules
+
+| Sandbox Component | Uses | Production Module |
+|-------------------|------|-------------------|
+| `CoordinatorServer` | wraps | `distensor.hub.Hub` |
+| `WorkerServer` | wraps | `distensor.node.Node` |
+| Harness connections | uses | `distensor.comm.ClientManager` |
+| Auth (when enabled) | uses | `distensor.auth.Credentials` |
 
 ## Worker Grid (2x2x2)
 
@@ -72,16 +105,16 @@ DP groups (vertical across stages): {w0,w2,w4,w6}, {w1,w3,w5,w7}
 ```
 sandbox/
 ├── coordinator/
-│   ├── server.py            # Main gRPC server
+│   ├── server.py            # CoordinatorServer wrapping distensor.hub.Hub
 │   ├── sync_service.py      # SyncService for 4D topology
 │   ├── mesh_service.py      # MeshService + WorkerRegistry
 │   ├── job_service.py       # JobService
 │   ├── training_service.py  # TrainingService (real computation)
 │   └── checkpoint_service.py# CheckpointService
 ├── worker/
-│   ├── server.py            # WorkerService + P2P (real forward/backward)
+│   ├── server.py            # WorkerServer wrapping distensor.node.Node
 │   └── model_shard.py       # ModelShard for holding nn.Module chunks
-├── harness.py               # Base test orchestration API
+├── harness.py               # Base test orchestration API (with auth_enabled)
 ├── sync_harness.py          # 4D sync test orchestration
 ├── training_harness.py      # Full distributed training orchestration
 ├── checkpoint_harness.py    # Checkpoint save/load testing
@@ -89,8 +122,9 @@ sandbox/
 ├── weights_harness.py       # Weight distribution testing
 ├── sync_observer.py         # Sync event observability
 ├── network.py               # Network shaping (tc/iptables)
-├── docker-compose.yml       # 8 workers (2x2x2)
-└── Dockerfile.*             # Container definitions
+├── docker-compose.yml       # 8 workers (2x2x2) with auth env vars
+├── Dockerfile.coordinator   # Uses distensor.hub entry point
+└── Dockerfile.worker        # Uses distensor.node entry point
 ```
 
 ## Python Harness API
@@ -703,23 +737,36 @@ Worker RPCs (in `sandbox/worker/server.py`):
 
 | Component | File | Key Classes/Functions |
 |-----------|------|----------------------|
+| **Hub (Coordinator)** | | |
+| Hub Server | `distensor/hub/server.py` | `Hub`, `HubConfig` |
+| Node Registry | `distensor/hub/registry/nodes.py` | `NodeRegistry` |
+| Hub Auth | `distensor/hub/services/auth.py` | `HubAuthInterceptor` |
+| **Node (Worker)** | | |
+| Node Server | `distensor/node/server.py` | `Node`, `NodeConfig` |
+| Compute Service | `distensor/node/services/compute.py` | `ComputeServiceImpl` |
+| P2P Service | `distensor/node/services/p2p.py` | `P2PServiceImpl` |
+| Model Shard | `distensor/node/shard.py` | `ModelShard`, `ForwardResult` |
+| Compute Backends | `distensor/node/compute/` | `CPUBackend`, `CUDABackend`, `MPSBackend` |
 | **Communication** | | |
 | Client Manager | `distensor/comm/grpc_client.py` | `ClientManager`, `ClientConfig` |
 | Sync Client | `distensor/comm/grpc_client.py` | `SyncClient` (topology, events) |
 | Worker Client | `distensor/comm/grpc_client.py` | `WorkerClient` (shards, commands, checkpoints) |
 | P2P Client | `distensor/comm/grpc_client.py` | `P2PClient` (tensor transfers) |
+| Credentials | `distensor/comm/security.py` | `Credentials`, `load_credentials()` |
 | Retry Logic | `distensor/comm/retry.py` | `RetryConfig`, `retry_call()` |
+| **Authentication** | | |
+| API Key | `distensor/auth/api_key.py` | `APIKey`, `load_api_key()` |
+| Interceptors | `distensor/auth/interceptor.py` | `create_auth_interceptors()` |
 | **Sandbox** | | |
-| Tensor Storage | `sandbox/worker/server.py` | `TensorBuffer` |
-| Forward/Backward | `sandbox/worker/server.py` | `_handle_forward/backward_microbatch()` |
-| P2P Service | `sandbox/worker/server.py` | `P2PServiceImpl` |
-| Harness API | `sandbox/sync_harness.py` | `SyncTestHarness` |
+| Coordinator | `sandbox/coordinator/server.py` | `CoordinatorServer` (wraps Hub) |
+| Worker | `sandbox/worker/server.py` | `WorkerServer` (wraps Node) |
+| Base Harness | `sandbox/harness.py` | `MeshHarness`, `HarnessConfig` |
+| Sync Harness | `sandbox/sync_harness.py` | `SyncTestHarness` |
 | Training Harness | `sandbox/training_harness.py` | `TrainingHarness`, `save_checkpoint()`, `load_checkpoint()` |
 | Checkpoint Harness | `sandbox/checkpoint_harness.py` | `CheckpointHarness`, `verify_checkpoint()` |
 | Weights Harness | `sandbox/weights_harness.py` | `WeightsHarness`, `TestLLMModel` |
 | Data Harness | `sandbox/data_harness.py` | `DataHarness`, `TestDataGenerator` |
 | Observer | `sandbox/sync_observer.py` | `SyncObserver`, `SyncMetrics` |
-| Event Logger | `sandbox/coordinator/sync_service.py` | `SyncEventLogger` |
 | **Sync** | | |
 | PP Transfer | `distensor/sync/pp_transfer.py` | `PPTransferExecutor` |
 | TP AllReduce | `distensor/sync/tp_sync.py` | `TPSyncExecutor` |
@@ -812,6 +859,17 @@ Worker RPCs (in `sandbox/worker/server.py`):
 
 **Note:** `DistributedCheckpointIntegrationTest` and `CoordinatorCheckpointServiceTest` require `SANDBOX_RUNNING=1`.
 
+### Auth Integration Tests (`test_auth_integration.py`)
+
+| Test Class | Coverage |
+|------------|----------|
+| `TestHarnessAuthConfig` | Auth config defaults and enabling |
+| `TestHubAuthConfig` | Hub auth_required configuration |
+| `TestWorkerAuthConfig` | Worker API key acceptance |
+| `TestAPIKeyParsing` | API key format validation |
+| `TestNodeWithAuth` | Node credentials loading |
+| `TestAuthWithDockerSandbox` | End-to-end auth with Docker (requires `SANDBOX_RUNNING=1`) |
+
 ### Running Tests
 
 ```bash
@@ -833,6 +891,65 @@ Host port mapping:
 - Worker 1: 50061 (worker), 50071 (P2P)
 - ... and so on
 
+## Authentication
+
+The sandbox supports optional API key authentication, disabled by default for open-source use.
+
+### Enabling Auth in Harness
+
+```python
+from sandbox.harness import HarnessConfig, MeshHarness
+from sandbox.sync_harness import SyncHarnessConfig, SyncTestHarness
+
+# Enable auth in config
+config = HarnessConfig(
+    auth_enabled=True,
+    api_key="dst_test_abcdefghijklmnopqrstuvwxyz012345",
+)
+
+# Harnesses will pass auth env vars to Docker and use credentials in clients
+with MeshHarness(config) as harness:
+    harness.up()  # Starts with DISTENSOR_AUTH_ENABLED=1
+```
+
+### API Key Format
+
+Valid API keys follow the pattern: `dst_<type>_<32 alphanumeric chars>`
+
+| Type | Usage |
+|------|-------|
+| `dst_live_...` | Production keys |
+| `dst_test_...` | Test/sandbox keys |
+| `dst_dev_...` | Development keys |
+
+### Running with Auth via Docker Compose
+
+```bash
+# Start with auth enabled
+DISTENSOR_AUTH_ENABLED=1 DISTENSOR_API_KEY=dst_test_xxx... docker compose up
+
+# Or via harness
+DISTENSOR_AUTH_ENABLED=1 DISTENSOR_API_KEY=dst_test_xxx... make sandbox-up
+```
+
+### Auth Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                      With Auth Enabled                           │
+│                                                                 │
+│  Harness                 Coordinator                Workers     │
+│  ┌──────┐               ┌──────────┐              ┌─────────┐  │
+│  │Config│─api_key──────►│Hub       │◄─api_key────│Node     │  │
+│  │      │               │+AuthInt  │              │+Creds   │  │
+│  └──┬───┘               └────┬─────┘              └────┬────┘  │
+│     │                        │                         │       │
+│     │ ClientManager          │ validate                │       │
+│     │ +Credentials           │ API key                 │       │
+│     └────────────────────────┴─────────────────────────┘       │
+└─────────────────────────────────────────────────────────────────┘
+```
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -842,3 +959,5 @@ Host port mapping:
 | `GPU_MEMORY_GB` | `40` | Simulated GPU memory |
 | `COORDINATOR_ENDPOINT` | - | Worker → Coordinator connection |
 | `DP_RANK`, `TP_RANK`, `PP_STAGE` | - | Worker's 4D position |
+| `DISTENSOR_AUTH_ENABLED` | `0` | Set to `1` to enable authentication |
+| `DISTENSOR_API_KEY` | - | API key for authentication (when enabled) |

@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from distensor.comm import ClientConfig, ClientManager, SyncClient
+from distensor.comm import ClientConfig, ClientManager, SyncClient, load_credentials
 from distensor.proto import (
     AssignTopologyRequest,
     GetSyncEventsRequest,
@@ -72,7 +72,10 @@ class SyncTestHarness(MeshHarness):
         self._event_lock = threading.Lock()
 
     def _get_client_manager(self) -> ClientManager:
-        """Get or create ClientManager for coordinator connection."""
+        """Get or create ClientManager for coordinator connection.
+
+        Uses credentials when auth is enabled in config.
+        """
         if self._client_manager is None:
             endpoint = self.coordinator_endpoint()
             client_config = ClientConfig(
@@ -81,7 +84,16 @@ class SyncTestHarness(MeshHarness):
                 max_retries=self._sync_config.max_retries,
                 insecure=True,
             )
-            self._client_manager = ClientManager(config=client_config)
+
+            # Load credentials if auth is enabled
+            credentials = None
+            if self._sync_config.auth_enabled:
+                credentials = load_credentials(self._sync_config.api_key)
+
+            self._client_manager = ClientManager(
+                config=client_config,
+                credentials=credentials,
+            )
         return self._client_manager
 
     def _get_sync_client(self) -> SyncClient:

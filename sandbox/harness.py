@@ -16,6 +16,21 @@ if TYPE_CHECKING:
 
 @dataclass
 class HarnessConfig:
+    """Configuration for MeshHarness.
+
+    Attributes:
+        compose_file: Path to docker-compose.yml.
+        project_name: Docker Compose project name.
+        coordinator_port: Port for the coordinator/hub.
+        default_workers: Default number of workers to start.
+        startup_timeout: Maximum time to wait for containers to start.
+        health_check_interval: Interval between health checks.
+        use_existing: Use existing containers if already running.
+        use_scale: Use --scale flag for workers.
+        auth_enabled: Enable API key authentication (default: False for open-source).
+        api_key: API key to use when auth is enabled.
+    """
+
     compose_file: Path = field(default_factory=lambda: Path(__file__).parent / "docker-compose.yml")
     project_name: str = "distensor_sandbox"
     coordinator_port: int = 50051
@@ -24,6 +39,8 @@ class HarnessConfig:
     health_check_interval: float = 0.5
     use_existing: bool = True  # Use existing containers if already running
     use_scale: bool = True  # Use --scale flag (False for explicit worker services)
+    auth_enabled: bool = False  # Disabled by default for open-source use
+    api_key: str | None = None  # API key for testing with auth
 
 
 class MeshHarness:
@@ -47,6 +64,11 @@ class MeshHarness:
             return False
 
     def up(self, workers: int | None = None) -> None:
+        """Start the sandbox containers.
+
+        Args:
+            workers: Number of workers to start. Uses default if not specified.
+        """
         # Check if containers already running
         if self._config.use_existing and self._containers_running():
             self._running = True
@@ -71,7 +93,18 @@ class MeshHarness:
         if self._config.use_scale:
             cmd.extend(["--scale", f"worker={workers}"])
 
-        subprocess.run(cmd, check=True, capture_output=True)
+        # Set up environment for auth
+        import os
+
+        env = os.environ.copy()
+        if self._config.auth_enabled:
+            env["DISTENSOR_AUTH_ENABLED"] = "1"
+            if self._config.api_key:
+                env["DISTENSOR_API_KEY"] = self._config.api_key
+        else:
+            env["DISTENSOR_AUTH_ENABLED"] = "0"
+
+        subprocess.run(cmd, check=True, capture_output=True, env=env)
         self._running = True
         self._started_by_us = True
 
