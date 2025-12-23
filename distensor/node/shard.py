@@ -310,12 +310,14 @@ class ModelShard:
             raise RuntimeError(f"No saved activations for micro_batch {micro_batch_id}")
 
         # Backward pass
-        if not self.metadata.is_last_stage:
-            # Intermediate stage - backward with grad_output
-            if grad_output is None:
-                raise RuntimeError("grad_output required for non-final stage")
+        if grad_output is not None:
+            # Have grad_output from downstream - use it for backward
             grad_output = grad_output.to(self._device)
             output.backward(grad_output)
+        elif not self.metadata.is_last_stage:
+            # Intermediate stage without grad_output - error
+            raise RuntimeError("grad_output required for non-final stage")
+        # else: final stage without grad_output - loss backward already done in forward
 
         # Get gradient w.r.t. input (to send to previous stage)
         grad_input = input_tensor.grad

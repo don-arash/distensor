@@ -44,6 +44,7 @@ from distensor.data import (
     LocalStreamManager,
     StreamManager,
 )
+from distensor.nn import DistributedModel
 from distensor.proto import (
     BackwardMicrobatch,
     ForwardMicrobatch,
@@ -62,13 +63,12 @@ from distensor.weights import (
     create_shard_files,
 )
 from sandbox.sync_harness import SyncHarnessConfig, SyncTestHarness
-from sandbox.worker.model_shard import serialize_tensor
+from sandbox.worker.model_shard import deserialize_tensor, serialize_tensor
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from distensor.checkpoint import CheckpointManifest
-    from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
     from distensor.proto import SyncWorkerPosition
     from sandbox.checkpoint_harness import CheckpointVerificationResult
@@ -496,7 +496,7 @@ class TrainingHarness(SyncTestHarness):
         """Get P2PClient for a specific worker."""
         return self._get_p2p_manager(worker_id).p2p
 
-    def _serialize_model_shard(self, model: DistributedModel) -> bytes:
+    def _serialize_model_shard(self, model: DistributedModel | nn.Module) -> bytes:
         """Serialize model state for transfer to workers.
 
         Serializes the underlying module directly so workers can load it
@@ -504,9 +504,72 @@ class TrainingHarness(SyncTestHarness):
         """
         buffer = io.BytesIO()
         # Serialize the actual module so workers can load it directly
-        # Access the underlying nn.Module from DistributedModel
-        torch.save(model._model, buffer)
+        if isinstance(model, DistributedModel):
+            torch.save(model._model, buffer)
+        else:
+            torch.save(model, buffer)
         return buffer.getvalue()
+
+    def _extract_stage_module(
+        self,
+        model: DistributedModel,
+        stage_id: int,
+    ) -> nn.Module:
+        """Extract a sub-module containing only layers for a specific stage.
+
+        Args:
+            model: DistributedModel with stage_mapping
+            stage_id: Pipeline stage to extract
+
+        Returns:
+            nn.Sequential containing only the layers for this stage
+        """
+        stage_modules = model.stage_mapping.get_modules_for_stage(stage_id)
+        base_module = model._model
+
+        # For nn.Sequential, extract by index
+        if isinstance(base_module, nn.Sequential):
+            layers = []
+            for name in stage_modules:
+                # Handle numeric indices for Sequential
+                if name.isdigit():
+                    idx = int(name)
+                    if idx < len(base_module):
+                        layers.append(base_module[idx])
+                else:
+                    # Try to get named child
+                    if hasattr(base_module, name):
+                        layers.append(getattr(base_module, name))
+            return nn.Sequential(*layers)
+
+        # For other modules, create a ModuleDict-based container
+        extracted = nn.ModuleDict()
+        for name in stage_modules:
+            parts = name.split(".")
+            module = base_module
+            for part in parts:
+                if hasattr(module, part):
+                    module = getattr(module, part)
+                elif hasattr(module, "__getitem__") and part.isdigit():
+                    module = module[int(part)]
+                else:
+                    break
+            else:
+                extracted[name.replace(".", "_")] = module
+
+        # Wrap in a sequential-like container for forward pass
+        class StageModule(nn.Module):
+            def __init__(self, modules: nn.ModuleDict):
+                super().__init__()
+                self.modules_dict = modules
+                self._module_list = list(modules.values())
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                for module in self._module_list:
+                    x = module(x)
+                return x
+
+        return StageModule(extracted)
 
     def load_model(
         self,
@@ -517,14 +580,10 @@ class TrainingHarness(SyncTestHarness):
 
         Distributes the model across workers according to the current
         topology assignment. Each worker receives the shard for its
-        pipeline stage.
-
-        Note: When loading a non-partitioned model (same model to all workers),
-        all workers are marked as stage 0 since they all have the complete model
-        which starts with input-processing layers (e.g., embedding).
+        pipeline stage based on the model's stage_mapping.
 
         Args:
-            model: DistributedModel to distribute
+            model: DistributedModel to distribute (with stage_mapping for PP)
             job_id: Job ID (uses current topology's job_id if not provided)
 
         Returns:
@@ -541,28 +600,70 @@ class TrainingHarness(SyncTestHarness):
         self._model_ref = model
         self._loaded_shards.clear()
 
-        # Serialize model state once
-        model_state = self._serialize_model_shard(model)
-        param_count = sum(p.numel() for p in model.parameters())
-        param_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
+        pp_degree = self._current_topology.pp
 
-        # Send shards to workers - all get stage 0 since same model
+        # Check if model has stage_mapping for pipeline parallelism
+        has_stage_mapping = (
+            hasattr(model, "stage_mapping")
+            and model.stage_mapping is not None
+            and model.stage_mapping.num_stages == pp_degree
+        )
+
+        if pp_degree > 1 and not has_stage_mapping:
+            logger.warning(
+                f"Loading model with pp={pp_degree} topology but model has no "
+                f"matching stage_mapping (or num_stages != {pp_degree}). "
+                "All workers will run stage 0. Use DistributedModel with "
+                "proper StageMapping for pipeline parallelism."
+            )
+
+        # Pre-serialize stage modules for each PP stage
+        stage_modules: dict[int, bytes] = {}
+        stage_params: dict[int, tuple[int, int]] = {}  # (param_count, param_bytes)
+
+        if has_stage_mapping:
+            for stage_id in range(pp_degree):
+                stage_module = self._extract_stage_module(model, stage_id)
+                stage_modules[stage_id] = self._serialize_model_shard(stage_module)
+                param_count = sum(p.numel() for p in stage_module.parameters())
+                param_bytes = sum(p.numel() * p.element_size() for p in stage_module.parameters())
+                stage_params[stage_id] = (param_count, param_bytes)
+        else:
+            # Non-partitioned: all get full model at stage 0
+            stage_modules[0] = self._serialize_model_shard(model)
+            param_count = sum(p.numel() for p in model.parameters())
+            param_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
+            stage_params[0] = (param_count, param_bytes)
+
         for worker_pos in self._current_topology.workers:
             worker_id = worker_pos.worker_id
-            # All workers get stage 0 when loading non-partitioned model
-            stage_id = 0
 
-            is_first_stage = True  # All workers have first stage model
-            is_last_stage = True  # All workers also have last stage (complete model)
+            if has_stage_mapping:
+                stage_id = worker_pos.pp_stage
+                is_first_stage = stage_id == 0
+                is_last_stage = stage_id == pp_degree - 1
+            else:
+                stage_id = 0
+                is_first_stage = True
+                is_last_stage = True
 
-            # Send shard to worker via gRPC using WorkerClient
+            model_state = stage_modules[stage_id]
+            param_count, param_bytes = stage_params[stage_id]
+
+            # Get layer names for this stage
+            if has_stage_mapping:
+                layer_names = list(model.stage_mapping.get_modules_for_stage(stage_id))
+            else:
+                layer_names = [name for name, _ in model.named_parameters()]
+
+            # Send shard to worker via gRPC
             if self._training_config.use_real_workers:
                 try:
                     client = self._get_worker_client(worker_id)
                     request = LoadShardRequest(
                         job_id=JobId(uuid=job_id),
                         stage_id=stage_id,
-                        layer_names=[name for name, _ in model.named_parameters()],
+                        layer_names=layer_names,
                         model_state=model_state,
                         is_first_stage=is_first_stage,
                         is_last_stage=is_last_stage,
@@ -1096,9 +1197,35 @@ class TrainingHarness(SyncTestHarness):
 
         forward_ms = (time.time() - forward_start) * 1000
 
+        # Compute loss and initial gradients locally from final stage output
+        # Workers don't receive labels, so we compute loss here and send grad_output
+        if current_activations and pp_stages > 1:
+            final_output = deserialize_tensor(current_activations, "cpu")
+            final_output.requires_grad_(True)
+
+            # Compute loss locally
+            if final_output.dim() > 1 and final_output.size(-1) > 1:
+                loss_fn = nn.CrossEntropyLoss()
+                if final_output.dim() == 3:
+                    _batch, _seq, vocab = final_output.shape
+                    loss_tensor = loss_fn(final_output.view(-1, vocab), labels.view(-1))
+                else:
+                    loss_tensor = loss_fn(final_output, labels)
+            else:
+                loss_fn = nn.MSELoss()
+                loss_tensor = loss_fn(final_output.squeeze(), labels.float())
+
+            loss = float(loss_tensor.item())
+
+            # Compute gradient w.r.t. output
+            loss_tensor.backward()
+            grad_output = final_output.grad
+            current_grads = serialize_tensor(grad_output) if grad_output is not None else b""
+        else:
+            current_grads = b""
+
         # 3. BACKWARD PASS through pipeline stages (reverse order)
         backward_start = time.time()
-        current_grads = b""  # Empty for last stage (uses loss gradient)
         stage_backward_times: dict[int, float] = {}
 
         for stage in range(pp_stages - 1, -1, -1):
