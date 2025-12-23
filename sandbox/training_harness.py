@@ -519,6 +519,10 @@ class TrainingHarness(SyncTestHarness):
         topology assignment. Each worker receives the shard for its
         pipeline stage.
 
+        Note: When loading a non-partitioned model (same model to all workers),
+        all workers are marked as stage 0 since they all have the complete model
+        which starts with input-processing layers (e.g., embedding).
+
         Args:
             model: DistributedModel to distribute
             job_id: Job ID (uses current topology's job_id if not provided)
@@ -537,20 +541,19 @@ class TrainingHarness(SyncTestHarness):
         self._model_ref = model
         self._loaded_shards.clear()
 
-        pp_stages = self._current_topology.pp
-
         # Serialize model state once
         model_state = self._serialize_model_shard(model)
         param_count = sum(p.numel() for p in model.parameters())
         param_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
 
-        # Send shards to workers
+        # Send shards to workers - all get stage 0 since same model
         for worker_pos in self._current_topology.workers:
             worker_id = worker_pos.worker_id
-            stage_id = worker_pos.pp_stage
+            # All workers get stage 0 when loading non-partitioned model
+            stage_id = 0
 
-            is_first_stage = stage_id == 0
-            is_last_stage = stage_id == pp_stages - 1
+            is_first_stage = True  # All workers have first stage model
+            is_last_stage = True  # All workers also have last stage (complete model)
 
             # Send shard to worker via gRPC using WorkerClient
             if self._training_config.use_real_workers:
@@ -576,6 +579,7 @@ class TrainingHarness(SyncTestHarness):
                     )
                 except CommunicationError as e:
                     logger.warning(f"Communication error loading shard to {worker_id}: {e}")
+                    continue
 
             # Record shard info
             shard_info = ShardInfo(
@@ -705,6 +709,7 @@ class TrainingHarness(SyncTestHarness):
                     )
                 else:
                     logger.warning(f"Failed to load weights to {worker_id}: {load_result.errors}")
+                    continue
             else:
                 # Local simulation - load directly
                 load_result = loader.load_into_model(
@@ -1026,7 +1031,16 @@ class TrainingHarness(SyncTestHarness):
         # 1. Zero gradients
         optimizer.zero_grad()
 
-        pp_stages = self._current_topology.pp if self._current_topology else 1
+        # Determine actual pp_stages based on loaded shards
+        # If all shards are at stage 0 (non-partitioned model), use pp=1
+        topology_pp = self._current_topology.pp if self._current_topology else 1
+        max_loaded_stage = max((s.stage_id for s in self._loaded_shards.values()), default=0)
+        pp_stages = max_loaded_stage + 1 if max_loaded_stage > 0 else 1
+        if pp_stages < topology_pp:
+            logger.debug(
+                f"Using pp_stages={pp_stages} (loaded shards) instead of "
+                f"topology pp={topology_pp} (model not partitioned)"
+            )
         micro_batch_id = self._current_step
 
         # 2. FORWARD PASS through pipeline stages
@@ -1041,6 +1055,10 @@ class TrainingHarness(SyncTestHarness):
             stage_workers = self._get_workers_by_stage(stage)
             workers_by_stage[stage] = []
 
+            # All workers at the same stage receive the same input (TP replicas)
+            stage_input = current_activations
+            stage_output = None
+
             for worker_pos in stage_workers:
                 worker_id = worker_pos.worker_id
                 shard_info = self._loaded_shards.get(worker_id)
@@ -1053,20 +1071,26 @@ class TrainingHarness(SyncTestHarness):
 
                 result = self._execute_forward_on_worker(
                     worker_id=worker_id,
-                    input_data=current_activations,
+                    input_data=stage_input,  # All workers at same stage get same input
                     micro_batch_id=micro_batch_id,
                     source_stage=stage - 1 if stage > 0 else -1,
                     target_stage=stage,
                 )
 
                 if result["success"]:
-                    current_activations = result["output_data"]
+                    # Use first successful output (TP replicas produce equivalent outputs)
+                    if stage_output is None:
+                        stage_output = result["output_data"]
 
                     # Get loss from last stage
                     if shard_info.is_last_stage:
                         # Loss is computed inside worker, we need to retrieve it
                         # For now, compute locally for accurate loss tracking
                         pass
+
+            # Update activations for next stage only after all workers complete
+            if stage_output is not None:
+                current_activations = stage_output
 
             stage_forward_times[stage] = (time.time() - stage_start) * 1000
 
@@ -1081,19 +1105,33 @@ class TrainingHarness(SyncTestHarness):
             stage_start = time.time()
             stage_workers = self._get_workers_by_stage(stage)
 
+            # All workers at the same stage receive the same grad input (TP replicas)
+            stage_grad_input = current_grads
+            stage_grad_output = None
+
             for worker_pos in stage_workers:
                 worker_id = worker_pos.worker_id
+                shard_info = self._loaded_shards.get(worker_id)
+
+                if shard_info is None:
+                    continue
 
                 result = self._execute_backward_on_worker(
                     worker_id=worker_id,
-                    grad_data=current_grads,
+                    grad_data=stage_grad_input,  # All workers at same stage get same grad
                     micro_batch_id=micro_batch_id,
                     source_stage=stage + 1 if stage < pp_stages - 1 else -1,
                     target_stage=stage,
                 )
 
-                if result["success"]:
-                    current_grads = result["output_data"]
+                if result["success"]:  # noqa: SIM102
+                    # Use first successful output (TP replicas produce equivalent grads)
+                    if stage_grad_output is None:
+                        stage_grad_output = result["output_data"]
+
+            # Update grads for previous stage only after all workers complete
+            if stage_grad_output is not None:
+                current_grads = stage_grad_output
 
             stage_backward_times[stage] = (time.time() - stage_start) * 1000
 

@@ -228,8 +228,10 @@ class ModelShard:
         if labels is not None:
             labels = labels.to(self._device)
 
-        # Enable gradient tracking
-        input_tensor.requires_grad_(True)
+        # Enable gradient tracking only for float tensors
+        # Integer inputs (e.g., token IDs for first stage) can't require gradients
+        if input_tensor.is_floating_point():
+            input_tensor.requires_grad_(True)
 
         # Save input for backward pass
         self._saved_activations[micro_batch_id] = input_tensor
