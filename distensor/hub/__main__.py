@@ -2,7 +2,6 @@
 
 import argparse
 import logging
-import sys
 
 from distensor.hub.config import HubConfig
 from distensor.hub.server import Hub
