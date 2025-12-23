@@ -150,6 +150,15 @@ class ModelShard:
         buffer = io.BytesIO(data)
         payload = torch.load(buffer, map_location=self._device, weights_only=False)
 
+        # Handle direct module serialization
+        if isinstance(payload, nn.Module):
+            self._module = payload.to(self._device)
+            self._update_metadata()
+            logger.info(
+                f"Loaded shard stage={self._metadata.stage_id} params={self._metadata.param_count}"
+            )
+            return
+
         # Payload contains both module and metadata
         if isinstance(payload, dict) and "state_dict" in payload:
             state_dict = payload["state_dict"]

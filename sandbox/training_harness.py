@@ -497,16 +497,15 @@ class TrainingHarness(SyncTestHarness):
         return self._get_p2p_manager(worker_id).p2p
 
     def _serialize_model_shard(self, model: DistributedModel) -> bytes:
-        """Serialize model state for transfer to workers."""
-        state_dict = model.state_dict()
+        """Serialize model state for transfer to workers.
+
+        Serializes the underlying module directly so workers can load it
+        without needing to reconstruct the architecture.
+        """
         buffer = io.BytesIO()
-        torch.save(
-            {
-                "state_dict": state_dict,
-                "module_class": model.__class__.__name__,
-            },
-            buffer,
-        )
+        # Serialize the actual module so workers can load it directly
+        # Access the underlying nn.Module from DistributedModel
+        torch.save(model._model, buffer)
         return buffer.getvalue()
 
     def load_model(
