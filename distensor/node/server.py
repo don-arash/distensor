@@ -1,0 +1,493 @@
+"""Node gRPC server implementation."""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import signal
+import threading
+import uuid
+from concurrent import futures
+from typing import TYPE_CHECKING
+
+import grpc
+
+from distensor.comm import (
+    ClientConfig,
+    ClientManager,
+    Credentials,
+    P2PConfig,
+    P2PManager,
+    load_credentials,
+)
+from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
+from distensor.node.config import NodeConfig
+from distensor.node.services.compute import ComputeServiceImpl
+from distensor.node.services.p2p import P2PServiceImpl, SyncEventLogger
+from distensor.proto.services_pb2_grpc import (
+    add_P2PServiceServicer_to_server,
+    add_WorkerServiceServicer_to_server,
+)
+
+if TYPE_CHECKING:
+    from distensor.node.shard import ModelShard
+
+logger = logging.getLogger(__name__)
+
+
+class TensorBuffer:
+    """Thread-safe buffer for tensor data during sync operations.
+
+    Provides storage and retrieval of activations and gradients
+    during P2P tensor transfers between nodes.
+    """
+
+    def __init__(self) -> None:
+        """Initialize tensor buffer."""
+        self._lock = threading.Lock()
+        self._activations: dict[str, bytes] = {}
+        self._gradients: dict[str, bytes] = {}
+        self._allreduce_chunks: dict[str, list[bytes]] = {}
+        self._conditions: dict[str, threading.Condition] = {}
+
+    def _get_condition(self, key: str) -> threading.Condition:
+        """Get or create a condition variable for a key.
+
+        Args:
+            key: Key for the condition variable.
+
+        Returns:
+            Threading condition for the key.
+        """
+        with self._lock:
+            if key not in self._conditions:
+                self._conditions[key] = threading.Condition()
+            return self._conditions[key]
+
+    def store_activation(self, sync_id: str, data: bytes) -> None:
+        """Store activation data.
+
+        Args:
+            sync_id: Sync operation ID.
+            data: Activation tensor bytes.
+        """
+        cond = self._get_condition(f"act_{sync_id}")
+        with cond:
+            self._activations[sync_id] = data
+            cond.notify_all()
+
+    def get_activation(self, sync_id: str, timeout: float = 30.0) -> bytes | None:
+        """Get activation data, waiting if necessary.
+
+        Args:
+            sync_id: Sync operation ID.
+            timeout: Maximum time to wait in seconds.
+
+        Returns:
+            Activation tensor bytes or None if timeout.
+        """
+        cond = self._get_condition(f"act_{sync_id}")
+        with cond:
+            if sync_id not in self._activations:
+                cond.wait(timeout)
+            return self._activations.pop(sync_id, None)
+
+    def store_gradient(self, sync_id: str, data: bytes) -> None:
+        """Store gradient data.
+
+        Args:
+            sync_id: Sync operation ID.
+            data: Gradient tensor bytes.
+        """
+        cond = self._get_condition(f"grad_{sync_id}")
+        with cond:
+            self._gradients[sync_id] = data
+            cond.notify_all()
+
+    def get_gradient(self, sync_id: str, timeout: float = 30.0) -> bytes | None:
+        """Get gradient data, waiting if necessary.
+
+        Args:
+            sync_id: Sync operation ID.
+            timeout: Maximum time to wait in seconds.
+
+        Returns:
+            Gradient tensor bytes or None if timeout.
+        """
+        cond = self._get_condition(f"grad_{sync_id}")
+        with cond:
+            if sync_id not in self._gradients:
+                cond.wait(timeout)
+            return self._gradients.pop(sync_id, None)
+
+    def add_allreduce_chunk(self, sync_id: str, data: bytes) -> None:
+        """Add a chunk for allreduce.
+
+        Args:
+            sync_id: Sync operation ID.
+            data: Tensor chunk bytes.
+        """
+        with self._lock:
+            if sync_id not in self._allreduce_chunks:
+                self._allreduce_chunks[sync_id] = []
+            self._allreduce_chunks[sync_id].append(data)
+
+    def get_allreduce_chunks(self, sync_id: str) -> list[bytes]:
+        """Get all chunks for allreduce.
+
+        Args:
+            sync_id: Sync operation ID.
+
+        Returns:
+            List of tensor chunk bytes.
+        """
+        with self._lock:
+            return self._allreduce_chunks.pop(sync_id, [])
+
+
+class Node:
+    """disTensor compute node.
+
+    A compute node in the mesh that:
+    - Connects to the hub and registers itself
+    - Receives and holds model shards
+    - Executes forward/backward passes
+    - Participates in P2P tensor transfers
+
+    Uses distensor.comm for:
+    - ClientManager for hub communication
+    - P2PManager for peer-to-peer tensor transfers with NAT traversal
+    - Credentials for authentication
+    - TLSConfig for secure connections
+
+    Example:
+        node = Node(NodeConfig(hub_endpoint="localhost:50051"))
+        node.start()
+        node.wait_for_termination()
+    """
+
+    def __init__(self, config: NodeConfig | None = None) -> None:
+        """Initialize the node.
+
+        Args:
+            config: Node configuration.
+        """
+        self._config = config or NodeConfig()
+        self._node_id = self._config.node_id or f"node_{uuid.uuid4().hex[:8]}"
+
+        # Load credentials from config, env, or file
+        self._credentials: Credentials | None = load_credentials(self._config.api_key)
+
+        # Detect compute backend
+        self._backend = self._detect_backend()
+
+        # Shared resources
+        self._buffer = TensorBuffer()
+        self._shards: dict[str, ModelShard] = {}
+        self._event_logger = SyncEventLogger(self._node_id)
+
+        # P2P manager for peer connections with NAT traversal
+        p2p_config = self._config.p2p_config or P2PConfig()
+        self._p2p_manager = P2PManager(p2p_config)
+
+        # Services
+        self._compute_service = ComputeServiceImpl(
+            node_id=self._node_id,
+            buffer=self._buffer,
+            shards=self._shards,
+            device=str(self._backend.device),
+        )
+        self._p2p_service = P2PServiceImpl(
+            node_id=self._node_id,
+            buffer=self._buffer,
+            event_logger=self._event_logger,
+        )
+
+        # gRPC servers
+        self._server = self._create_server()
+        self._p2p_server = self._create_p2p_server()
+
+        # Hub connection via ClientManager
+        self._hub_client: ClientManager | None = None
+
+        # Control
+        self._stop_event = threading.Event()
+        self._heartbeat_thread: threading.Thread | None = None
+
+    def _detect_backend(self):
+        """Detect and initialize compute backend.
+
+        Returns:
+            Compute backend instance.
+        """
+        device = self._config.device
+        if device == "auto":
+            return detect_backend()
+
+        if device == "cuda":
+            return CUDABackend(device_index=self._config.device_index)
+        elif device == "mps":
+            return MPSBackend()
+        else:
+            return CPUBackend()
+
+    def _create_server(self) -> grpc.Server:
+        """Create the main gRPC server.
+
+        Returns:
+            Configured gRPC server.
+        """
+        server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
+        add_WorkerServiceServicer_to_server(self._compute_service, server)
+        server.add_insecure_port(f"[::]:{self._config.port}")
+        return server
+
+    def _create_p2p_server(self) -> grpc.Server:
+        """Create the P2P gRPC server.
+
+        Returns:
+            Configured gRPC server.
+        """
+        server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+        add_P2PServiceServicer_to_server(self._p2p_service, server)
+        server.add_insecure_port(f"[::]:{self._config.p2p_port}")
+        return server
+
+    @property
+    def node_id(self) -> str:
+        """Get the node ID."""
+        return self._node_id
+
+    @property
+    def backend(self):
+        """Get the compute backend."""
+        return self._backend
+
+    @property
+    def shards(self) -> dict[str, ModelShard]:
+        """Get loaded model shards."""
+        return self._shards
+
+    @property
+    def compute_service(self) -> ComputeServiceImpl:
+        """Get the compute service."""
+        return self._compute_service
+
+    @property
+    def event_logger(self) -> SyncEventLogger:
+        """Get the sync event logger."""
+        return self._event_logger
+
+    @property
+    def p2p_manager(self) -> P2PManager:
+        """Get the P2P connection manager for peer connections."""
+        return self._p2p_manager
+
+    @property
+    def credentials(self) -> Credentials | None:
+        """Get the authentication credentials."""
+        return self._credentials
+
+    def start(self) -> None:
+        """Start the node."""
+        # Apply memory fraction if configured
+        if self._config.gpu_memory_fraction < 1.0:
+            self._backend.set_memory_fraction(self._config.gpu_memory_fraction)
+
+        # Start gRPC servers
+        self._server.start()
+        self._p2p_server.start()
+        logger.info(
+            f"Node {self._node_id} started on port {self._config.port}, "
+            f"P2P port {self._config.p2p_port}, "
+            f"backend {self._backend.__class__.__name__}"
+        )
+
+        # Connect to hub
+        self._connect_to_hub()
+
+        # Start heartbeat thread
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            daemon=True,
+        )
+        self._heartbeat_thread.start()
+
+    def _connect_to_hub(self) -> None:
+        """Connect to the hub and register using ClientManager from distensor.comm."""
+        try:
+            # Build client config with TLS and credentials
+            client_config = ClientConfig(
+                endpoint=self._config.hub_endpoint,
+                timeout_seconds=30.0,
+                tls_config=self._config.tls_config,
+                insecure=self._config.insecure,
+            )
+
+            self._hub_client = ClientManager(
+                config=client_config,
+                credentials=self._credentials,
+            )
+
+            # Log connection info
+            tls_status = "insecure" if self._config.insecure else "TLS"
+            auth_status = "authenticated" if self._credentials else "unauthenticated"
+            logger.info(
+                f"Connected to hub at {self._config.hub_endpoint} ({tls_status}, {auth_status})"
+            )
+
+            # TODO: Register with hub via MeshService.RegisterNode RPC
+            # This would send node capabilities (device, memory, etc.)
+
+        except Exception as e:
+            logger.warning(f"Failed to connect to hub: {e}")
+
+    def _heartbeat_loop(self) -> None:
+        """Send periodic heartbeats to hub."""
+        while not self._stop_event.is_set():
+            if self._hub_client is not None:
+                try:
+                    # TODO: Send heartbeat via appropriate RPC
+                    # self._hub_client.mesh.heartbeat(...)
+                    pass
+                except Exception as e:
+                    logger.warning(f"Heartbeat failed: {e}")
+
+            self._stop_event.wait(self._config.heartbeat_interval_seconds)
+
+    def stop(self, grace: float = 5.0) -> None:
+        """Stop the node.
+
+        Args:
+            grace: Grace period for ongoing operations.
+        """
+        logger.info(f"Stopping node {self._node_id}...")
+        self._stop_event.set()
+
+        # Close hub connection (uses ClientManager from distensor.comm)
+        if self._hub_client is not None:
+            with contextlib.suppress(Exception):
+                # TODO: Unregister from hub
+                self._hub_client.close()
+
+        # Close P2P connections (uses P2PManager from distensor.comm)
+        self._p2p_manager.close_all()
+
+        # Stop servers
+        self._server.stop(grace)
+        self._p2p_server.stop(grace)
+        logger.info(f"Node {self._node_id} stopped")
+
+    def wait_for_termination(self) -> None:
+        """Block until the node is stopped."""
+        self._stop_event.wait()
+
+
+def main() -> None:
+    """CLI entry point for distensor-node."""
+    import argparse
+    import os
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    parser = argparse.ArgumentParser(description="disTensor Node - Compute Node")
+    parser.add_argument(
+        "--hub",
+        type=str,
+        default="localhost:50051",
+        help="Hub endpoint (default: localhost:50051)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=50052,
+        help="Compute service port (default: 50052)",
+    )
+    parser.add_argument(
+        "--p2p-port",
+        type=int,
+        default=50053,
+        help="P2P service port (default: 50053)",
+    )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="auto",
+        choices=["auto", "cuda", "mps", "cpu"],
+        help="Compute device (default: auto)",
+    )
+    parser.add_argument(
+        "--node-id",
+        type=str,
+        default=None,
+        help="Node ID (default: auto-generated)",
+    )
+    parser.add_argument(
+        "--gpu-memory-fraction",
+        type=float,
+        default=0.9,
+        help="GPU memory fraction to use (default: 0.9)",
+    )
+    parser.add_argument(
+        "--tls-cert",
+        type=str,
+        default=None,
+        help="Path to TLS client certificate",
+    )
+    parser.add_argument(
+        "--tls-ca",
+        type=str,
+        default=None,
+        help="Path to TLS CA certificate",
+    )
+    parser.add_argument(
+        "--api-key",
+        type=str,
+        default=os.environ.get("DISTENSOR_API_KEY"),
+        help="API key for authentication (or set DISTENSOR_API_KEY env)",
+    )
+    args = parser.parse_args()
+
+    # Build config using from_tls_paths if TLS paths provided
+    if args.tls_cert or args.tls_ca:
+        config = NodeConfig.from_tls_paths(
+            hub_endpoint=args.hub,
+            cert_path=args.tls_cert,
+            ca_path=args.tls_ca,
+            port=args.port,
+            p2p_port=args.p2p_port,
+            device=args.device,
+            node_id=args.node_id,
+            gpu_memory_fraction=args.gpu_memory_fraction,
+            api_key=args.api_key,
+        )
+    else:
+        config = NodeConfig(
+            hub_endpoint=args.hub,
+            port=args.port,
+            p2p_port=args.p2p_port,
+            device=args.device,
+            node_id=args.node_id,
+            gpu_memory_fraction=args.gpu_memory_fraction,
+            api_key=args.api_key,
+        )
+
+    node = Node(config)
+
+    def handle_signal(signum, frame):
+        del signum, frame
+        node.stop()
+
+    signal.signal(signal.SIGINT, handle_signal)
+    signal.signal(signal.SIGTERM, handle_signal)
+
+    node.start()
+    logger.info("Node ready. Press Ctrl+C to stop.")
+    node.wait_for_termination()
+
+
+if __name__ == "__main__":
+    main()

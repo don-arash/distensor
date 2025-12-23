@@ -1,0 +1,106 @@
+"""Node configuration."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from distensor.comm import P2PConfig, TLSConfig
+
+
+@dataclass(frozen=True)
+class NodeConfig:
+    """Configuration for a disTensor compute node.
+
+    Attributes:
+        hub_endpoint: Hub address to connect to (host:port).
+        node_id: Unique identifier for this node. Auto-generated if not provided.
+        port: Port for the gRPC compute service.
+        p2p_port: Port for P2P tensor transfers.
+        device: Compute device ("auto", "cuda", "mps", "cpu").
+        device_index: GPU index if multiple GPUs available.
+        gpu_memory_fraction: Fraction of GPU memory to use (0.0-1.0).
+        max_shard_memory_gb: Maximum memory for model shards.
+        heartbeat_interval_seconds: Interval between heartbeats to hub.
+        reconnect_interval_seconds: Interval between reconnect attempts.
+        max_reconnect_attempts: Maximum reconnection attempts (0 = unlimited).
+        tls_config: TLS configuration for secure connections.
+        p2p_config: P2P networking configuration with NAT traversal.
+        api_key: API key for authentication (or use DISTENSOR_API_KEY env).
+        region: Geographic region for node placement.
+        labels: Custom labels for node metadata.
+    """
+
+    hub_endpoint: str = "localhost:50051"
+    node_id: str | None = None
+    port: int = 50052
+    p2p_port: int = 50053
+    device: str = "auto"
+    device_index: int = 0
+    gpu_memory_fraction: float = 0.9
+    max_shard_memory_gb: float = 0.0  # 0 = auto
+    heartbeat_interval_seconds: float = 10.0
+    reconnect_interval_seconds: float = 5.0
+    max_reconnect_attempts: int = 0  # 0 = unlimited
+    tls_config: TLSConfig | None = None
+    p2p_config: P2PConfig | None = None
+    api_key: str | None = None
+    region: str = "unknown"
+    labels: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def insecure(self) -> bool:
+        """Check if connection should be insecure (no TLS)."""
+        return self.tls_config is None
+
+    def get_tls_config(self) -> TLSConfig | None:
+        """Get TLS config, building from legacy paths if needed."""
+        return self.tls_config
+
+    @classmethod
+    def from_tls_paths(
+        cls,
+        hub_endpoint: str,
+        cert_path: str | None = None,
+        ca_path: str | None = None,
+        **kwargs,
+    ) -> "NodeConfig":
+        """Create config from TLS certificate paths.
+
+        Args:
+            hub_endpoint: Hub address.
+            cert_path: Path to client certificate.
+            ca_path: Path to CA certificate.
+            **kwargs: Additional NodeConfig arguments.
+
+        Returns:
+            NodeConfig with TLS configured.
+        """
+        tls_config = None
+        if cert_path or ca_path:
+            tls_config = TLSConfig(
+                root_certs_path=Path(ca_path) if ca_path else None,
+                certificate_chain_path=Path(cert_path) if cert_path else None,
+            )
+        return cls(hub_endpoint=hub_endpoint, tls_config=tls_config, **kwargs)
+
+
+@dataclass
+class ShardMetadata:
+    """Metadata for a loaded model shard.
+
+    Attributes:
+        job_id: Job this shard belongs to.
+        stage_id: Pipeline stage ID.
+        layer_names: Names of layers in this shard.
+        param_count: Number of parameters.
+        param_bytes: Size in bytes.
+        is_first_stage: Whether this is the first pipeline stage.
+        is_last_stage: Whether this is the last pipeline stage.
+    """
+
+    job_id: str = ""
+    stage_id: int = 0
+    layer_names: list[str] = field(default_factory=list)
+    param_count: int = 0
+    param_bytes: int = 0
+    is_first_stage: bool = False
+    is_last_stage: bool = False

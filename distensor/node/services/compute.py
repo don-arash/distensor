@@ -1,0 +1,515 @@
+"""ComputeService implementation for nodes."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import logging
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import torch
+
+from distensor.comm import make_version_header
+from distensor.node.config import ShardMetadata
+from distensor.node.shard import ModelShard, deserialize_tensor, serialize_tensor
+from distensor.proto import Duration, Error, ErrorCode, TensorMetadata
+from distensor.proto.checkpoint_pb2 import (
+    CheckpointFinalizeRequest,
+    CheckpointFinalizeResponse,
+    CheckpointPrepareRequest,
+    CheckpointPrepareResponse,
+    LoadCheckpointShardRequest,
+    LoadCheckpointShardResponse,
+    SaveCheckpointShardRequest,
+    SaveCheckpointShardResponse,
+    ShardLocation,
+)
+from distensor.proto.services_pb2_grpc import WorkerServiceServicer
+from distensor.proto.worker_pb2 import (
+    BackwardMicrobatch,
+    CommandResult,
+    ForwardMicrobatch,
+    HeartbeatRequest,
+    HeartbeatResponse,
+    LoadShardRequest,
+    LoadShardResponse,
+    PipelineCommand,
+    SyncGradients,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    import grpc
+
+    from distensor.node.server import TensorBuffer
+
+logger = logging.getLogger(__name__)
+
+
+class ComputeServiceImpl(WorkerServiceServicer):
+    """gRPC service for compute operations on a node.
+
+    Handles:
+    - Model shard loading
+    - Forward/backward pass execution
+    - Gradient synchronization
+    - Checkpoint operations
+    """
+
+    def __init__(
+        self,
+        node_id: str,
+        buffer: TensorBuffer,
+        shards: dict[str, ModelShard],
+        device: str = "cpu",
+    ) -> None:
+        """Initialize compute service.
+
+        Args:
+            node_id: Unique identifier for this node.
+            buffer: Tensor buffer for P2P communication.
+            shards: Shared dict of model shards.
+            device: Compute device string.
+        """
+        self._node_id = node_id
+        self._buffer = buffer
+        self._shards = shards
+        self._device = device
+
+        # Labels for loss computation (set externally)
+        self._current_labels: dict[int, torch.Tensor] = {}
+
+        # Training metrics
+        self._last_loss: float | None = None
+        self._last_grad_norms: dict[str, float] = {}
+
+    def set_labels(self, micro_batch_id: int, labels: torch.Tensor) -> None:
+        """Set labels for a micro-batch.
+
+        Args:
+            micro_batch_id: Micro-batch ID.
+            labels: Label tensor.
+        """
+        self._current_labels[micro_batch_id] = labels
+
+    def get_last_loss(self) -> float | None:
+        """Get the loss from the last forward pass."""
+        return self._last_loss
+
+    def get_last_grad_norms(self) -> dict[str, float]:
+        """Get gradient norms from the last backward pass."""
+        return self._last_grad_norms.copy()
+
+    def LoadModelShard(
+        self,
+        request: LoadShardRequest,
+        context: grpc.ServicerContext,
+    ) -> LoadShardResponse:
+        """Load a model shard onto this node."""
+        del context
+        start = time.time()
+
+        job_id = request.job_id.uuid
+        stage_id = request.stage_id
+
+        try:
+            metadata = ShardMetadata(
+                job_id=job_id,
+                stage_id=stage_id,
+                layer_names=list(request.layer_names),
+                is_first_stage=getattr(request, "is_first_stage", False),
+                is_last_stage=getattr(request, "is_last_stage", False),
+            )
+
+            shard = ModelShard(metadata=metadata, device=self._device)
+
+            if request.model_state:
+                shard.load_from_bytes(request.model_state)
+
+            self._shards[job_id] = shard
+
+            elapsed = time.time() - start
+            logger.info(
+                f"Loaded shard job={job_id} stage={stage_id} params={shard.metadata.param_count}"
+            )
+
+            # Build loaded params info
+            loaded_params = {}
+            if shard.module is not None:
+                for name, param in shard.module.named_parameters():
+                    loaded_params[name] = TensorMetadata(
+                        shape=list(param.shape),
+                        dtype=str(param.dtype).split(".")[-1],
+                        device=str(param.device),
+                        numel=param.numel(),
+                        size_bytes=param.numel() * param.element_size(),
+                    )
+
+            return LoadShardResponse(
+                success=True,
+                memory_used_bytes=shard.metadata.param_bytes,
+                load_time=Duration(
+                    seconds=int(elapsed),
+                    nanos=int((elapsed % 1) * 1e9),
+                ),
+                loaded_params=loaded_params,
+            )
+
+        except Exception as e:
+            logger.error(f"Failed to load shard: {e}")
+            return LoadShardResponse(
+                success=False,
+                error_message=str(e),
+            )
+
+    def ExecuteCommand(
+        self,
+        request_iterator: Iterator[PipelineCommand],
+        context: grpc.ServicerContext,
+    ) -> Iterator[CommandResult]:
+        """Execute pipeline commands."""
+        del context
+
+        for cmd in request_iterator:
+            start = time.time()
+            result = self._process_command(cmd)
+            elapsed = time.time() - start
+
+            yield CommandResult(
+                success=result.get("success", True),
+                output_data=result.get("output_data", b""),
+                output_metadata=result.get("output_metadata"),
+                execution_time=Duration(
+                    seconds=0,
+                    nanos=int(elapsed * 1e9),
+                ),
+            )
+
+    def _process_command(self, cmd: PipelineCommand) -> dict[str, Any]:
+        """Process a single pipeline command."""
+        if cmd.HasField("forward"):
+            return self._process_forward(cmd.forward)
+        elif cmd.HasField("backward"):
+            return self._process_backward(cmd.backward)
+        elif cmd.HasField("sync"):
+            return self._process_sync(cmd.sync)
+        elif cmd.HasField("load") or cmd.HasField("save"):
+            return {"success": True}
+        return {"success": True}
+
+    def _process_forward(self, fwd: ForwardMicrobatch) -> dict[str, Any]:
+        """Process forward microbatch."""
+        job_id = fwd.job_id.uuid if fwd.HasField("job_id") else "default"
+        shard = self._shards.get(job_id)
+
+        if shard is None or shard.module is None:
+            # Pass through mode
+            return {"success": True, "output_data": fwd.activations}
+
+        if not fwd.activations:
+            return {"success": False, "error": "No input activations"}
+
+        input_tensor = deserialize_tensor(fwd.activations, self._device)
+
+        # Get labels if this is the last stage
+        labels = self._current_labels.pop(fwd.micro_batch_id, None)
+
+        result = shard.forward(
+            input_tensor=input_tensor,
+            labels=labels,
+            micro_batch_id=fwd.micro_batch_id,
+        )
+
+        # Store loss if computed
+        if result.loss is not None:
+            self._last_loss = result.loss
+            logger.info(f"[FORWARD] stage={fwd.target_stage} loss={result.loss:.4f}")
+        else:
+            logger.info(
+                f"[FORWARD] stage={fwd.target_stage} output_shape={list(result.output.shape)}"
+            )
+
+        return {
+            "success": True,
+            "output_data": serialize_tensor(result.output),
+            "loss": result.loss,
+        }
+
+    def _process_backward(self, bwd: BackwardMicrobatch) -> dict[str, Any]:
+        """Process backward microbatch."""
+        job_id = bwd.job_id.uuid if bwd.HasField("job_id") else "default"
+        shard = self._shards.get(job_id)
+
+        if shard is None or shard.module is None:
+            return {"success": True, "output_data": bwd.gradients}
+
+        grad_output = None
+        if bwd.gradients:
+            grad_output = deserialize_tensor(bwd.gradients, self._device)
+
+        result = shard.backward(
+            grad_output=grad_output,
+            micro_batch_id=bwd.micro_batch_id,
+        )
+
+        # Store gradient norms
+        self._last_grad_norms = result.grad_norms
+
+        output_data = b""
+        if result.grad_input is not None:
+            output_data = serialize_tensor(result.grad_input)
+
+        logger.info(
+            f"[BACKWARD] stage={bwd.target_stage} grad_norms={len(result.grad_norms)} params"
+        )
+
+        return {
+            "success": True,
+            "output_data": output_data,
+            "grad_norms": result.grad_norms,
+        }
+
+    def _process_sync(self, sync: SyncGradients) -> dict[str, Any]:
+        """Process gradient sync."""
+        job_id = sync.job_id.uuid if sync.HasField("job_id") else "default"
+        shard = self._shards.get(job_id)
+
+        total_grad_bytes = 0
+        if shard is not None:
+            gradients = shard.get_gradients()
+            for grad in gradients.values():
+                total_grad_bytes += grad.numel() * grad.element_size()
+
+        return {
+            "success": True,
+            "grad_bytes": total_grad_bytes,
+        }
+
+    def Heartbeat(
+        self,
+        request: HeartbeatRequest,
+        context: grpc.ServicerContext,
+    ) -> HeartbeatResponse:
+        """Handle heartbeat."""
+        del request, context
+        return HeartbeatResponse(ack=True, commands=[])
+
+    def StreamHeartbeat(
+        self,
+        request_iterator: Iterator[HeartbeatRequest],
+        context: grpc.ServicerContext,
+    ) -> Iterator[HeartbeatResponse]:
+        """Stream heartbeats."""
+        del context
+        for _ in request_iterator:
+            yield HeartbeatResponse(ack=True, commands=[])
+
+    # =========================================================================
+    # Checkpoint Operations
+    # =========================================================================
+
+    def SaveCheckpointShard(
+        self,
+        request: SaveCheckpointShardRequest,
+        context: grpc.ServicerContext,
+    ) -> SaveCheckpointShardResponse:
+        """Save this node's model and/or optimizer shard to storage."""
+        del context
+        start = time.time()
+
+        job_id = request.job_id.uuid if request.HasField("job_id") else "default"
+        checkpoint_id = request.checkpoint_id
+        dest_path = request.destination_path
+
+        logger.info(f"SaveCheckpointShard job={job_id} checkpoint={checkpoint_id} path={dest_path}")
+
+        model_shard_loc = None
+        optimizer_shard_loc = None
+
+        try:
+            shard = self._shards.get(job_id)
+            if shard is None:
+                return SaveCheckpointShardResponse(
+                    version=make_version_header(),
+                    success=False,
+                    error=Error(
+                        code=ErrorCode.ERROR_CODE_NOT_FOUND,
+                        message=f"No model shard found for job {job_id}",
+                    ),
+                )
+
+            # Save model shard
+            if request.save_model and shard.module is not None:
+                model_state = shard.module.state_dict()
+                buffer = io.BytesIO()
+                torch.save(model_state, buffer)
+                model_bytes = buffer.getvalue()
+
+                model_path = f"{dest_path}/model_{self._node_id}.pt"
+                self._write_checkpoint_file(model_path, model_bytes)
+
+                checksum = hashlib.sha256(model_bytes).hexdigest()
+                model_shard_loc = ShardLocation(
+                    shard_id=shard.metadata.stage_id,
+                    path=model_path,
+                    size_bytes=len(model_bytes),
+                    checksum=f"sha256:{checksum}",
+                    stage_id=shard.metadata.stage_id,
+                    dp_rank=0,
+                )
+                logger.info(f"Saved model shard: {model_path} ({len(model_bytes)} bytes)")
+
+            # Save optimizer shard if requested
+            if request.save_optimizer:
+                opt_state = shard.get_optimizer_state()
+                if opt_state:
+                    buffer = io.BytesIO()
+                    torch.save(opt_state, buffer)
+                    opt_bytes = buffer.getvalue()
+
+                    opt_path = f"{dest_path}/optimizer_{self._node_id}.pt"
+                    self._write_checkpoint_file(opt_path, opt_bytes)
+
+                    checksum = hashlib.sha256(opt_bytes).hexdigest()
+                    optimizer_shard_loc = ShardLocation(
+                        shard_id=shard.metadata.stage_id,
+                        path=opt_path,
+                        size_bytes=len(opt_bytes),
+                        checksum=f"sha256:{checksum}",
+                        stage_id=shard.metadata.stage_id,
+                        dp_rank=0,
+                    )
+                    logger.info(f"Saved optimizer shard: {opt_path} ({len(opt_bytes)} bytes)")
+
+            elapsed = time.time() - start
+            return SaveCheckpointShardResponse(
+                version=make_version_header(),
+                success=True,
+                model_shard=model_shard_loc,
+                optimizer_shard=optimizer_shard_loc,
+                save_duration=Duration(seconds=int(elapsed), nanos=int((elapsed % 1) * 1e9)),
+            )
+
+        except Exception as e:
+            logger.error(f"SaveCheckpointShard failed: {e}")
+            return SaveCheckpointShardResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(code=ErrorCode.ERROR_CODE_INTERNAL, message=str(e)),
+            )
+
+    def LoadCheckpointShard(
+        self,
+        request: LoadCheckpointShardRequest,
+        context: grpc.ServicerContext,
+    ) -> LoadCheckpointShardResponse:
+        """Load a checkpoint shard into this node's model/optimizer."""
+        del context
+        start = time.time()
+
+        job_id = request.job_id.uuid if request.HasField("job_id") else "default"
+        checkpoint_id = request.checkpoint_id
+        strict = request.strict
+
+        logger.info(f"LoadCheckpointShard job={job_id} checkpoint={checkpoint_id}")
+
+        missing_keys: list[str] = []
+        unexpected_keys: list[str] = []
+
+        try:
+            shard = self._shards.get(job_id)
+            if shard is None:
+                return LoadCheckpointShardResponse(
+                    version=make_version_header(),
+                    success=False,
+                    error=Error(
+                        code=ErrorCode.ERROR_CODE_NOT_FOUND,
+                        message=f"No model shard found for job {job_id}",
+                    ),
+                )
+
+            # Load model shard
+            if request.HasField("model_shard") and shard.module is not None:
+                model_path = request.model_shard.path
+                model_bytes = self._read_checkpoint_file(model_path)
+
+                buffer = io.BytesIO(model_bytes)
+                model_state = torch.load(buffer, weights_only=True)
+
+                result = shard.module.load_state_dict(model_state, strict=strict)
+                if hasattr(result, "missing_keys"):
+                    missing_keys.extend(result.missing_keys)
+                if hasattr(result, "unexpected_keys"):
+                    unexpected_keys.extend(result.unexpected_keys)
+
+                logger.info(f"Loaded model shard from {model_path}")
+
+            # Load optimizer shard
+            if request.HasField("optimizer_shard"):
+                opt_path = request.optimizer_shard.path
+                opt_bytes = self._read_checkpoint_file(opt_path)
+
+                buffer = io.BytesIO(opt_bytes)
+                opt_state = torch.load(buffer, weights_only=True)
+
+                shard.set_optimizer_state(opt_state)
+                logger.info(f"Loaded optimizer shard from {opt_path}")
+
+            elapsed = time.time() - start
+            return LoadCheckpointShardResponse(
+                version=make_version_header(),
+                success=True,
+                missing_keys=missing_keys,
+                unexpected_keys=unexpected_keys,
+                load_duration=Duration(seconds=int(elapsed), nanos=int((elapsed % 1) * 1e9)),
+            )
+
+        except Exception as e:
+            logger.error(f"LoadCheckpointShard failed: {e}")
+            return LoadCheckpointShardResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(code=ErrorCode.ERROR_CODE_INTERNAL, message=str(e)),
+            )
+
+    def PrepareCheckpoint(
+        self,
+        request: CheckpointPrepareRequest,
+        context: grpc.ServicerContext,
+    ) -> CheckpointPrepareResponse:
+        """Prepare for a checkpoint operation."""
+        del context
+
+        checkpoint_id = request.checkpoint_id
+        step = request.step
+        logger.info(f"PrepareCheckpoint id={checkpoint_id} step={step}")
+
+        return CheckpointPrepareResponse(version=make_version_header(), ready=True)
+
+    def FinalizeCheckpoint(
+        self,
+        request: CheckpointFinalizeRequest,
+        context: grpc.ServicerContext,
+    ) -> CheckpointFinalizeResponse:
+        """Finalize a checkpoint operation."""
+        del context
+
+        checkpoint_id = request.checkpoint_id
+        commit = request.commit
+
+        logger.info(f"FinalizeCheckpoint id={checkpoint_id} commit={commit}")
+
+        return CheckpointFinalizeResponse(version=make_version_header(), success=True)
+
+    def _write_checkpoint_file(self, path: str, data: bytes) -> None:
+        """Write checkpoint data to a file."""
+        filepath = Path(path)
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+        filepath.write_bytes(data)
+
+    def _read_checkpoint_file(self, path: str) -> bytes:
+        """Read checkpoint data from a file."""
+        return Path(path).read_bytes()
