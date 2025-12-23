@@ -1,0 +1,69 @@
+"""Hub configuration."""
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from distensor.comm.security import TLSConfig
+
+
+@dataclass(frozen=True)
+class HubConfig:
+    """Configuration for the disTensor hub.
+
+    Attributes:
+        port: Port to listen on for gRPC connections.
+        host: Host address to bind to.
+        max_workers: Maximum gRPC thread pool workers.
+        auth_required: Whether API key authentication is required.
+        auth_validator: Custom auth validator (for cloud integration).
+        node_timeout_seconds: Time before marking node as stale.
+        heartbeat_interval_seconds: Expected heartbeat frequency from nodes.
+        metrics_port: Port for Prometheus metrics (0 to disable).
+        enable_reflection: Enable gRPC reflection for debugging.
+        tls_config: TLS configuration for secure connections.
+        platform_webhook_url: URL for platform event webhooks.
+        platform_api_key: API key for platform integration.
+    """
+
+    port: int = 50051
+    host: str = "0.0.0.0"
+    max_workers: int = 10
+    auth_required: bool = True
+    auth_validator: Any | None = None  # Callable[[str], tuple[bool, str]]
+    node_timeout_seconds: float = 30.0
+    heartbeat_interval_seconds: float = 10.0
+    metrics_port: int = 9090
+    enable_reflection: bool = False
+    tls_config: TLSConfig | None = None
+    platform_webhook_url: str | None = None
+    platform_api_key: str | None = None
+
+
+@dataclass
+class NodeInfo:
+    """Information about a connected compute node.
+
+    Attributes:
+        node_id: Unique identifier for the node.
+        endpoint: gRPC endpoint address (host:port).
+        p2p_endpoint: P2P endpoint for direct node communication.
+        gpu_type: Type of GPU (e.g., "A100", "RTX4090", "M2").
+        gpu_memory_gb: Available GPU memory in gigabytes.
+        compute_backend: Backend type ("cuda", "mps", "cpu").
+        region: Geographic region.
+        status: Current node status.
+        last_heartbeat: Timestamp of last heartbeat.
+        capabilities: Additional capability flags.
+    """
+
+    node_id: str
+    endpoint: str
+    p2p_endpoint: str = ""
+    gpu_type: str = "unknown"
+    gpu_memory_gb: float = 0.0
+    compute_backend: str = "cpu"
+    region: str = "unknown"
+    status: str = "idle"
+    last_heartbeat: float = field(default_factory=time.time)
+    capabilities: dict[str, str] = field(default_factory=dict)

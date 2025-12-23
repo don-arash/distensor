@@ -1,0 +1,64 @@
+"""disTensor Hub - Orchestration Layer.
+
+The hub is the central control plane for distributed training. It manages
+node registration, job lifecycle, and topology assignment.
+
+Example:
+    from distensor.hub import Hub, HubConfig
+
+    hub = Hub(HubConfig(port=50051))
+    hub.start()
+    hub.wait_for_termination()
+
+With TLS:
+    from pathlib import Path
+    from distensor.hub import Hub, HubConfig, TLSConfig
+
+    tls = TLSConfig(
+        private_key_path=Path("/path/to/key.pem"),
+        certificate_chain_path=Path("/path/to/cert.pem"),
+    )
+    hub = Hub(HubConfig(port=50051, tls_config=tls))
+
+Communicating with nodes:
+    from distensor.hub import Hub, HubConfig, NodeInfo
+
+    hub = Hub(HubConfig(port=50051, auth_required=False))
+    hub.register_node(NodeInfo(node_id="node1", endpoint="localhost:50060"))
+
+    # Get a ClientManager for the node
+    client = hub.get_node_client("node1")
+    if client:
+        response = client.worker.heartbeat(HeartbeatRequest())
+"""
+
+from distensor.comm.grpc_client import ClientConfig, ClientManager
+from distensor.comm.security import TLSConfig
+from distensor.hub.config import HubConfig, NodeInfo
+from distensor.hub.connections import NodeConnectionPool
+from distensor.hub.registry.jobs import JobRecord, JobRegistry, JobState
+from distensor.hub.registry.nodes import NodeRegistry
+from distensor.hub.registry.topology import (
+    NodePosition,
+    TopologyAssignment,
+    TopologyRegistry,
+)
+from distensor.hub.server import Hub, main
+
+__all__ = [
+    "ClientConfig",
+    "ClientManager",
+    "Hub",
+    "HubConfig",
+    "JobRecord",
+    "JobRegistry",
+    "JobState",
+    "NodeConnectionPool",
+    "NodeInfo",
+    "NodePosition",
+    "NodeRegistry",
+    "TLSConfig",
+    "TopologyAssignment",
+    "TopologyRegistry",
+    "main",
+]
