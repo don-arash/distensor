@@ -1,76 +1,88 @@
-"""Base compute backend interface."""
+"""Abstract base class for compute backends."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from typing import Any
 
 import torch
+import torch.nn as nn
+from torch import Tensor
+
+from distensor.node.compute.capabilities import BackendCapabilities
 
 
-@dataclass
-class DeviceCapabilities:
-    """Hardware capabilities of a compute device.
-
-    Attributes:
-        device_type: Type of device ("cuda", "mps", "cpu").
-        device_name: Human-readable device name.
-        total_memory_bytes: Total memory available on device.
-        compute_capability: Compute capability (CUDA only).
-        supports_fp16: Whether device supports FP16.
-        supports_bf16: Whether device supports BF16.
-        supports_tf32: Whether device supports TF32.
-    """
-
-    device_type: str
-    device_name: str
-    total_memory_bytes: int
-    compute_capability: tuple[int, int] | None = None
-    supports_fp16: bool = True
-    supports_bf16: bool = False
-    supports_tf32: bool = False
+DeviceCapabilities = BackendCapabilities
 
 
 class ComputeBackend(ABC):
     """Abstract base class for compute backends.
 
-    Each backend wraps a specific hardware type (CUDA, MPS, CPU)
-    and provides a uniform interface for device management.
+    A compute backend manages execution on a specific device type.
+    Implementations handle device-specific initialization, memory
+    management, and optimizations.
     """
-
-    @abstractmethod
-    def is_available(self) -> bool:
-        """Check if this backend is available on the current system."""
 
     @property
     @abstractmethod
     def device(self) -> torch.device:
-        """Get the torch device for this backend."""
+        """Get the PyTorch device for this backend."""
+        ...
 
     @property
     @abstractmethod
-    def capabilities(self) -> DeviceCapabilities:
-        """Get hardware capabilities."""
+    def device_type(self) -> str:
+        """Get the device type string ("cuda", "mps", "cpu")."""
+        ...
 
+    @abstractmethod
+    def capabilities(self) -> BackendCapabilities:
+        """Get backend capabilities for mesh queries.
+
+        Returns:
+            BackendCapabilities describing this backend.
+        """
+        ...
+
+    @abstractmethod
+    def is_available(self) -> bool:
+        """Check if this backend is available on the current system."""
+        ...
+
+    @abstractmethod
     def memory_allocated(self) -> int:
         """Get currently allocated memory in bytes."""
-        return 0
+        ...
 
+    @abstractmethod
+    def memory_available(self) -> int:
+        """Get currently available memory in bytes."""
+        ...
+
+    @abstractmethod
     def memory_reserved(self) -> int:
-        """Get reserved memory in bytes."""
-        return 0
+        """Get reserved memory (cached) in bytes."""
+        ...
 
-    def synchronize(self) -> None:  # noqa: B027
-        """Synchronize device operations.
+    def memory_stats(self) -> dict[str, int]:
+        """Get memory statistics.
 
-        Default implementation is a no-op. Override in subclasses
-        that require explicit synchronization.
+        Returns:
+            Dict with 'allocated', 'available', 'reserved' keys.
         """
+        return {
+            "allocated": self.memory_allocated(),
+            "available": self.memory_available(),
+            "reserved": self.memory_reserved(),
+        }
 
-    def empty_cache(self) -> None:  # noqa: B027
-        """Free cached memory.
+    @abstractmethod
+    def synchronize(self) -> None:
+        """Synchronize the device (wait for all operations to complete)."""
+        ...
 
-        Default implementation is a no-op. Override in subclasses
-        with cache management.
-        """
+    @abstractmethod
+    def empty_cache(self) -> None:
+        """Release cached memory back to the system."""
+        ...
 
     def set_memory_fraction(self, fraction: float) -> None:
         """Set maximum memory fraction to use.
@@ -82,3 +94,58 @@ class ComputeBackend(ABC):
             fraction: Fraction of total memory (0.0 to 1.0).
         """
         _ = fraction  # Suppress unused parameter warning
+
+    def to_device(self, tensor: Tensor) -> Tensor:
+        """Move tensor to this backend's device.
+
+        Args:
+            tensor: Input tensor.
+
+        Returns:
+            Tensor on this device.
+        """
+        return tensor.to(self.device)
+
+    def module_to_device(self, module: nn.Module) -> nn.Module:
+        """Move module to this backend's device.
+
+        Args:
+            module: PyTorch module.
+
+        Returns:
+            Module on this device.
+        """
+        return module.to(self.device)
+
+    def execute(
+        self,
+        module: nn.Module,
+        inputs: Tensor | tuple[Tensor, ...],
+        **kwargs: Any,
+    ) -> Tensor | tuple[Tensor, ...]:
+        """Execute a module on this backend.
+
+        Default implementation just calls the module. Subclasses
+        can override for backend-specific optimizations.
+
+        Args:
+            module: PyTorch module to execute.
+            inputs: Input tensor(s).
+            **kwargs: Additional arguments for the module.
+
+        Returns:
+            Output tensor(s).
+        """
+        if isinstance(inputs, tuple):
+            inputs = tuple(self.to_device(t) for t in inputs)
+        else:
+            inputs = self.to_device(inputs)
+
+        return module(inputs, **kwargs)
+
+    def __repr__(self) -> str:
+        """String representation of the backend."""
+        caps = self.capabilities()
+        return (
+            f"{self.__class__.__name__}(device={self.device}, memory={caps.memory_total_gb:.1f}GB)"
+        )

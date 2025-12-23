@@ -29,12 +29,17 @@ Example with TLS:
 """
 
 from distensor.node.compute import (
+    BackendCapabilities,
     ComputeBackend,
     CPUBackend,
     CUDABackend,
     DeviceCapabilities,
     MPSBackend,
+    cuda_available,
+    cuda_device_count,
     detect_backend,
+    list_available_backends,
+    mps_available,
 )
 from distensor.node.config import NodeConfig, ShardMetadata
 from distensor.node.daemon import NodeDaemon
@@ -50,6 +55,7 @@ from distensor.node.shard import (
 )
 
 __all__ = [
+    "BackendCapabilities",
     "BackwardResult",
     "CPUBackend",
     "CUDABackend",
@@ -66,8 +72,12 @@ __all__ = [
     "ShardMetadata",
     "SyncEventLogger",
     "TensorBuffer",
+    "cuda_available",
+    "cuda_device_count",
     "deserialize_tensor",
     "detect_backend",
+    "list_available_backends",
     "main",
+    "mps_available",
     "serialize_tensor",
 ]
