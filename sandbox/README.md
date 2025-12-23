@@ -165,7 +165,7 @@ Uses `distensor.comm.WorkerClient` and `P2PClient` for worker communication with
 
 ```python
 from sandbox.training_harness import TrainingHarness, TrainStepResult
-from distensor.nn import DistributedModel
+from distensor.nn import DistributedModel, StageMapping
 from distensor.optim import DistributedOptimizer
 import torch
 
@@ -173,7 +173,9 @@ with TrainingHarness() as harness:
     # Set up 4D topology
     topology = harness.setup_4d_topology(dp=2, tp=2, pp=2)
     
-    # Create model and optimizer
+    # Create model with StageMapping for pipeline parallelism
+    # StageMapping defines which layers belong to each PP stage
+    stage_mapping = StageMapping(num_stages=2, layer_assignments={...})
     model = DistributedModel(base_model, parallel_config, stage_mapping)
     optimizer = DistributedOptimizer(
         torch.optim.Adam(model.parameters(), lr=1e-4),
@@ -207,8 +209,12 @@ with TrainingHarness() as harness:
 ┌─────────────────────────────────────────────────────────────────┐
 │                      TrainingHarness                            │
 │  Uses: WorkerClient (load shards, commands), P2PClient (sync)  │
-│  1. load_model() - Serialize & distribute shards to workers    │
+│  1. load_model() - Extract stage modules via StageMapping      │
+│     and distribute to workers by PP stage                      │
 │  2. train_step() - Orchestrate forward/backward across mesh    │
+│     - Forward: Stage 0 → Stage N (activations)                 │
+│     - Loss: Computed locally in harness from final output      │
+│     - Backward: Stage N → Stage 0 (gradients via grad_output)  │
 │  3. verify_loss_decreases() - Validate training progress       │
 └─────────────────────────────────────────────────────────────────┘
                                │ ClientManager per worker
@@ -217,7 +223,8 @@ with TrainingHarness() as harness:
 ┌───────────────────┐                      ┌───────────────────┐
 │  Workers Stage 0  │                      │  Workers Stage 1  │
 │  LoadShardRequest │◄────P2P Tensors────► │  LoadShardRequest │
-│  ExecuteCommand   │     (forward/back)   │  ExecuteCommand   │
+│  (stage modules)  │     (forward/back)   │  (stage modules)  │
+│  ExecuteCommand   │                      │  ExecuteCommand   │
 └───────────────────┘                      └───────────────────┘
 ```
 
@@ -226,11 +233,17 @@ with TrainingHarness() as harness:
 1. **Zero Gradients**: Calls `optimizer.zero_grad()`
 2. **Forward Pass**: Sends input through pipeline stages via gRPC
    - Stage 0 workers compute and send activations to Stage 1
-   - Stage 1 computes loss (final stage)
-3. **Backward Pass**: Sends gradients back through stages
-   - Stage 1 sends gradients to Stage 0
-4. **Gradient Sync**: DP AllReduce across replicas
-5. **Optimizer Step**: `optimizer.step()` with synchronized gradients
+   - Each stage receives activations from the previous stage
+   - Final stage output is returned to the harness
+3. **Loss Computation**: Harness computes loss locally from final stage output
+   - Workers don't receive labels; loss is computed in the harness
+   - `grad_output` is computed via `loss.backward()` and serialized
+4. **Backward Pass**: Sends gradients back through stages (reverse order)
+   - Harness sends `grad_output` to final stage to initiate backward
+   - Each stage computes local gradients and sends `grad_input` to previous stage
+   - Stage 0 completes the backward pass
+5. **Gradient Sync**: DP AllReduce across replicas
+6. **Optimizer Step**: `optimizer.step()` with synchronized gradients
 
 ### TrainStepResult Fields
 
