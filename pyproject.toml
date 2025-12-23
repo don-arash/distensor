@@ -37,6 +37,7 @@ dependencies = [
     "grpcio>=1.60",
     "grpcio-tools>=1.60",
     "numpy>=1.24",
+    "packaging>=21.0",
     "protobuf>=4.25",
     "safetensors>=0.4",
     "torch>=2.0",

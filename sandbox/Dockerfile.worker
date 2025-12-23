@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies
 COPY pyproject.toml .
-RUN pip install --no-cache-dir grpcio grpcio-tools protobuf numpy "torch>=2.0" --extra-index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir grpcio grpcio-tools protobuf numpy packaging safetensors "torch>=2.0" --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Copy the distensor package and sandbox
 COPY distensor/ distensor/
