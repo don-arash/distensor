@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package distensor;
+
+import "common.proto";
+
+option java_package = "dev.distensor.proto";
+option java_multiple_files = true;
+
+// API key validation request (for external auth service integration)
+message ValidateKeyRequest {
+  VersionHeader version = 1;
+  string api_key = 2;
+  string client_version = 3;
+  string client_ip = 4;
+}
+
+// API key validation response
+message ValidateKeyResponse {
+  VersionHeader version = 1;
+  bool valid = 2;
+  string user_id = 3;
+  string organization_id = 4;
+  repeated string permissions = 5;
+  int64 rate_limit_requests_per_minute = 6;
+  int64 rate_limit_compute_seconds_per_hour = 7;
+  Timestamp expires_at = 8;
+  Error error = 9;
+}
+
+// Session establishment (optional, for stateful connections)
+message CreateSessionRequest {
+  VersionHeader version = 1;
+  string api_key = 2;
+  string client_version = 3;
+  map<string, string> client_metadata = 4;
+}
+
+// Session creation response
+message CreateSessionResponse {
+  VersionHeader version = 1;
+  string session_id = 2;
+  int64 ttl_seconds = 3;
+  Error error = 4;
+}
+
+// Refresh session request
+message RefreshSessionRequest {
+  VersionHeader version = 1;
+  string session_id = 2;
+}
+
+// Refresh session response
+message RefreshSessionResponse {
+  VersionHeader version = 1;
+  int64 ttl_seconds = 2;
+  Error error = 3;
+}
+
+// Rate limiting info (returned in response metadata)
+message RateLimitInfo {
+  int64 requests_remaining = 1;
+  int64 requests_limit = 2;
+  int64 reset_at_seconds = 3;
+  int64 compute_seconds_remaining = 4;
+  int64 compute_seconds_limit = 5;
+}
+
+// Auth service for session management (optional, used by platform)
+service AuthService {
+  // Validate an API key (for external auth service integration)
+  rpc ValidateKey(ValidateKeyRequest) returns (ValidateKeyResponse);
+  
+  // Create a session for stateful connections
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  
+  // Refresh an existing session
+  rpc RefreshSession(RefreshSessionRequest) returns (RefreshSessionResponse);
+}
+
