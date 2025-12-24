@@ -27,9 +27,11 @@ from distensor.comm.converters import (
     worker_position_to_proto,
 )
 from distensor.comm.grpc_client import (
+    BackwardResult,
     CheckpointClient,
     ClientConfig,
     ClientManager,
+    ForwardResult,
     JobClient,
     MeshClient,
     P2PClient,
@@ -74,12 +76,14 @@ from distensor.comm.transport import (
 
 __all__ = [
     "PROTOCOL_VERSION",
+    "BackwardResult",
     "CheckpointClient",
     "ClientConfig",
     "ClientManager",
     "Connection",
     "ConnectionType",
     "Credentials",
+    "ForwardResult",
     "GrpcConnection",
     "GrpcTransport",
     "InProcessConnection",

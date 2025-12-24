@@ -95,6 +95,42 @@ class ClientConfig:
 
 
 @dataclass
+class ForwardResult:
+    """Result from executing a forward pass.
+
+    Attributes:
+        success: Whether execution succeeded.
+        output_data: Serialized output activations.
+        loss: Loss value (if last stage).
+        execution_time_ns: Execution time in nanoseconds.
+        error: Error message if failed.
+    """
+
+    success: bool
+    output_data: bytes = b""
+    loss: float = 0.0
+    execution_time_ns: int = 0
+    error: str = ""
+
+
+@dataclass
+class BackwardResult:
+    """Result from executing a backward pass.
+
+    Attributes:
+        success: Whether execution succeeded.
+        output_data: Serialized output gradients.
+        execution_time_ns: Execution time in nanoseconds.
+        error: Error message if failed.
+    """
+
+    success: bool
+    output_data: bytes = b""
+    execution_time_ns: int = 0
+    error: str = ""
+
+
+@dataclass
 class ClientManager:
     """Manages gRPC channel lifecycle and service stubs.
 
@@ -549,6 +585,129 @@ class WorkerClient:
         except grpc.RpcError as e:
             raise CommunicationError(
                 f"ExecuteCommand stream error: {e.code().name}",
+                {"code": e.code().name, "details": e.details()},
+            ) from e
+
+    def execute_forward(
+        self,
+        activations: bytes,
+        micro_batch_id: int,
+        source_stage: int,
+        target_stage: int,
+        job_id: str,
+        labels: bytes | None = None,
+    ) -> "ForwardResult":
+        """Execute a forward pass on this worker.
+
+        Args:
+            activations: Serialized input tensor.
+            micro_batch_id: Micro-batch identifier.
+            source_stage: Source pipeline stage (-1 for input).
+            target_stage: Target pipeline stage.
+            job_id: Job identifier.
+            labels: Optional serialized labels for loss computation (last stage).
+
+        Returns:
+            ForwardResult with output_data, loss, and timing.
+        """
+        from distensor.proto import (
+            ForwardMicrobatch,
+            JobId,
+            PipelineCommand,
+        )
+
+        fwd = ForwardMicrobatch(
+            micro_batch_id=micro_batch_id,
+            activations=activations,
+            source_stage=source_stage,
+            target_stage=target_stage,
+            job_id=JobId(uuid=job_id),
+        )
+        if labels:
+            fwd.labels = labels
+
+        cmd = PipelineCommand(version=make_version_header(), forward=fwd)
+
+        try:
+            responses = list(self._stub.ExecuteCommand(
+                iter([cmd]),
+                metadata=self._manager._get_metadata(),
+            ))
+            if responses and responses[0].success:
+                return ForwardResult(
+                    success=True,
+                    output_data=responses[0].output_data,
+                    loss=responses[0].loss if responses[0].loss else 0.0,
+                    execution_time_ns=responses[0].execution_time.nanos,
+                )
+            else:
+                error = responses[0].error if responses else None
+                return ForwardResult(
+                    success=False,
+                    error=str(error) if error else "No response",
+                )
+        except grpc.RpcError as e:
+            raise CommunicationError(
+                f"Forward error: {e.code().name}",
+                {"code": e.code().name, "details": e.details()},
+            ) from e
+
+    def execute_backward(
+        self,
+        gradients: bytes,
+        micro_batch_id: int,
+        source_stage: int,
+        target_stage: int,
+        job_id: str,
+    ) -> "BackwardResult":
+        """Execute a backward pass on this worker.
+
+        Args:
+            gradients: Serialized gradient tensor.
+            micro_batch_id: Micro-batch identifier.
+            source_stage: Source pipeline stage.
+            target_stage: Target pipeline stage.
+            job_id: Job identifier.
+
+        Returns:
+            BackwardResult with output gradients and timing.
+        """
+        from distensor.proto import (
+            BackwardMicrobatch,
+            JobId,
+            PipelineCommand,
+        )
+
+        bwd = BackwardMicrobatch(
+            micro_batch_id=micro_batch_id,
+            gradients=gradients,
+            source_stage=source_stage,
+            target_stage=target_stage,
+            job_id=JobId(uuid=job_id),
+        )
+
+        cmd = PipelineCommand(version=make_version_header(), backward=bwd)
+
+        try:
+            responses = list(self._stub.ExecuteCommand(
+                iter([cmd]),
+                metadata=self._manager._get_metadata(),
+            ))
+            if responses and responses[0].success:
+                return BackwardResult(
+                    success=True,
+                    output_data=responses[0].output_data,
+                    execution_time_ns=responses[0].execution_time.nanos,
+                )
+            else:
+                error = responses[0].error if responses else None
+                return BackwardResult(
+                    success=False,
+                    error=str(error) if error else "No response",
+                )
+        except grpc.RpcError as e:
+            raise CommunicationError(
+                f"Backward error: {e.code().name}",
                 {"code": e.code().name, "details": e.details()},
             ) from e
 
