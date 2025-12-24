@@ -178,6 +178,15 @@ class ComputeServiceImpl(WorkerServiceServicer):
             result = self._process_command(cmd)
             elapsed = time.time() - start
 
+            # Extract loss and grad_norm from result
+            loss = result.get("loss")
+            grad_norm = result.get("grad_norm", 0.0)
+
+            # Compute total grad norm if we have individual norms
+            grad_norms = result.get("grad_norms", {})
+            if grad_norms and not grad_norm:
+                grad_norm = sum(n**2 for n in grad_norms.values()) ** 0.5
+
             yield CommandResult(
                 success=result.get("success", True),
                 output_data=result.get("output_data", b""),
@@ -186,6 +195,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     seconds=0,
                     nanos=int(elapsed * 1e9),
                 ),
+                loss=loss if loss is not None else 0.0,
+                grad_norm=grad_norm,
             )
 
     def _process_command(self, cmd: PipelineCommand) -> dict[str, Any]:
@@ -201,7 +212,12 @@ class ComputeServiceImpl(WorkerServiceServicer):
         return {"success": True}
 
     def _process_forward(self, fwd: ForwardMicrobatch) -> dict[str, Any]:
-        """Process forward microbatch."""
+        """Process forward microbatch.
+
+        Labels can come from two sources:
+        1. The proto message (fwd.labels) - preferred, sent inline with forward
+        2. Pre-set via set_labels() - legacy path for separate label streaming
+        """
         job_id = fwd.job_id.uuid if fwd.HasField("job_id") else "default"
         shard = self._shards.get(job_id)
 
@@ -214,8 +230,23 @@ class ComputeServiceImpl(WorkerServiceServicer):
 
         input_tensor = deserialize_tensor(fwd.activations, self._device)
 
-        # Get labels if this is the last stage
-        labels = self._current_labels.pop(fwd.micro_batch_id, None)
+        # Get labels - prefer proto message, fall back to pre-set labels
+        labels = None
+        if fwd.labels:
+            # Labels sent inline in the proto message
+            labels = deserialize_tensor(fwd.labels, self._device)
+            logger.debug(
+                f"[FORWARD] stage={fwd.target_stage} using labels from proto, "
+                f"shape={list(labels.shape)}"
+            )
+        else:
+            # Fall back to pre-set labels (legacy path)
+            labels = self._current_labels.pop(fwd.micro_batch_id, None)
+            if labels is not None:
+                logger.debug(
+                    f"[FORWARD] stage={fwd.target_stage} using pre-set labels, "
+                    f"shape={list(labels.shape)}"
+                )
 
         result = shard.forward(
             input_tensor=input_tensor,
@@ -258,18 +289,25 @@ class ComputeServiceImpl(WorkerServiceServicer):
         # Store gradient norms
         self._last_grad_norms = result.grad_norms
 
+        # Compute total gradient norm
+        total_grad_norm = 0.0
+        if result.grad_norms:
+            total_grad_norm = sum(n**2 for n in result.grad_norms.values()) ** 0.5
+
         output_data = b""
         if result.grad_input is not None:
             output_data = serialize_tensor(result.grad_input)
 
         logger.info(
-            f"[BACKWARD] stage={bwd.target_stage} grad_norms={len(result.grad_norms)} params"
+            f"[BACKWARD] stage={bwd.target_stage} grad_norms={len(result.grad_norms)} params, "
+            f"total_norm={total_grad_norm:.4f}"
         )
 
         return {
             "success": True,
             "output_data": output_data,
             "grad_norms": result.grad_norms,
+            "grad_norm": total_grad_norm,
         }
 
     def _process_sync(self, sync: SyncGradients) -> dict[str, Any]:
