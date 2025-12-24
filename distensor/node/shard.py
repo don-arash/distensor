@@ -13,6 +13,8 @@ import torch.nn as nn
 if TYPE_CHECKING:
     from torch import Tensor
 
+    from distensor.sync.tp_sync import TPSyncExecutor
+
 from distensor.node.config import ShardMetadata
 
 logger = logging.getLogger(__name__)
@@ -55,33 +57,53 @@ class ModelShard:
     - Activation checkpointing for backward pass
     - Gradient accumulation
     - Optimizer state (if applicable)
+    - TP synchronization during forward/backward (optional)
 
     Example:
         metadata = ShardMetadata(job_id="job_1", stage_id=0)
         shard = ModelShard(metadata=metadata, device="cuda:0")
         shard.load_module(my_module)
         result = shard.forward(input_tensor)
+
+    With TP sync:
+        from distensor.sync.tp_sync import TPSyncExecutor
+        executor = TPSyncExecutor(tp_group=my_tp_group, p2p_managers=managers)
+        shard = ModelShard(
+            metadata=metadata,
+            device="cuda:0",
+            tp_executor=executor,
+            sync_point_patterns=["layers.*.self_attn.o_proj"],
+        )
     """
 
     def __init__(
         self,
         metadata: ShardMetadata | None = None,
         device: str = "cpu",
+        tp_executor: TPSyncExecutor | None = None,
+        sync_point_patterns: list[str] | None = None,
     ) -> None:
         """Initialize model shard.
 
         Args:
             metadata: Shard metadata.
             device: Device to place the shard on.
+            tp_executor: Optional TPSyncExecutor for TP AllReduce during forward.
+            sync_point_patterns: Layer name patterns requiring TP sync.
         """
         self.metadata = metadata or ShardMetadata()
         self._device = torch.device(device)
         self._module: nn.Module | None = None
         self._optimizer_state: dict[str, Any] = {}
 
+        # TP sync configuration
+        self._tp_executor = tp_executor
+        self._sync_patterns = sync_point_patterns or []
+
         # Activation storage for backward pass
         self._saved_activations: dict[int, Tensor] = {}  # micro_batch_id -> input
         self._saved_outputs: dict[int, Tensor] = {}  # micro_batch_id -> output
+        self._backward_done: set[int] = set()  # micro_batch_ids where backward was done in loss
 
     @property
     def module(self) -> nn.Module | None:
@@ -204,6 +226,58 @@ class ModelShard:
         torch.save(payload, buffer)
         return buffer.getvalue()
 
+    def _matches_sync_pattern(self, layer_name: str) -> bool:
+        """Check if a layer matches any TP sync point pattern.
+
+        Uses glob-style pattern matching from tp_sync module.
+
+        Args:
+            layer_name: Name of the layer to check.
+
+        Returns:
+            True if the layer requires TP AllReduce.
+        """
+        if not self._sync_patterns:
+            return False
+        from distensor.sync.tp_sync import _matches_layer
+
+        return any(_matches_layer(layer_name, p) for p in self._sync_patterns)
+
+    def _forward_with_tp_sync(self, x: Tensor, micro_batch_id: int) -> Tensor:
+        """Execute forward pass with TP sync at detected sync points.
+
+        Iterates through child modules, executing each layer and performing
+        TP AllReduce after layers that match sync point patterns.
+
+        Args:
+            x: Input tensor.
+            micro_batch_id: Micro-batch identifier for sync_id generation.
+
+        Returns:
+            Output tensor after all layers and syncs.
+        """
+        if self._module is None:
+            raise RuntimeError("No module loaded")
+
+        # For non-container modules, execute directly with sync after
+        if not isinstance(self._module, (nn.Sequential, nn.ModuleList)):
+            output = self._module(x)
+            # Check if the module itself is a sync point
+            if self._tp_executor and self._matches_sync_pattern(self._module.__class__.__name__):
+                sync_id = f"tp_mb{micro_batch_id}_root"
+                output = self._tp_executor.allreduce(output, sync_id=sync_id)
+            return output
+
+        # For Sequential/ModuleList, iterate through layers
+        for name, layer in self._module.named_children():
+            x = layer(x)
+            if self._tp_executor and self._matches_sync_pattern(name):
+                sync_id = f"tp_mb{micro_batch_id}_{name}"
+                logger.debug(f"TP sync at layer {name}, sync_id={sync_id}")
+                x = self._tp_executor.allreduce(x, sync_id=sync_id)
+
+        return x
+
     def forward(
         self,
         input_tensor: Tensor,
@@ -211,6 +285,8 @@ class ModelShard:
         micro_batch_id: int = 0,
     ) -> ForwardResult:
         """Execute forward pass.
+
+        When tp_executor is configured, performs TP AllReduce at sync points.
 
         Args:
             input_tensor: Input tensor.
@@ -236,8 +312,11 @@ class ModelShard:
         # Save input for backward pass
         self._saved_activations[micro_batch_id] = input_tensor
 
-        # Forward pass
-        output = self._module(input_tensor)
+        # Forward pass - with TP sync if configured
+        if self._tp_executor and self._sync_patterns:
+            output = self._forward_with_tp_sync(input_tensor, micro_batch_id)
+        else:
+            output = self._module(input_tensor)
 
         # Save output for backward pass
         self._saved_outputs[micro_batch_id] = output
@@ -277,11 +356,12 @@ class ModelShard:
             loss_fn = nn.MSELoss()
             loss_tensor = loss_fn(output.squeeze(), labels.float())
 
-        # Backward from loss
-        loss_tensor.backward(retain_graph=True)
+        # Backward from loss - this populates gradients for all parameters
+        # and computes input.grad for the previous stage
+        loss_tensor.backward()
 
-        # Store the loss tensor for backward reference
-        self._saved_outputs[micro_batch_id] = loss_tensor
+        # Mark that backward was done for this micro-batch (so backward() skips redundant call)
+        self._backward_done.add(micro_batch_id)
 
         return float(loss_tensor.item())
 
@@ -302,6 +382,11 @@ class ModelShard:
         if self._module is None:
             raise RuntimeError("No module loaded")
 
+        # Check if backward was already done during loss computation
+        backward_already_done = micro_batch_id in self._backward_done
+        if backward_already_done:
+            self._backward_done.discard(micro_batch_id)
+
         # Get saved tensors
         output = self._saved_outputs.pop(micro_batch_id, None)
         input_tensor = self._saved_activations.pop(micro_batch_id, None)
@@ -309,15 +394,18 @@ class ModelShard:
         if output is None or input_tensor is None:
             raise RuntimeError(f"No saved activations for micro_batch {micro_batch_id}")
 
-        # Backward pass
-        if grad_output is not None:
+        # Backward pass (skip if already done during loss computation)
+        if backward_already_done:
+            # Last stage with loss: backward already executed in _compute_loss
+            logger.debug(f"Backward skipped for micro_batch {micro_batch_id}: already done in loss")
+        elif grad_output is not None:
             # Have grad_output from downstream - use it for backward
             grad_output = grad_output.to(self._device)
             output.backward(grad_output)
         elif not self.metadata.is_last_stage:
             # Intermediate stage without grad_output - error
             raise RuntimeError("grad_output required for non-final stage")
-        # else: final stage without grad_output - loss backward already done in forward
+        # else: final stage without grad_output and backward not done - this shouldn't happen
 
         # Get gradient w.r.t. input (to send to previous stage)
         grad_input = input_tensor.grad

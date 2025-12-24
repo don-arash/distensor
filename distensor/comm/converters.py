@@ -19,7 +19,14 @@ if TYPE_CHECKING:
         MeshInfo,
         ModelProfile,
     )
-    from distensor.proto import common_pb2, config_pb2, mesh_pb2, sync_pb2, training_pb2
+    from distensor.proto import (
+        common_pb2,
+        config_pb2,
+        mesh_pb2,
+        sync_pb2,
+        training_pb2,
+        worker_pb2,
+    )
     from distensor.results.attribution import Attribution
     from distensor.results.diagnostics import Diagnostics, TensorStats
     from distensor.results.loss_result import LossResult
@@ -839,4 +846,51 @@ def sync_event_from_proto(pb: "sync_pb2.SyncEvent") -> SyncEvent:
         if pb.HasField("target_position")
         else None,
         operation_desc=pb.operation_desc,
+    )
+
+
+# --- TPSyncConfig converters ---
+
+
+def tp_sync_config_to_proto(config: Any) -> "worker_pb2.TPSyncConfig":
+    """Convert domain TPSyncConfig to protobuf TPSyncConfig.
+
+    Args:
+        config: Domain TPSyncConfig
+
+    Returns:
+        Protobuf TPSyncConfig message
+    """
+    from distensor.proto import worker_pb2
+
+    return worker_pb2.TPSyncConfig(
+        enabled=config.enabled,
+        tp_rank=config.tp_rank,
+        tp_degree=config.tp_degree,
+        dp_rank=config.dp_rank,
+        pp_stage=config.pp_stage,
+        sync_point_patterns=config.sync_point_patterns,
+        peer_endpoints=config.peer_endpoints,
+    )
+
+
+def tp_sync_config_from_proto(pb: "worker_pb2.TPSyncConfig") -> Any:
+    """Convert protobuf TPSyncConfig to domain TPSyncConfig.
+
+    Args:
+        pb: Protobuf TPSyncConfig message
+
+    Returns:
+        Domain TPSyncConfig
+    """
+    from distensor.node.config import TPSyncConfig
+
+    return TPSyncConfig(
+        enabled=pb.enabled,
+        tp_rank=pb.tp_rank,
+        tp_degree=pb.tp_degree,
+        dp_rank=pb.dp_rank,
+        pp_stage=pb.pp_stage,
+        sync_point_patterns=list(pb.sync_point_patterns),
+        peer_endpoints=dict(pb.peer_endpoints),
     )

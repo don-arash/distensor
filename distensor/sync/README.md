@@ -182,6 +182,128 @@ sync/
 
 ---
 
+## TP Sync Integration
+
+### TPSyncExecutor
+
+The `TPSyncExecutor` supports two execution modes:
+
+1. **Simulation mode**: Provide `all_tensors` from all ranks for local reduction (testing)
+2. **Distributed mode**: Use `p2p_managers` to coordinate with peer nodes via gRPC
+
+```python
+from distensor.sync.tp_sync import TPSyncExecutor, detect_tp_sync_points
+from distensor.sync.groups import TPGroup, TPWorker
+
+# Create TP group
+tp_group = TPGroup(
+    dp_rank=0,
+    pp_stage=0,
+    workers=[
+        TPWorker(worker_id="w0", tp_rank=0),
+        TPWorker(worker_id="w1", tp_rank=1),
+    ],
+)
+
+# Simulation mode (for testing)
+executor = TPSyncExecutor(tp_group=tp_group, algorithm="ring")
+result = executor.allreduce(tensor, all_tensors=[tensor_w0, tensor_w1])
+
+# Distributed mode (with P2P managers)
+from distensor.comm import ClientManager
+
+executor = TPSyncExecutor(
+    tp_group=tp_group,
+    algorithm="ring",
+    p2p_managers={0: manager_w0, 1: manager_w1},  # tp_rank -> ClientManager
+    my_rank=0,  # This node's TP rank
+)
+result = executor.allreduce(tensor, sync_id="layer_0_attn")
+```
+
+### Ring AllReduce Algorithm
+
+The distributed AllReduce uses a ring algorithm with two phases:
+
+1. **Reduce-scatter**: Each node sends a chunk to the next, receives from previous, and reduces
+2. **All-gather**: Each node broadcasts its reduced chunk around the ring
+
+```
+TP Degree = 4, Tensor split into 4 chunks
+
+Phase 1: Reduce-Scatter (n-1 iterations)
+┌────┐    ┌────┐    ┌────┐    ┌────┐
+│ R0 │───►│ R1 │───►│ R2 │───►│ R3 │───►(back to R0)
+└────┘    └────┘    └────┘    └────┘
+  Each node sends chunk[i], receives chunk[i-1], reduces
+
+Phase 2: All-Gather (n-1 iterations)
+  Each node broadcasts its fully-reduced chunk around the ring
+  After completion, all nodes have identical full tensor
+```
+
+### ModelShard Integration
+
+`TPSyncExecutor` is integrated into `ModelShard` for automatic TP AllReduce during forward:
+
+```python
+from distensor.node.shard import ModelShard
+from distensor.node.config import ShardMetadata
+
+# Configure shard with TP sync
+shard = ModelShard(
+    metadata=ShardMetadata(stage_id=0, is_last_stage=False),
+    device="cuda:0",
+    tp_executor=executor,
+    sync_point_patterns=["layers.*.self_attn.o_proj", "layers.*.mlp.down_proj"],
+)
+
+# Forward automatically performs TP AllReduce at sync points
+result = shard.forward(input_tensor, micro_batch_id=0)
+```
+
+### Sync Point Detection
+
+Detect where TP AllReduce should occur based on `TensorParallelSpec`:
+
+```python
+from distensor.nn.sharding import TensorParallelSpec, Shard
+from distensor.sync.tp_sync import detect_tp_sync_points
+
+# Row-parallel layers (Shard dim=1) need AllReduce
+spec = TensorParallelSpec(specs={
+    "layers.*.self_attn.q_proj.weight": Shard(dim=0),  # Column-parallel, no sync
+    "layers.*.self_attn.o_proj.weight": Shard(dim=1),  # Row-parallel, needs sync
+    "layers.*.mlp.up_proj.weight": Shard(dim=0),       # Column-parallel, no sync
+    "layers.*.mlp.down_proj.weight": Shard(dim=1),     # Row-parallel, needs sync
+})
+
+sync_points = detect_tp_sync_points(spec)
+# Returns: [TPSyncPoint("o_proj"), TPSyncPoint("down_proj")]
+```
+
+### Backward Pass Handling
+
+When the last pipeline stage computes loss, backward is done during `_compute_loss()`:
+
+```
+Forward (last stage with labels):
+  1. output = model(input)
+  2. loss = loss_fn(output, labels)
+  3. loss.backward()  ← Gradients computed here
+  4. _backward_done.add(micro_batch_id)
+
+Backward (called later):
+  1. Check _backward_done
+  2. If already done, skip output.backward()
+  3. Return grad_input from saved input.grad
+```
+
+This prevents double-backward errors when the training harness sends backward commands
+to workers that already computed gradients during loss computation.
+
+---
+
 ## Extension Guide
 
 ### Adding a New Collective Operation

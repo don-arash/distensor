@@ -21,7 +21,7 @@ from distensor.comm import (
     load_credentials,
 )
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
-from distensor.node.config import NodeConfig
+from distensor.node.config import NodeConfig, TPSyncConfig
 from distensor.node.services.compute import ComputeServiceImpl
 from distensor.node.services.p2p import P2PServiceImpl, SyncEventLogger
 from distensor.proto.services_pb2_grpc import (
@@ -31,6 +31,7 @@ from distensor.proto.services_pb2_grpc import (
 
 if TYPE_CHECKING:
     from distensor.node.shard import ModelShard
+    from distensor.sync.tp_sync import TPSyncExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +211,11 @@ class Node:
         # Hub connection via ClientManager
         self._hub_client: ClientManager | None = None
 
+        # TP sync configuration per job
+        self._tp_sync_configs: dict[str, TPSyncConfig] = {}  # job_id -> config
+        self._tp_peer_managers: dict[str, dict[int, ClientManager]] = {}  # job_id -> {tp_rank -> manager}
+        self._tp_executors: dict[str, TPSyncExecutor] = {}  # job_id -> executor
+
         # Control
         self._stop_event = threading.Event()
         self._heartbeat_thread: threading.Thread | None = None
@@ -287,6 +293,92 @@ class Node:
     def credentials(self) -> Credentials | None:
         """Get the authentication credentials."""
         return self._credentials
+
+    def configure_tp_sync(self, job_id: str, config: TPSyncConfig) -> TPSyncExecutor | None:
+        """Configure TP synchronization for a job.
+
+        Creates TPSyncExecutor with P2P managers for distributed AllReduce.
+        Should be called before loading model shards that require TP sync.
+
+        Args:
+            job_id: The training job ID.
+            config: TP sync configuration with peer endpoints.
+
+        Returns:
+            TPSyncExecutor instance if TP is enabled (tp_degree > 1), else None.
+        """
+        from distensor.sync.groups import TPGroup, WorkerPosition
+        from distensor.sync.tp_sync import TPSyncExecutor
+
+        # Store config
+        self._tp_sync_configs[job_id] = config
+
+        if not config.enabled or config.tp_degree <= 1:
+            logger.debug(f"TP sync disabled for job {job_id} (tp_degree={config.tp_degree})")
+            return None
+
+        # Create P2P ClientManagers for TP peers
+        p2p_managers: dict[int, ClientManager] = {}
+        for tp_rank, endpoint in config.peer_endpoints.items():
+            if tp_rank != config.tp_rank:
+                peer_config = ClientConfig(endpoint=endpoint, insecure=True)
+                p2p_managers[tp_rank] = ClientManager(config=peer_config)
+                logger.debug(f"Created P2P manager for TP peer rank={tp_rank} at {endpoint}")
+
+        self._tp_peer_managers[job_id] = p2p_managers
+
+        # Create TPGroup using existing groups module
+        workers = tuple(
+            WorkerPosition(
+                worker_id=f"tp_{config.dp_rank}_{config.pp_stage}_{r}",
+                dp_rank=config.dp_rank,
+                tp_rank=r,
+                pp_stage=config.pp_stage,
+            )
+            for r in range(config.tp_degree)
+        )
+        tp_group = TPGroup(
+            dp_rank=config.dp_rank,
+            pp_stage=config.pp_stage,
+            workers=workers,
+        )
+
+        # Create TPSyncExecutor with P2P managers
+        executor = TPSyncExecutor(
+            tp_group=tp_group,
+            p2p_managers=p2p_managers,
+            my_rank=config.tp_rank,
+        )
+        self._tp_executors[job_id] = executor
+
+        logger.info(
+            f"Configured TP sync for job {job_id}: rank={config.tp_rank}/{config.tp_degree}, "
+            f"peers={list(p2p_managers.keys())}"
+        )
+        return executor
+
+    def get_tp_executor(self, job_id: str) -> TPSyncExecutor | None:
+        """Get the TPSyncExecutor for a job.
+
+        Args:
+            job_id: The training job ID.
+
+        Returns:
+            TPSyncExecutor if configured, else None.
+        """
+        return self._tp_executors.get(job_id)
+
+    def get_tp_sync_patterns(self, job_id: str) -> list[str]:
+        """Get TP sync point patterns for a job.
+
+        Args:
+            job_id: The training job ID.
+
+        Returns:
+            List of layer name patterns requiring TP sync.
+        """
+        config = self._tp_sync_configs.get(job_id)
+        return config.sync_point_patterns if config else []
 
     def start(self) -> None:
         """Start the node."""

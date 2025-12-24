@@ -23,6 +23,8 @@ from distensor.comm.converters import (
     sync_event_type_to_proto,
     sync_phase_from_proto,
     sync_phase_to_proto,
+    tp_sync_config_from_proto,
+    tp_sync_config_to_proto,
     worker_position_from_proto,
     worker_position_to_proto,
 )
@@ -73,6 +75,7 @@ from distensor.comm.transport import (
     LocalSocketTransport,
     Transport,
 )
+from distensor.proto import P2PAck, P2PTensorTransfer, TransferType
 
 __all__ = [
     "PROTOCOL_VERSION",
@@ -92,9 +95,11 @@ __all__ = [
     "LocalSocketConnection",
     "LocalSocketTransport",
     "MeshClient",
+    "P2PAck",
     "P2PClient",
     "P2PConfig",
     "P2PManager",
+    "P2PTensorTransfer",
     "PeerConnection",
     "RetryConfig",
     "STUNResponse",
@@ -104,6 +109,7 @@ __all__ = [
     "SyncPhase",
     "TLSConfig",
     "TrainingClient",
+    "TransferType",
     "Transport",
     "WorkerClient",
     "calculate_backoff",
@@ -132,6 +138,8 @@ __all__ = [
     "sync_event_type_to_proto",
     "sync_phase_from_proto",
     "sync_phase_to_proto",
+    "tp_sync_config_from_proto",
+    "tp_sync_config_to_proto",
     "worker_position_from_proto",
     "worker_position_to_proto",
 ]

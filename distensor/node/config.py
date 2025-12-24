@@ -104,3 +104,31 @@ class ShardMetadata:
     param_bytes: int = 0
     is_first_stage: bool = False
     is_last_stage: bool = False
+
+
+@dataclass
+class TPSyncConfig:
+    """Configuration for tensor parallel synchronization on a node.
+
+    Configures TP AllReduce operations during forward/backward passes.
+    When enabled, the node will perform AllReduce at detected sync points
+    (after row-parallel layers) with its TP peer nodes.
+
+    Attributes:
+        enabled: Whether TP sync is enabled (True when tp_degree > 1).
+        tp_rank: This node's rank within the TP group.
+        tp_degree: Total number of workers in the TP group.
+        dp_rank: Data parallel rank (for identifying TP group).
+        pp_stage: Pipeline stage (for identifying TP group).
+        sync_point_patterns: Layer name patterns that require AllReduce
+            (e.g., ["layers.*.self_attn.o_proj", "layers.*.mlp.down_proj"]).
+        peer_endpoints: Mapping of tp_rank to P2P endpoint for each peer.
+    """
+
+    enabled: bool = False
+    tp_rank: int = 0
+    tp_degree: int = 1
+    dp_rank: int = 0
+    pp_stage: int = 0
+    sync_point_patterns: list[str] = field(default_factory=list)
+    peer_endpoints: dict[int, str] = field(default_factory=dict)

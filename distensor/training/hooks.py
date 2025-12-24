@@ -7,9 +7,9 @@ epoch boundaries, and checkpointing.
 from __future__ import annotations
 
 import logging
-from abc import ABC, abstractmethod
+from abc import ABC
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from distensor.training.trainer import StepResult, Trainer
@@ -38,7 +38,7 @@ class TrainingState:
     is_training: bool = True
 
 
-class TrainingCallback(ABC):
+class TrainingCallback(ABC):  # noqa: B024
     """Base class for training callbacks.
 
     Subclass this to hook into training events. All methods are optional
@@ -50,7 +50,7 @@ class TrainingCallback(ABC):
         ...         print(f"Step {state.step}: loss={result.loss:.4f}")
     """
 
-    def on_train_begin(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_train_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         """Called at the start of training."""
         pass
 
@@ -58,11 +58,11 @@ class TrainingCallback(ABC):
         """Called at the end of training."""
         pass
 
-    def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         """Called at the start of each epoch."""
         pass
 
-    def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         """Called at the end of each epoch."""
         pass
 
@@ -70,7 +70,7 @@ class TrainingCallback(ABC):
         """Called at the start of each training step."""
         pass
 
-    def on_step_end(
+    def on_step_end(  # noqa: B027
         self,
         trainer: Trainer,
         state: TrainingState,
@@ -79,7 +79,7 @@ class TrainingCallback(ABC):
         """Called at the end of each training step."""
         pass
 
-    def on_checkpoint_save(
+    def on_checkpoint_save(  # noqa: B027
         self,
         trainer: Trainer,
         state: TrainingState,
@@ -88,7 +88,7 @@ class TrainingCallback(ABC):
         """Called after saving a checkpoint."""
         pass
 
-    def on_checkpoint_load(
+    def on_checkpoint_load(  # noqa: B027
         self,
         trainer: Trainer,
         state: TrainingState,
@@ -122,10 +122,10 @@ class LoggingCallback(TrainingCallback):
         self._log_level = log_level
         self._epoch_losses: list[float] = []
 
-    def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         self._epoch_losses.clear()
 
-    def on_step_end(
+    def on_step_end(  # noqa: B027
         self,
         trainer: Trainer,
         state: TrainingState,
@@ -143,7 +143,7 @@ class LoggingCallback(TrainingCallback):
                 f"avg_loss={avg_loss:.4f} grad_norm={result.grad_norm:.4f}",
             )
 
-    def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         if self._epoch_losses:
             avg_loss = sum(self._epoch_losses) / len(self._epoch_losses)
             logger.log(

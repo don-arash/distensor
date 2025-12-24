@@ -859,6 +859,126 @@ class TrainingHarness(SyncTestHarness):
 
         return self._loaded_shards.copy()
 
+    def configure_tp_sync(
+        self,
+        model: DistributedModel | None = None,
+        job_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Configure TP synchronization for all workers.
+
+        Detects TP sync points from the model's TensorParallelSpec and
+        configures each worker with peer endpoints for distributed AllReduce.
+
+        Should be called after load_model() and before train_step().
+
+        Args:
+            model: DistributedModel with tensor_parallel_spec (uses stored ref if None).
+            job_id: Job ID (uses current job_id if not provided).
+
+        Returns:
+            Dict mapping worker_id to config dict with tp_rank, tp_degree, etc.
+
+        Raises:
+            RuntimeError: If no topology or model is set up.
+        """
+        if self._current_topology is None:
+            raise RuntimeError("No topology set up. Call setup_4d_topology first.")
+
+        model = model or self._model_ref
+        if model is None:
+            raise RuntimeError("No model set up. Call load_model first.")
+
+        job_id = job_id or self._job_id
+        if job_id is None:
+            job_id = self._current_topology.job_id
+
+        from distensor.node.config import TPSyncConfig
+        from distensor.sync.tp_sync import detect_tp_sync_points
+
+        # Get sync patterns from model's TensorParallelSpec
+        sync_patterns: list[str] = []
+        if hasattr(model, "tensor_parallel_spec") and model.tensor_parallel_spec is not None:
+            sync_points = detect_tp_sync_points(model.tensor_parallel_spec)
+            sync_patterns = [point.layer_name for point in sync_points]
+            logger.info(f"Detected {len(sync_patterns)} TP sync patterns: {sync_patterns}")
+
+        configs: dict[str, Any] = {}
+        tp_degree = self._current_topology.tp
+
+        if tp_degree <= 1:
+            logger.debug("TP sync not needed (tp_degree <= 1)")
+            return configs
+
+        # Build peer endpoints for each worker
+        for worker_pos in self._current_topology.workers:
+            worker_id = worker_pos.worker_id
+
+            # Find all peers in the same TP group (same dp_rank and pp_stage)
+            peer_endpoints: dict[int, str] = {}
+            for peer_pos in self._current_topology.workers:
+                if (
+                    peer_pos.dp_rank == worker_pos.dp_rank
+                    and peer_pos.pp_stage == worker_pos.pp_stage
+                    and peer_pos.tp_rank != worker_pos.tp_rank
+                ):
+                    # Get endpoint from P2P manager
+                    p2p_manager = self._p2p_managers.get(peer_pos.worker_id)
+                    if p2p_manager:
+                        peer_endpoints[peer_pos.tp_rank] = p2p_manager.config.endpoint
+                    else:
+                        # Fallback to worker endpoint
+                        worker_manager = self._worker_managers.get(peer_pos.worker_id)
+                        if worker_manager:
+                            peer_endpoints[peer_pos.tp_rank] = worker_manager.config.endpoint
+
+            tp_config = TPSyncConfig(
+                enabled=True,
+                tp_rank=worker_pos.tp_rank,
+                tp_degree=tp_degree,
+                dp_rank=worker_pos.dp_rank,
+                pp_stage=worker_pos.pp_stage,
+                sync_point_patterns=sync_patterns,
+                peer_endpoints=peer_endpoints,
+            )
+
+            configs[worker_id] = {
+                "enabled": tp_config.enabled,
+                "tp_rank": tp_config.tp_rank,
+                "tp_degree": tp_config.tp_degree,
+                "dp_rank": tp_config.dp_rank,
+                "pp_stage": tp_config.pp_stage,
+                "sync_point_patterns": tp_config.sync_point_patterns,
+                "peer_count": len(peer_endpoints),
+            }
+
+            logger.debug(
+                f"Configured TP sync for {worker_id}: "
+                f"rank={tp_config.tp_rank}/{tp_degree}, peers={list(peer_endpoints.keys())}"
+            )
+
+        logger.info(f"Configured TP sync for {len(configs)} workers")
+        return configs
+
+    def get_sync_events(
+        self,
+        worker_id: str | None = None,
+    ) -> list[Any]:
+        """Get sync events from workers for verification.
+
+        Retrieves logged sync events (TP_ALLREDUCE, PP_SEND, etc.) from workers.
+        Useful for verifying that TP sync actually happened during training.
+
+        Args:
+            worker_id: Specific worker to query (all workers if None).
+
+        Returns:
+            List of SyncEvent dicts from workers.
+        """
+        # For now, return empty list - would need to add RPC to workers to fetch events
+        # This is a placeholder for the integration test
+        logger.debug(f"get_sync_events called for worker_id={worker_id}")
+        return []
+
     def load_model_from_source(
         self,
         source: WeightsSource,
@@ -1438,9 +1558,12 @@ class TrainingHarness(SyncTestHarness):
         for stage in range(pp_stages - 1, -1, -1):
             stage_start = time.time()
             stage_workers = self._get_workers_by_stage(stage)
+            is_last_stage = stage == pp_stages - 1
 
-            # All workers at the same stage receive the same grad input (TP replicas)
-            stage_grad_input = current_grads
+            # For last stage when workers computed loss, don't send grad_output
+            # Workers already did backward during loss computation
+            stage_grad_input = b"" if is_last_stage and worker_losses else current_grads
+
             stage_grad_output = None
 
             for worker_pos in stage_workers:

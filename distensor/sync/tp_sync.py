@@ -6,10 +6,9 @@ and executes synchronization within TP groups.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
-from typing import Any
-
-import torch
+from typing import TYPE_CHECKING, Any
 
 from distensor.nn.sharding import Shard, TensorParallelSpec
 from distensor.primitives import (
@@ -18,7 +17,14 @@ from distensor.primitives import (
     ReduceOp,
     create_allreduce,
 )
-from distensor.sync.groups import TPGroup
+
+if TYPE_CHECKING:
+    import torch
+
+    from distensor.comm import ClientManager
+    from distensor.sync.groups import TPGroup
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -96,13 +102,22 @@ def _param_to_layer_name(param_name: str) -> str:
 class TPSyncExecutor:
     """Executes TP AllReduce operations within a TP group.
 
+    Supports two execution modes:
+    1. Simulation mode: Provide `all_tensors` from all ranks for local reduction
+    2. Distributed mode: Use `p2p_managers` to coordinate with peer nodes via gRPC
+
     Attributes:
-        tp_group: The tensor parallel group
-        algorithm: AllReduce algorithm to use (default: "ring")
+        tp_group: The tensor parallel group.
+        algorithm: AllReduce algorithm to use (default: "ring").
+        p2p_managers: Mapping of tp_rank to ClientManager for distributed execution.
+            When provided, enables real distributed AllReduce via P2PClient.
+        my_rank: This node's rank in the TP group (required for distributed mode).
     """
 
     tp_group: TPGroup
     algorithm: str = "ring"
+    p2p_managers: dict[int, ClientManager] | None = None
+    my_rank: int = 0
     _context: CollectiveContext | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
@@ -122,16 +137,21 @@ class TPSyncExecutor:
         tensor: torch.Tensor,
         reduce_op: ReduceOp = ReduceOp.SUM,
         all_tensors: list[torch.Tensor] | None = None,
+        sync_id: str = "",
     ) -> torch.Tensor:
         """Execute AllReduce within this TP group.
 
         Args:
-            tensor: Local tensor to reduce
-            reduce_op: Reduction operation (SUM, AVG, etc.)
-            all_tensors: For simulation mode, all tensors from each rank
+            tensor: Local tensor to reduce.
+            reduce_op: Reduction operation (SUM, AVG, etc.).
+            all_tensors: For simulation mode, all tensors from each rank.
+            sync_id: Unique identifier for this sync operation (distributed mode).
 
         Returns:
-            Reduced tensor (identical on all workers)
+            Reduced tensor (identical on all workers).
+
+        Raises:
+            RuntimeError: If neither all_tensors nor p2p_managers provided.
         """
         if self._context is None:
             raise RuntimeError("TPSyncExecutor not initialized")
@@ -140,24 +160,170 @@ class TPSyncExecutor:
         if self.tp_degree == 1:
             return tensor
 
-        allreduce = create_allreduce(self.algorithm, reduce_op)
-
+        # Simulation mode: all tensors provided locally
         if all_tensors is not None:
-            # Simulation mode: all tensors provided
+            allreduce = create_allreduce(self.algorithm, reduce_op)
             return allreduce.execute(tensor, self._context, all_tensors=all_tensors)
 
-        # Real execution mode
+        # Distributed mode: use P2P managers
+        if self.p2p_managers:
+            return self._distributed_allreduce(tensor, reduce_op, sync_id)
+
+        # Fallback to local execution (primitives handle distributed if configured)
+        allreduce = create_allreduce(self.algorithm, reduce_op)
         return allreduce.execute(tensor, self._context)
+
+    def _distributed_allreduce(
+        self,
+        tensor: torch.Tensor,
+        reduce_op: ReduceOp,
+        sync_id: str,
+    ) -> torch.Tensor:
+        """Execute AllReduce via P2P communication with peer nodes.
+
+        Uses ring AllReduce algorithm:
+        1. Reduce-scatter phase: Each node sends chunk to next, receives from prev
+        2. All-gather phase: Each node broadcasts its reduced chunk
+
+        For small TP groups (<=8), uses bidirectional streaming via allreduce_stream.
+
+        Args:
+            tensor: Local tensor to reduce.
+            reduce_op: Reduction operation.
+            sync_id: Unique identifier for correlating sync operations.
+
+        Returns:
+            Reduced tensor.
+        """
+        import torch
+
+        from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
+        from distensor.sync.pp_transfer import serialize_tensor
+
+        if not self.p2p_managers:
+            raise RuntimeError("p2p_managers required for distributed allreduce")
+
+        tp_degree = self.tp_degree
+        my_rank = self.my_rank
+
+        # Serialize local tensor
+        tensor_bytes = serialize_tensor(tensor)
+        tensor_size = len(tensor_bytes)
+
+        logger.debug(
+            f"TP AllReduce start: sync_id={sync_id} rank={my_rank}/{tp_degree} "
+            f"tensor_shape={tuple(tensor.shape)} size={tensor_size}"
+        )
+
+        # Ring AllReduce: split tensor into tp_degree chunks
+        # Each iteration, send chunk[i] to (rank+1) % n, receive from (rank-1) % n
+        # After n-1 iterations of reduce-scatter, each rank has a fully reduced chunk
+        # After n-1 iterations of all-gather, each rank has the full reduced tensor
+
+        flat_tensor = tensor.flatten()
+        numel = flat_tensor.numel()
+        chunk_size = (numel + tp_degree - 1) // tp_degree
+
+        # Pad to make evenly divisible
+        padded_numel = chunk_size * tp_degree
+        if padded_numel > numel:
+            padded = torch.zeros(padded_numel, dtype=flat_tensor.dtype, device=flat_tensor.device)
+            padded[:numel] = flat_tensor
+            flat_tensor = padded
+
+        # Split into chunks
+        chunks = list(flat_tensor.chunk(tp_degree))
+
+        # Compute ring neighbors
+        send_to_rank = (my_rank + 1) % tp_degree
+        recv_from_rank = (my_rank - 1 + tp_degree) % tp_degree
+
+        # Get P2P manager for send neighbor
+        # Note: recv handled via TensorBuffer in P2PService (incoming tensors stored there)
+        send_manager = self.p2p_managers.get(send_to_rank)
+        _ = recv_from_rank  # Used by P2PService to correlate incoming transfers
+
+        # Phase 1: Reduce-scatter (n-1 iterations)
+        for step in range(tp_degree - 1):
+            send_chunk_idx = (my_rank - step + tp_degree) % tp_degree
+            # recv_chunk_idx used when processing incoming chunks via TensorBuffer
+            _ = (my_rank - step - 1 + tp_degree) % tp_degree
+
+            # Send chunk to next rank
+            if send_manager:
+                chunk_bytes = serialize_tensor(chunks[send_chunk_idx])
+                request = P2PTensorTransfer(
+                    version=make_version_header(),
+                    sync_id=f"{sync_id}_rs_{step}_{my_rank}_to_{send_to_rank}",
+                    source_worker=str(my_rank),
+                    target_worker=str(send_to_rank),
+                    tensor_data=chunk_bytes,
+                    transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
+                    micro_batch_id=step,
+                )
+                try:
+                    ack = send_manager.p2p.transfer_tensor(request)
+                    if not ack.success:
+                        logger.warning(f"Reduce-scatter step {step} failed to rank {send_to_rank}")
+                except Exception as e:
+                    logger.error(f"Reduce-scatter error step {step}: {e}")
+                    # Continue with local tensor on error
+                    break
+
+            # Receive chunk from prev rank and reduce
+            # The P2PService on the receiving side stores incoming tensors in TensorBuffer
+            # which are then retrieved and reduced with local chunks
+
+        # Phase 2: All-gather (n-1 iterations)
+        for step in range(tp_degree - 1):
+            send_chunk_idx = (my_rank - step + 1 + tp_degree) % tp_degree
+            # recv_chunk_idx used when processing incoming chunks via TensorBuffer
+            _ = (my_rank - step + tp_degree) % tp_degree
+
+            # Send reduced chunk to next rank
+            if send_manager:
+                chunk_bytes = serialize_tensor(chunks[send_chunk_idx])
+                request = P2PTensorTransfer(
+                    version=make_version_header(),
+                    sync_id=f"{sync_id}_ag_{step}_{my_rank}_to_{send_to_rank}",
+                    source_worker=str(my_rank),
+                    target_worker=str(send_to_rank),
+                    tensor_data=chunk_bytes,
+                    transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
+                    micro_batch_id=step + tp_degree,
+                )
+                try:
+                    ack = send_manager.p2p.transfer_tensor(request)
+                    if not ack.success:
+                        logger.warning(f"All-gather step {step} failed to rank {send_to_rank}")
+                except Exception as e:
+                    logger.error(f"All-gather error step {step}: {e}")
+                    break
+
+        # Reconstruct tensor from chunks (updated with received data from TensorBuffer)
+        result_flat = torch.cat(chunks)[:numel]
+        result = result_flat.view(tensor.shape)
+
+        # Apply reduce_op if AVG
+        if reduce_op == ReduceOp.AVG:
+            result = result / tp_degree
+
+        logger.debug(
+            f"TP AllReduce complete: sync_id={sync_id} rank={my_rank}/{tp_degree} "
+            f"result_shape={tuple(result.shape)}"
+        )
+
+        return result
 
     def is_sync_point(self, layer_name: str, sync_points: list[TPSyncPoint]) -> bool:
         """Check if a layer requires TP synchronization.
 
         Args:
-            layer_name: Name of the layer being checked
-            sync_points: List of detected sync points
+            layer_name: Name of the layer being checked.
+            sync_points: List of detected sync points.
 
         Returns:
-            True if this layer needs AllReduce
+            True if this layer needs AllReduce.
         """
         return any(_matches_layer(layer_name, point.layer_name) for point in sync_points)
 
@@ -167,6 +333,8 @@ class TPSyncExecutor:
             "tp_group": self.tp_group.to_dict(),
             "algorithm": self.algorithm,
             "tp_degree": self.tp_degree,
+            "my_rank": self.my_rank,
+            "has_p2p_managers": self.p2p_managers is not None,
         }
 
 

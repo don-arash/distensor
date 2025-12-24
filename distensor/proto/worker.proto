@@ -189,3 +189,14 @@ message LoadShardResponse {
   map<string, TensorMetadata> loaded_params = 6;
   string error_message = 7;  // Detailed error message
 }
+
+// Configuration for tensor parallel synchronization
+message TPSyncConfig {
+  bool enabled = 1;                          // Whether TP sync is enabled
+  int32 tp_rank = 2;                         // This node's rank within TP group
+  int32 tp_degree = 3;                       // Total TP group size
+  int32 dp_rank = 4;                         // Data parallel rank
+  int32 pp_stage = 5;                        // Pipeline parallel stage
+  repeated string sync_point_patterns = 6;  // Layer patterns requiring AllReduce
+  map<int32, string> peer_endpoints = 7;    // TP peer rank -> endpoint
+}

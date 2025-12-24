@@ -41,7 +41,7 @@ from distensor.node.compute import (
     list_available_backends,
     mps_available,
 )
-from distensor.node.config import NodeConfig, ShardMetadata
+from distensor.node.config import NodeConfig, ShardMetadata, TPSyncConfig
 from distensor.node.daemon import NodeDaemon
 from distensor.node.server import Node, TensorBuffer, main
 from distensor.node.services import ComputeServiceImpl, P2PServiceImpl
@@ -71,6 +71,7 @@ __all__ = [
     "P2PServiceImpl",
     "ShardMetadata",
     "SyncEventLogger",
+    "TPSyncConfig",
     "TensorBuffer",
     "cuda_available",
     "cuda_device_count",

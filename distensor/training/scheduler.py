@@ -20,6 +20,8 @@ from distensor.data.streaming import serialize_tensor
 if TYPE_CHECKING:
     from distensor.comm import BackwardResult, ClientManager, ForwardResult
     from distensor.hub.registry.topology import TopologyAssignment
+    from distensor.nn.sharding import TensorParallelSpec
+    from distensor.node.config import TPSyncConfig
 
 logger = logging.getLogger(__name__)
 
@@ -562,4 +564,88 @@ class PipelineScheduler:
     def reset_stats(self) -> None:
         """Reset scheduler statistics."""
         self._stats = SchedulerStats()
+
+    def get_tp_sync_patterns(
+        self,
+        tensor_parallel_spec: TensorParallelSpec | None,
+    ) -> list[str]:
+        """Extract sync point patterns from TensorParallelSpec.
+
+        Uses detect_tp_sync_points() to find layer patterns that require
+        TP AllReduce (row-parallel layers with Shard dim=1).
+
+        Args:
+            tensor_parallel_spec: TensorParallelSpec from DistributedModel.
+
+        Returns:
+            List of layer name patterns requiring TP sync.
+        """
+        if tensor_parallel_spec is None:
+            return []
+
+        from distensor.sync.tp_sync import detect_tp_sync_points
+
+        sync_points = detect_tp_sync_points(tensor_parallel_spec)
+        return [point.layer_name for point in sync_points]
+
+    def build_tp_sync_config_for_worker(
+        self,
+        worker_id: str,
+        tensor_parallel_spec: TensorParallelSpec | None,
+    ) -> TPSyncConfig | None:
+        """Build TPSyncConfig for a specific worker.
+
+        Generates configuration with the worker's TP rank, peer endpoints,
+        and sync point patterns derived from TensorParallelSpec.
+
+        Args:
+            worker_id: ID of the worker to build config for.
+            tensor_parallel_spec: TensorParallelSpec from DistributedModel.
+
+        Returns:
+            TPSyncConfig for the worker, or None if TP is disabled.
+        """
+        from distensor.node.config import TPSyncConfig
+
+        # Find this worker's position
+        worker_position = None
+        for pos in self._topology.positions:
+            if pos.node_id == worker_id:
+                worker_position = pos
+                break
+
+        if worker_position is None:
+            logger.warning(f"Worker {worker_id} not found in topology")
+            return None
+
+        # Check if TP is enabled
+        if self._topology.tp_degree <= 1:
+            return TPSyncConfig(enabled=False)
+
+        # Get sync patterns
+        sync_patterns = self.get_tp_sync_patterns(tensor_parallel_spec)
+
+        # Build peer endpoints for all workers in the same TP group
+        # (same dp_rank and pp_stage, different tp_rank)
+        peer_endpoints: dict[int, str] = {}
+        for pos in self._topology.positions:
+            if (
+                pos.dp_rank == worker_position.dp_rank
+                and pos.pp_stage == worker_position.pp_stage
+                and pos.tp_rank != worker_position.tp_rank
+            ):
+                # Get endpoint from client manager
+                manager = self._client_managers.get(pos.node_id)
+                if manager:
+                    peer_endpoints[pos.tp_rank] = manager.config.endpoint
+
+        return TPSyncConfig(
+            enabled=True,
+            tp_rank=worker_position.tp_rank,
+            tp_degree=self._topology.tp_degree,
+            dp_rank=worker_position.dp_rank,
+            pp_stage=worker_position.pp_stage,
+            sync_point_patterns=sync_patterns,
+            peer_endpoints=peer_endpoints,
+        )
 
