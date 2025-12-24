@@ -1,0 +1,67 @@
+"""Training orchestration module for distributed training.
+
+This module provides the high-level training API that orchestrates
+distributed training across worker nodes:
+
+- **Trainer**: Main orchestration class for distributed training
+- **PipelineScheduler**: Executes pipeline parallel schedules
+- **LabelDistributor**: Streams labels to last-stage workers
+- **TrainingCallback**: Hook interface for training events
+
+Example:
+    Basic usage with Trainer:
+
+    >>> import distensor as ds
+    >>> from distensor.training import Trainer
+    >>>
+    >>> ds.init(mode="local_workers")
+    >>>
+    >>> # Configure model
+    >>> model = YourModel()
+    >>> config = ds.ParallelConfig(data_parallel=4, pipeline_parallel=2)
+    >>> mapping = ds.StageMapping.from_dict({0: [...], 1: [...]})
+    >>> dist_model = ds.nn.DistributedModel(model, config, mapping)
+    >>>
+    >>> # Create optimizer
+    >>> optimizer = ds.optim.DistributedOptimizer(
+    ...     torch.optim.AdamW(dist_model.parameters()),
+    ...     model=dist_model,
+    ... )
+    >>>
+    >>> # Train with high-level API
+    >>> trainer = Trainer(
+    ...     model=dist_model,
+    ...     optimizer=optimizer,
+    ...     hub_endpoint="localhost:50051",
+    ... )
+    >>> result = trainer.fit(loader, epochs=10)
+
+    Low-level step-by-step training:
+
+    >>> for batch in loader:
+    ...     step_result = trainer.train_step(batch["input_ids"], batch["labels"])
+    ...     print(f"Loss: {step_result.loss:.4f}")
+"""
+
+from distensor.training.hooks import (
+    EarlyStoppingCallback,
+    LoggingCallback,
+    TrainingCallback,
+)
+from distensor.training.label_dist import LabelDistributor
+from distensor.training.scheduler import MicroBatchResult, PipelineScheduler, ScheduleType
+from distensor.training.trainer import StepResult, Trainer, TrainingResult
+
+__all__ = [
+    "EarlyStoppingCallback",
+    "LabelDistributor",
+    "LoggingCallback",
+    "MicroBatchResult",
+    "PipelineScheduler",
+    "ScheduleType",
+    "StepResult",
+    "Trainer",
+    "TrainingCallback",
+    "TrainingResult",
+]
+
