@@ -1,0 +1,204 @@
+"""Tests for PipelineScheduler."""
+
+from unittest.mock import MagicMock, patch
+
+import torch
+from absl.testing import absltest
+
+from distensor.training.scheduler import (
+    MicroBatchResult,
+    PipelineScheduler,
+    SchedulerStats,
+    ScheduleType,
+)
+
+
+class MockTopology:
+    """Mock topology for testing."""
+
+    def __init__(self, pp: int = 2, dp: int = 1, tp: int = 1):
+        self.pp_degree = pp
+        self.dp_degree = dp
+        self.tp_degree = tp
+        self.job_id = "test-job"
+
+        # Create mock positions (like NodePosition)
+        self.positions = []
+        worker_idx = 0
+        for dp_rank in range(dp):
+            for pp_stage in range(pp):
+                for tp_rank in range(tp):
+                    pos = MagicMock()
+                    pos.node_id = f"worker_{worker_idx}"
+                    pos.dp_rank = dp_rank
+                    pos.pp_stage = pp_stage
+                    pos.tp_rank = tp_rank
+                    self.positions.append(pos)
+                    worker_idx += 1
+
+
+class TestScheduleType(absltest.TestCase):
+    """Tests for ScheduleType enum."""
+
+    def test_gpipe_value(self):
+        """Test GPipe schedule type."""
+        self.assertEqual(ScheduleType.GPIPE.value, "gpipe")
+
+    def test_1f1b_value(self):
+        """Test 1F1B schedule type."""
+        self.assertEqual(ScheduleType.ONE_F_ONE_B.value, "1f1b")
+
+    def test_from_string(self):
+        """Test creating schedule type from string."""
+        self.assertEqual(ScheduleType("gpipe"), ScheduleType.GPIPE)
+        self.assertEqual(ScheduleType("1f1b"), ScheduleType.ONE_F_ONE_B)
+
+
+class TestMicroBatchResult(absltest.TestCase):
+    """Tests for MicroBatchResult dataclass."""
+
+    def test_default_values(self):
+        """Test default result values."""
+        result = MicroBatchResult(micro_batch_id=0)
+
+        self.assertEqual(result.micro_batch_id, 0)
+        self.assertEqual(result.loss, 0.0)
+        self.assertEqual(result.grad_norm, 0.0)
+        self.assertTrue(result.success)
+        self.assertEqual(result.error, "")
+
+    def test_custom_values(self):
+        """Test result with custom values."""
+        result = MicroBatchResult(
+            micro_batch_id=5,
+            loss=0.5,
+            grad_norm=1.2,
+            forward_time_ms=10.5,
+            backward_time_ms=15.3,
+            success=False,
+            error="Test error",
+        )
+
+        self.assertEqual(result.micro_batch_id, 5)
+        self.assertEqual(result.loss, 0.5)
+        self.assertEqual(result.grad_norm, 1.2)
+        self.assertEqual(result.forward_time_ms, 10.5)
+        self.assertEqual(result.backward_time_ms, 15.3)
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "Test error")
+
+
+class TestSchedulerStats(absltest.TestCase):
+    """Tests for SchedulerStats dataclass."""
+
+    def test_default_values(self):
+        """Test default stats values."""
+        stats = SchedulerStats()
+
+        self.assertEqual(stats.total_micro_batches, 0)
+        self.assertEqual(stats.successful_micro_batches, 0)
+        self.assertEqual(stats.failed_micro_batches, 0)
+
+    def test_avg_forward_ms_empty(self):
+        """Test average forward time with no batches."""
+        stats = SchedulerStats()
+        self.assertEqual(stats.avg_forward_ms, 0.0)
+
+    def test_avg_forward_ms_computed(self):
+        """Test average forward time computation."""
+        stats = SchedulerStats(
+            successful_micro_batches=10,
+            total_forward_ms=100.0,
+        )
+        self.assertEqual(stats.avg_forward_ms, 10.0)
+
+    def test_avg_backward_ms_computed(self):
+        """Test average backward time computation."""
+        stats = SchedulerStats(
+            successful_micro_batches=5,
+            total_backward_ms=50.0,
+        )
+        self.assertEqual(stats.avg_backward_ms, 10.0)
+
+
+class TestPipelineScheduler(absltest.TestCase):
+    """Tests for PipelineScheduler."""
+
+    def test_initialization(self):
+        """Test scheduler initialization."""
+        topology = MockTopology(pp=2)
+        client_managers = {
+            "worker_0": MagicMock(),
+            "worker_1": MagicMock(),
+        }
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+            schedule_type="1f1b",
+        )
+
+        self.assertEqual(scheduler.num_stages, 2)
+        self.assertEqual(scheduler._schedule_type, ScheduleType.ONE_F_ONE_B)
+
+    def test_get_workers_at_stage(self):
+        """Test getting workers at a specific stage."""
+        topology = MockTopology(pp=2, dp=2)
+        client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+        )
+
+        # Each stage should have dp workers
+        stage_0_workers = scheduler._get_workers_at_stage(0)
+        stage_1_workers = scheduler._get_workers_at_stage(1)
+
+        self.assertEqual(len(stage_0_workers), 2)  # dp=2
+        self.assertEqual(len(stage_1_workers), 2)
+
+    def test_reset_stats(self):
+        """Test resetting scheduler stats."""
+        topology = MockTopology(pp=2)
+        client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+        )
+
+        # Modify stats
+        scheduler._stats.total_micro_batches = 100
+        scheduler._stats.successful_micro_batches = 90
+
+        # Reset
+        scheduler.reset_stats()
+
+        self.assertEqual(scheduler._stats.total_micro_batches, 0)
+        self.assertEqual(scheduler._stats.successful_micro_batches, 0)
+
+    def test_execute_forward_backward_mismatched_lengths(self):
+        """Test error when micro_batches and labels have different lengths."""
+        topology = MockTopology(pp=2)
+        client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+        )
+
+        micro_batches = [torch.randn(4, 10), torch.randn(4, 10)]
+        labels = [torch.randint(0, 10, (4,))]  # Mismatched length
+
+        with self.assertRaises(ValueError):
+            scheduler.execute_forward_backward(micro_batches, labels)
+
+
+if __name__ == "__main__":
+    absltest.main()
+
