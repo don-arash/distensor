@@ -1,7 +1,7 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
-# Data, neural network, profiling, and weights modules for distributed training
-from distensor import checkpoint, data, nn, profiling, results, weights
+# Data, neural network, profiling, training, and weights modules for distributed training
+from distensor import checkpoint, data, nn, profiling, results, training, weights
 from distensor.checkpoint import (
     CheckpointManifest,
     load_checkpoint,
@@ -150,6 +150,8 @@ __all__ = [
     # Checkpoint functions
     "save_checkpoint",
     "trace_model",
+    # Training module
+    "training",
     "validate_stage_mapping",
     "validate_tensor_spec",
     # Weights module

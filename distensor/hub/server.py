@@ -1,14 +1,22 @@
 """Hub gRPC server implementation."""
 
+from __future__ import annotations
+
 import logging
 import signal
 import threading
 from concurrent import futures
+from typing import TYPE_CHECKING
 
 import grpc
 
+if TYPE_CHECKING:
+    from distensor.comm.grpc_client import ClientManager
+    from distensor.nn import DistributedModel
+    from distensor.optim import DistributedOptimizer
+    from distensor.training import Trainer
+
 from distensor.auth.interceptor import HubAuthInterceptor
-from distensor.comm.grpc_client import ClientManager
 from distensor.hub.config import HubConfig, NodeInfo
 from distensor.hub.connections import NodeConnectionPool
 from distensor.hub.registry.jobs import JobRegistry
@@ -189,6 +197,83 @@ class Hub:
             ClientManager for the node, or None if not registered.
         """
         return self._connection_pool.get_client(node_id)
+
+    def get_trainer(
+        self,
+        model: DistributedModel,
+        optimizer: DistributedOptimizer,
+        job_id: str | None = None,
+    ) -> Trainer:
+        """Get a Trainer instance connected to this hub.
+
+        Creates a Trainer configured with a topology based on the model's
+        parallel configuration and registered nodes.
+
+        Args:
+            model: DistributedModel to train.
+            optimizer: DistributedOptimizer for parameter updates.
+            job_id: Optional job ID (creates new job if not provided).
+
+        Returns:
+            Configured Trainer instance.
+
+        Raises:
+            ConfigurationError: If not enough nodes are registered.
+
+        Example:
+            >>> hub = Hub(HubConfig(port=50051))
+            >>> hub.start()
+            >>> # Register nodes...
+            >>> trainer = hub.get_trainer(model, optimizer)
+            >>> trainer.fit(data_loader, epochs=10)
+        """
+        from distensor.core.exceptions import ConfigurationError
+        from distensor.training import Trainer
+
+        # Create job if not provided
+        if job_id is None:
+            job_id = self._job_registry.create(total_steps=1000)
+
+        # Get parallel config from model
+        config = model.parallel_config
+        required_workers = config.total_workers
+
+        # Get available nodes
+        available_nodes = list(self._node_registry.get_all().keys())
+        if len(available_nodes) < required_workers:
+            raise ConfigurationError(
+                f"Not enough nodes: need {required_workers}, have {len(available_nodes)}",
+                {
+                    "required": required_workers,
+                    "available": len(available_nodes),
+                    "dp": config.data_parallel,
+                    "tp": config.tensor_parallel,
+                    "pp": config.pipeline_parallel,
+                },
+            )
+
+        # Create topology assignment
+        topology = self._topology_registry.assign(
+            job_id=job_id,
+            dp_degree=config.data_parallel,
+            tp_degree=config.tensor_parallel,
+            pp_degree=config.pipeline_parallel,
+            nodes=available_nodes[:required_workers],
+        )
+
+        # Build client managers from connection pool
+        client_managers: dict[str, ClientManager] = {}
+        for worker in topology.workers:
+            client = self._connection_pool.get_client(worker.worker_id)
+            if client:
+                client_managers[worker.worker_id] = client
+
+        # Create and return trainer
+        return Trainer(
+            model=model,
+            optimizer=optimizer,
+            topology=topology,
+        )
 
     def start(self) -> None:
         """Start the hub server."""

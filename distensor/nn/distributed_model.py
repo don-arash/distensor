@@ -249,15 +249,18 @@ class DistributedModel:
         self,
         batch: torch.Tensor | dict[str, torch.Tensor],
         labels: torch.Tensor | None = None,
+        scheduler: Any | None = None,
     ) -> LossResult:
         """Execute forward and backward pass across distributed workers.
 
-        This is the main training method. It coordinates with the server
-        to execute the pipeline schedule and collect results.
+        This is the main training method. When a scheduler is provided,
+        it coordinates execution across remote workers. Otherwise, it
+        falls back to local execution.
 
         Args:
             batch: Input batch (tensor or dict of tensors)
             labels: Optional labels for loss computation
+            scheduler: Optional PipelineScheduler for remote execution
 
         Returns:
             LossResult with aggregated loss and attribution
@@ -273,8 +276,40 @@ class DistributedModel:
                 attribution={"mode": "meta_device"},
             )
 
-        # Local execution for testing
-        output = self._model(**batch) if isinstance(batch, dict) else self._model(batch)
+        # Remote execution via scheduler
+        if scheduler is not None:
+            return self._remote_forward_backward(batch, labels, scheduler)
+
+        # Local execution fallback
+        return self._local_forward_backward(batch, labels)
+
+    def _local_forward_backward(
+        self,
+        batch: torch.Tensor | dict[str, torch.Tensor],
+        labels: torch.Tensor | None = None,
+    ) -> LossResult:
+        """Execute forward/backward locally (for testing or single-node).
+
+        Args:
+            batch: Input batch
+            labels: Optional labels
+
+        Returns:
+            LossResult with loss and attribution
+        """
+        # Handle dict input - extract tensor for models that don't accept kwargs
+        if isinstance(batch, dict):
+            # Try common key names, or use first tensor value
+            tensor_input = batch.get("input_ids", batch.get("inputs"))
+            if tensor_input is None:
+                tensor_input = next(iter(batch.values()))
+            try:
+                output = self._model(**batch)
+            except TypeError:
+                # Model doesn't accept kwargs, use positional tensor
+                output = self._model(tensor_input)
+        else:
+            output = self._model(batch)
 
         # Compute loss if labels provided
         if labels is not None:
@@ -298,6 +333,69 @@ class DistributedModel:
             attribution={
                 "mode": "local",
                 "workers": 1,
+            },
+        )
+
+    def _remote_forward_backward(
+        self,
+        batch: torch.Tensor | dict[str, torch.Tensor],
+        labels: torch.Tensor | None,
+        scheduler: Any,
+    ) -> LossResult:
+        """Execute forward/backward on remote workers via scheduler.
+
+        Args:
+            batch: Input batch
+            labels: Labels for loss computation
+            scheduler: PipelineScheduler instance
+
+        Returns:
+            LossResult with aggregated loss and attribution
+        """
+        # Extract tensor from dict if needed
+        if isinstance(batch, dict):
+            batch_tensor = batch.get("input_ids", batch.get("inputs"))
+            if batch_tensor is None:
+                batch_tensor = next(iter(batch.values()))
+        else:
+            batch_tensor = batch
+
+        if labels is None:
+            raise ValueError("Labels required for remote forward_backward")
+
+        # Execute via scheduler (handles micro-batching internally)
+        results = scheduler.execute_forward_backward([batch_tensor], [labels])
+
+        # Aggregate results
+        losses = [r.loss for r in results if r.success]
+        grad_norms = [r.grad_norm for r in results if r.success]
+
+        if not losses:
+            # All failed
+            return LossResult(
+                loss=0.0,
+                step=self._step,
+                attribution={"mode": "remote", "error": "All micro-batches failed"},
+            )
+
+        avg_loss = sum(losses) / len(losses)
+        max_grad_norm = max(grad_norms) if grad_norms else 0.0
+
+        return LossResult(
+            loss=avg_loss,
+            micro_batch_losses=losses,
+            step=self._step,
+            attribution={
+                "mode": "remote",
+                "workers": scheduler.num_stages,
+                "micro_batches": len(results),
+                "successful": len(losses),
+                "failed": len(results) - len(losses),
+            },
+            diagnostics={
+                "grad_norm": max_grad_norm,
+                "forward_time_ms": sum(r.forward_time_ms for r in results),
+                "backward_time_ms": sum(r.backward_time_ms for r in results),
             },
         )
 
