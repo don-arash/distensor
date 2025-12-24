@@ -53,6 +53,13 @@ from distensor.proto import (
     PipelineCommand,
 )
 from distensor.results import Attribution, LossResult, StageTiming, Timing
+from distensor.training import (
+    LabelDistributor,
+    PipelineScheduler,
+    ScheduleType,
+    Trainer,
+    TrainingCallback,
+)
 from distensor.weights import (
     LoadResult,
     LocalCache,
@@ -286,6 +293,163 @@ class TrainingHarness(SyncTestHarness):
     def weight_load_results(self) -> dict[str, LoadResult]:
         """Get weight load results per worker."""
         return self._weight_load_results.copy()
+
+    def get_trainer(
+        self,
+        model: DistributedModel,
+        optimizer: DistributedOptimizer,
+        callbacks: list[TrainingCallback] | None = None,
+        schedule_type: str | ScheduleType = ScheduleType.ONE_F_ONE_B,
+    ) -> Trainer:
+        """Get a Trainer instance configured for this harness.
+
+        Creates a Trainer that uses the harness's topology and worker connections
+        for distributed training. The Trainer provides a high-level API for:
+        - Training loops with fit()
+        - Individual train_step() calls
+        - Callback integration for logging/checkpointing
+        - Automatic loss aggregation from workers
+
+        Args:
+            model: DistributedModel to train.
+            optimizer: DistributedOptimizer wrapping the base optimizer.
+            callbacks: Optional list of TrainingCallback instances.
+            schedule_type: Pipeline schedule type ("1f1b" or "gpipe").
+
+        Returns:
+            Configured Trainer instance.
+
+        Raises:
+            RuntimeError: If topology is not set up.
+
+        Example:
+            >>> trainer = harness.get_trainer(model, optimizer)
+            >>> result = trainer.fit(data_loader, num_epochs=10)
+        """
+        if self._current_topology is None:
+            raise RuntimeError("No topology set up. Call setup_4d_topology first.")
+
+        # Build topology assignment compatible with training module
+        from distensor.hub.registry.topology import NodePosition, TopologyAssignment
+
+        positions = [
+            NodePosition(
+                node_id=w.worker_id,
+                dp_rank=w.dp_rank,
+                tp_rank=w.tp_rank,
+                pp_stage=w.pp_stage,
+            )
+            for w in self._current_topology.workers
+        ]
+
+        topology = TopologyAssignment(
+            job_id=self._job_id or "harness-job",
+            dp_degree=self._current_topology.dp,
+            tp_degree=self._current_topology.tp,
+            pp_degree=self._current_topology.pp,
+            positions=positions,
+        )
+
+        return Trainer(
+            model=model,
+            optimizer=optimizer,
+            topology=topology,
+            client_managers=self._worker_managers,
+            callbacks=callbacks,
+            micro_batch_size=self._training_config.micro_batch_size,
+            grad_accum_steps=self._training_config.gradient_accumulation_steps,
+            schedule_type=schedule_type,
+        )
+
+    def get_pipeline_scheduler(
+        self,
+        schedule_type: str | ScheduleType = ScheduleType.ONE_F_ONE_B,
+    ) -> PipelineScheduler:
+        """Get a PipelineScheduler for lower-level pipeline control.
+
+        The PipelineScheduler provides direct control over pipeline execution
+        without the full Trainer abstraction. Useful for custom training loops
+        or advanced scheduling scenarios.
+
+        Args:
+            schedule_type: Pipeline schedule type ("1f1b" or "gpipe").
+
+        Returns:
+            Configured PipelineScheduler instance.
+
+        Raises:
+            RuntimeError: If topology is not set up.
+        """
+        if self._current_topology is None:
+            raise RuntimeError("No topology set up. Call setup_4d_topology first.")
+
+        from distensor.hub.registry.topology import NodePosition, TopologyAssignment
+
+        positions = [
+            NodePosition(
+                node_id=w.worker_id,
+                dp_rank=w.dp_rank,
+                tp_rank=w.tp_rank,
+                pp_stage=w.pp_stage,
+            )
+            for w in self._current_topology.workers
+        ]
+
+        topology = TopologyAssignment(
+            job_id=self._job_id or "harness-job",
+            dp_degree=self._current_topology.dp,
+            tp_degree=self._current_topology.tp,
+            pp_degree=self._current_topology.pp,
+            positions=positions,
+        )
+
+        return PipelineScheduler(
+            topology=topology,
+            client_managers=self._worker_managers,
+            job_id=self._job_id or "harness-job",
+            schedule_type=schedule_type,
+        )
+
+    def get_label_distributor(self) -> LabelDistributor:
+        """Get a LabelDistributor for sending labels to last-stage workers.
+
+        The LabelDistributor handles streaming labels to workers at the last
+        pipeline stage so they can compute the loss locally.
+
+        Returns:
+            Configured LabelDistributor instance.
+
+        Raises:
+            RuntimeError: If topology is not set up.
+        """
+        if self._current_topology is None:
+            raise RuntimeError("No topology set up. Call setup_4d_topology first.")
+
+        from distensor.hub.registry.topology import NodePosition, TopologyAssignment
+
+        positions = [
+            NodePosition(
+                node_id=w.worker_id,
+                dp_rank=w.dp_rank,
+                tp_rank=w.tp_rank,
+                pp_stage=w.pp_stage,
+            )
+            for w in self._current_topology.workers
+        ]
+
+        topology = TopologyAssignment(
+            job_id=self._job_id or "harness-job",
+            dp_degree=self._current_topology.dp,
+            tp_degree=self._current_topology.tp,
+            pp_degree=self._current_topology.pp,
+            positions=positions,
+        )
+
+        return LabelDistributor(
+            topology=topology,
+            client_managers=self._worker_managers,
+            job_id=self._job_id or "harness-job",
+        )
 
     def _get_worker_stubs(self) -> dict[str, Any]:
         """Get raw WorkerServiceStubs for APIs that expect them.
@@ -1033,17 +1197,31 @@ class TrainingHarness(SyncTestHarness):
         micro_batch_id: int,
         source_stage: int,
         target_stage: int,
+        labels: bytes | None = None,
     ) -> dict[str, Any]:
-        """Execute forward pass on a specific worker using WorkerClient."""
+        """Execute forward pass on a specific worker using WorkerClient.
+
+        Args:
+            worker_id: Target worker ID.
+            input_data: Serialized input tensor.
+            micro_batch_id: Micro-batch identifier.
+            source_stage: Source pipeline stage (-1 for input).
+            target_stage: Target pipeline stage.
+            labels: Optional serialized labels (for last stage loss computation).
+
+        Returns:
+            Dict with success, output_data, loss (if last stage), and timing.
+        """
         client = self._get_worker_client(worker_id)
 
-        # Create forward command
+        # Create forward command with optional labels for last stage
         fwd = ForwardMicrobatch(
             micro_batch_id=micro_batch_id,
             activations=input_data,
             source_stage=source_stage,
             target_stage=target_stage,
             job_id=JobId(uuid=self._job_id or "default"),
+            labels=labels or b"",  # Include labels if provided
         )
 
         cmd = PipelineCommand(version=make_version_header(), forward=fwd)
@@ -1056,11 +1234,12 @@ class TrainingHarness(SyncTestHarness):
                     "success": True,
                     "output_data": responses[0].output_data,
                     "execution_time_ns": responses[0].execution_time.nanos,
+                    "loss": responses[0].loss if responses[0].loss else None,
                 }
         except CommunicationError as e:
             logger.error(f"Forward error on {worker_id}: {e}")
 
-        return {"success": False, "output_data": b""}
+        return {"success": False, "output_data": b"", "loss": None}
 
     def _execute_backward_on_worker(
         self,
@@ -1147,7 +1326,9 @@ class TrainingHarness(SyncTestHarness):
         # 2. FORWARD PASS through pipeline stages
         forward_start = time.time()
         current_activations = serialize_tensor(batch)
+        serialized_labels = serialize_tensor(labels)  # Serialize labels once
         loss = 0.0
+        worker_losses: list[float] = []  # Collect losses from last-stage workers
         stage_forward_times: dict[int, float] = {}
         workers_by_stage: dict[int, list[str]] = {}
 
@@ -1159,6 +1340,7 @@ class TrainingHarness(SyncTestHarness):
             # All workers at the same stage receive the same input (TP replicas)
             stage_input = current_activations
             stage_output = None
+            is_last_stage = stage == pp_stages - 1
 
             for worker_pos in stage_workers:
                 worker_id = worker_pos.worker_id
@@ -1170,12 +1352,16 @@ class TrainingHarness(SyncTestHarness):
                 used_workers.append(worker_id)
                 workers_by_stage[stage].append(worker_id)
 
+                # Send labels to last-stage workers for loss computation
+                labels_for_worker = serialized_labels if is_last_stage else None
+
                 result = self._execute_forward_on_worker(
                     worker_id=worker_id,
                     input_data=stage_input,  # All workers at same stage get same input
                     micro_batch_id=micro_batch_id,
                     source_stage=stage - 1 if stage > 0 else -1,
                     target_stage=stage,
+                    labels=labels_for_worker,
                 )
 
                 if result["success"]:
@@ -1183,11 +1369,10 @@ class TrainingHarness(SyncTestHarness):
                     if stage_output is None:
                         stage_output = result["output_data"]
 
-                    # Get loss from last stage
-                    if shard_info.is_last_stage:
-                        # Loss is computed inside worker, we need to retrieve it
-                        # For now, compute locally for accurate loss tracking
-                        pass
+                    # Collect loss from last-stage workers
+                    if is_last_stage and result.get("loss") is not None:
+                        worker_losses.append(result["loss"])
+                        logger.debug(f"Got loss={result['loss']:.4f} from {worker_id}")
 
             # Update activations for next stage only after all workers complete
             if stage_output is not None:
@@ -1197,13 +1382,36 @@ class TrainingHarness(SyncTestHarness):
 
         forward_ms = (time.time() - forward_start) * 1000
 
-        # Compute loss and initial gradients locally from final stage output
-        # Workers don't receive labels, so we compute loss here and send grad_output
-        if current_activations and pp_stages > 1:
+        # Use loss from workers if available, otherwise compute locally
+        if worker_losses:
+            # Average loss across last-stage workers (TP replicas)
+            loss = sum(worker_losses) / len(worker_losses)
+            logger.debug(f"Using worker-computed loss: {loss:.4f} (from {len(worker_losses)} workers)")
+            # Workers already computed grads, but we need grad_output for backward pass
+            # For now, still compute locally to get gradients
+            if current_activations and pp_stages > 1:
+                final_output = deserialize_tensor(current_activations, "cpu")
+                final_output.requires_grad_(True)
+                if final_output.dim() > 1 and final_output.size(-1) > 1:
+                    loss_fn = nn.CrossEntropyLoss()
+                    if final_output.dim() == 3:
+                        _batch, _seq, vocab = final_output.shape
+                        loss_tensor = loss_fn(final_output.view(-1, vocab), labels.view(-1))
+                    else:
+                        loss_tensor = loss_fn(final_output, labels)
+                else:
+                    loss_fn = nn.MSELoss()
+                    loss_tensor = loss_fn(final_output.squeeze(), labels.float())
+                loss_tensor.backward()
+                grad_output = final_output.grad
+                current_grads = serialize_tensor(grad_output) if grad_output is not None else b""
+            else:
+                current_grads = b""
+        elif current_activations and pp_stages > 1:
+            # Fallback: compute loss locally from final stage output
             final_output = deserialize_tensor(current_activations, "cpu")
             final_output.requires_grad_(True)
 
-            # Compute loss locally
             if final_output.dim() > 1 and final_output.size(-1) > 1:
                 loss_fn = nn.CrossEntropyLoss()
                 if final_output.dim() == 3:
@@ -1217,7 +1425,6 @@ class TrainingHarness(SyncTestHarness):
 
             loss = float(loss_tensor.item())
 
-            # Compute gradient w.r.t. output
             loss_tensor.backward()
             grad_output = final_output.grad
             current_grads = serialize_tensor(grad_output) if grad_output is not None else b""

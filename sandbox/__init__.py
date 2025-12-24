@@ -18,6 +18,7 @@ __all__ = [
     "CheckpointVerificationResult",
     "FaultInjectionResult",
     "MeshHarness",
+    "TrainingHarness",
     "compare_model_weights",
     "create_test_distributed_model",
     "run_checkpoint_integration_tests",
@@ -31,6 +32,11 @@ def __getattr__(name: str):
         from sandbox.harness import MeshHarness
 
         return MeshHarness
+
+    if name == "TrainingHarness":
+        from sandbox.training_harness import TrainingHarness
+
+        return TrainingHarness
 
     if name in (
         "CheckpointHarness",
