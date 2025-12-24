@@ -27,6 +27,8 @@ message ForwardMicrobatch {
   int32 target_stage = 4;
   TensorMetadata metadata = 5;
   JobId job_id = 6;  // Job this forward pass belongs to
+  bytes labels = 7;  // Labels for loss computation (last stage only)
+  TensorMetadata labels_metadata = 8;  // Label tensor metadata
 }
 
 // Backward pass for a microbatch
@@ -76,6 +78,8 @@ message CommandResult {
   bytes output_data = 4;
   TensorMetadata output_metadata = 5;
   Duration execution_time = 6;
+  float loss = 7;  // Loss from last stage (if computed)
+  float grad_norm = 8;  // Gradient norm (if computed)
 }
 
 // Worker registration request
