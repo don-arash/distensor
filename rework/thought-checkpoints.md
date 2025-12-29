@@ -449,3 +449,44 @@ Then `training/compiler.py` is the only place that interprets these into concret
 
 
 
+
+## 2025-12-29 — checkpoint 4: Phase 2 DP correctness + sandbox observability COMPLETED ✅
+
+This checkpoint records what was implemented **in-repo** to make DP semantics correct and to make the sandbox logs show the “real” distributed structure (topology, DP replicas, TP specs/config at workers).
+
+### What changed (behavior)
+
+- **DP data semantics are now correct**
+  - Global batch is **split across DP replicas** (each `dp_rank` gets a disjoint slice).
+  - Training runs **one pipeline per `dp_rank`** (no “mixing” workers across replicas).
+  - Reported step loss is a **batch-size-weighted mean** across DP replicas.
+
+- **DP gradient sync is now a true distributed AllReduce**
+  - `SyncGradients` now executes a **ring AllReduce** over P2P transfers across the DP group (`DPGroup(tp_rank, pp_stage)`).
+  - This replaces the previous “scale gradients locally” simulation.
+
+- **TP distributed AllReduce is now real (and uses the same ring primitive)**
+  - `TPSyncExecutor`’s distributed AllReduce path now uses the ring implementation over P2P + `TensorBuffer`.
+
+- **Sandbox / logs (requested observability)**
+  - **Coordinator** logs:
+    - the assigned topology (worker → dp/tp/pp + endpoints),
+    - the DP replicas layout (per `dp_rank`, per `pp_stage`, mapping of `tp_rank → worker_id`).
+  - **Workers** log:
+    - the shard load position `(dp_rank, tp_rank, pp_stage)`,
+    - DP peer endpoints,
+    - TP sync/allgather patterns and TP peer endpoints.
+  - `sandbox/orchestrator.py` logs the **TensorParallelSpec** (pattern → sharding intent) at scenario start.
+
+### Bugfix discovered via `make sandbox-logs`
+
+`ring_allreduce` originally used an in-place add on chunk views, which can crash under autograd:
+> “Output of SplitBackward0 is a view and is being modified inplace”
+
+This was fixed by switching the reduction step to **out-of-place addition** for chunk views.
+
+### Commits (main)
+
+- `a4367d3` — feat(training): DP-correct execution + real DP allreduce + sandbox topology logging
+- `1c4db03` — fix(sync): avoid in-place ops on chunk views in ring allreduce
+
