@@ -99,6 +99,9 @@ class ComputeServiceImpl(WorkerServiceServicer):
         self._last_loss: float | None = None
         self._last_grad_norms: dict[str, float] = {}
 
+        # DP peer connections cached per (job_id, pp_stage, tp_rank)
+        self._dp_peer_managers: dict[tuple[str, int, int], dict[int, ClientManager]] = {}
+
     def set_labels(self, micro_batch_id: int, labels: torch.Tensor) -> None:
         """Set labels for a micro-batch.
 
@@ -133,9 +136,25 @@ class ComputeServiceImpl(WorkerServiceServicer):
         stage_id = request.stage_id
 
         try:
+            logger.info(
+                "[LOAD_SHARD] job=%s stage_id=%d pos=(dp=%d/%d,tp=%d/%d,pp_stage=%d) first=%s last=%s layers=%d",
+                job_id,
+                stage_id,
+                request.dp_rank,
+                request.dp_degree if request.dp_degree > 0 else 1,
+                request.tp_rank,
+                request.tp_degree if request.tp_degree > 0 else 1,
+                request.stage_id,
+                bool(getattr(request, "is_first_stage", False)),
+                bool(getattr(request, "is_last_stage", False)),
+                len(request.layer_names),
+            )
             metadata = ShardMetadata(
                 job_id=job_id,
                 stage_id=stage_id,
+                dp_rank=request.dp_rank,
+                tp_rank=request.tp_rank,
+                pp_stage=stage_id,
                 layer_names=list(request.layer_names),
                 is_first_stage=getattr(request, "is_first_stage", False),
                 is_last_stage=getattr(request, "is_last_stage", False),
@@ -168,6 +187,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     f"DP sync enabled: rank={dp_sync_config.dp_rank}/{dp_sync_config.dp_degree}, "
                     f"peers={list(dp_peer_endpoints.keys())}"
                 )
+                logger.info("DP peer endpoints: %s", dict(sorted(dp_peer_endpoints.items())))
 
             # Parse TP sync config and create executor if enabled
             tp_executor = None
@@ -223,6 +243,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     f"peers={list(p2p_managers.keys())}, allreduce={sync_patterns}, "
                     f"allgather={allgather_patterns}"
                 )
+                logger.info("TP peer endpoints: %s", dict(sorted(tp_config.peer_endpoints.items())))
 
             shard = ModelShard(
                 metadata=metadata,
@@ -453,11 +474,13 @@ class ComputeServiceImpl(WorkerServiceServicer):
     def _process_sync(self, sync: SyncGradients) -> dict[str, Any]:
         """Process gradient sync.
 
-        For DP sync, scales gradients and logs a DP_ALLREDUCE event.
-        In a full implementation, this would trigger actual AllReduce across DP replicas.
-        Currently simulates the sync by scaling gradients locally.
+        For DP sync, performs a true AllReduce (SUM or MEAN) across DP replicas
+        for this shard's DP group (same tp_rank and pp_stage, varying dp_rank).
         """
+        from distensor.primitives import ReduceOp
+        from distensor.proto import ReductionOp as ProtoReductionOp
         from distensor.proto import SyncEventType, SyncPhase
+        from distensor.sync.ring_allreduce import ring_allreduce
 
         start_time = time.time()
         job_id = sync.job_id.uuid if sync.HasField("job_id") else "default"
@@ -469,19 +492,98 @@ class ComputeServiceImpl(WorkerServiceServicer):
         dp_degree = 1
         dp_peers: list[str] = []
 
-        if shard is not None and shard.module is not None:
-            gradients = shard.get_gradients()
-            for grad in gradients.values():
-                total_grad_bytes += grad.numel() * grad.element_size()
-                grad_norm += grad.norm().pow(2).item()
-            grad_norm = grad_norm**0.5
+        if shard is not None and shard.module is not None and shard._dp_sync_config.requires_sync:
+            dp_degree = shard._dp_sync_config.dp_degree
+            my_rank = shard._dp_sync_config.dp_rank
+            dp_peers = list(shard._dp_sync_config.peer_endpoints.values())
 
-            # Scale gradients by DP degree if DP sync is enabled
-            if shard._dp_sync_config.requires_sync:
-                dp_degree = shard._dp_sync_config.dp_degree
-                dp_peers = list(shard._dp_sync_config.peer_endpoints.values())
-                shard.scale_gradients(1.0 / dp_degree)
-                logger.debug(f"[SYNC] Scaled gradients by 1/{dp_degree}")
+            if dp_degree <= 1:
+                dp_degree = 1
+            else:
+                # Build or reuse P2P managers for DP peers.
+                group_key = (job_id, shard.metadata.pp_stage, shard.metadata.tp_rank)
+                managers = self._dp_peer_managers.get(group_key)
+                if managers is None:
+                    managers = {}
+                    for peer_rank, endpoint in shard._dp_sync_config.peer_endpoints.items():
+                        managers[peer_rank] = ClientManager(
+                            ClientConfig(endpoint=endpoint, insecure=True)
+                        )
+                    self._dp_peer_managers[group_key] = managers
+
+                def send_chunk(
+                    target_rank: int, chunk_sync_id: str, payload: bytes, micro_batch_id: int
+                ) -> None:
+                    mgr = managers.get(target_rank)
+                    if mgr is None:
+                        raise RuntimeError(f"Missing DP p2p manager for dp_rank={target_rank}")
+                    from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
+
+                    req = P2PTensorTransfer(
+                        version=make_version_header(),
+                        sync_id=chunk_sync_id,
+                        source_worker=str(my_rank),
+                        target_worker=str(target_rank),
+                        tensor_data=payload,
+                        transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
+                        micro_batch_id=micro_batch_id,
+                    )
+                    ack = mgr.p2p.transfer_tensor(req)
+                    if not ack.success:
+                        raise RuntimeError(f"DP allreduce send failed: sync_id={chunk_sync_id}")
+
+                def recv_chunk(chunk_sync_id: str, timeout_seconds: float) -> bytes | None:
+                    return self._buffer.get_allreduce_chunk(chunk_sync_id, timeout=timeout_seconds)
+
+                reduce = sync.reduction_op
+                if reduce == ProtoReductionOp.REDUCTION_OP_MEAN:
+                    op = ReduceOp.AVG
+                elif reduce == ProtoReductionOp.REDUCTION_OP_SUM:
+                    op = ReduceOp.SUM
+                else:
+                    return {"success": False, "error": f"Unsupported reduction_op: {reduce}"}
+
+                # Select which params to sync.
+                selected = set(sync.param_names) if sync.param_names else None
+
+                grads_by_dtype: dict[torch.dtype, list[torch.Tensor]] = {}
+                grads_meta: dict[torch.dtype, list[torch.Tensor]] = {}
+
+                for name, param in shard.module.named_parameters():
+                    if selected is not None and name not in selected:
+                        continue
+                    if param.grad is None:
+                        continue
+                    grad = param.grad
+                    total_grad_bytes += grad.numel() * grad.element_size()
+                    grads_by_dtype.setdefault(grad.dtype, []).append(grad.detach().flatten())
+                    grads_meta.setdefault(grad.dtype, []).append(grad)
+
+                # AllReduce each dtype group separately to preserve dtype fidelity.
+                for dtype, flat_grads in grads_by_dtype.items():
+                    flat = torch.cat(flat_grads) if flat_grads else None
+                    if flat is None:
+                        continue
+                    reduced = ring_allreduce(
+                        flat,
+                        group_size=dp_degree,
+                        my_rank=my_rank,
+                        send_chunk=send_chunk,
+                        recv_chunk=recv_chunk,
+                        reduce_op=op,
+                        sync_id=f"{sync_id}:{dtype}",
+                    )
+                    offset = 0
+                    for grad in grads_meta[dtype]:
+                        n = grad.numel()
+                        grad.copy_(reduced[offset : offset + n].view_as(grad))
+                        offset += n
+
+            # Compute grad norm after sync for reporting.
+            for _, param in shard.module.named_parameters():
+                if param.grad is not None:
+                    grad_norm += param.grad.norm().pow(2).item()
+            grad_norm = grad_norm**0.5
 
         elapsed_ms = (time.time() - start_time) * 1000
 

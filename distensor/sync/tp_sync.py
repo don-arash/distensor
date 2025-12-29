@@ -302,124 +302,59 @@ class TPSyncExecutor:
         Returns:
             Reduced tensor.
         """
-        import torch
-
         from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
-        from distensor.sync.pp_transfer import serialize_tensor
+        from distensor.sync.ring_allreduce import ring_allreduce
 
         if not self.p2p_managers:
             raise RuntimeError("p2p_managers required for distributed allreduce")
+        if self.tensor_buffer is None:
+            raise RuntimeError("tensor_buffer required for distributed allreduce")
 
         tp_degree = self.tp_degree
         my_rank = self.my_rank
 
-        # Serialize local tensor
-        tensor_bytes = serialize_tensor(tensor)
-        tensor_size = len(tensor_bytes)
-
         logger.debug(
             f"TP AllReduce start: sync_id={sync_id} rank={my_rank}/{tp_degree} "
-            f"tensor_shape={tuple(tensor.shape)} size={tensor_size}"
+            f"tensor_shape={tuple(tensor.shape)}"
         )
 
-        # Ring AllReduce: split tensor into tp_degree chunks
-        # Each iteration, send chunk[i] to (rank+1) % n, receive from (rank-1) % n
-        # After n-1 iterations of reduce-scatter, each rank has a fully reduced chunk
-        # After n-1 iterations of all-gather, each rank has the full reduced tensor
+        def send_chunk(
+            target_rank: int, chunk_sync_id: str, payload: bytes, micro_batch_id: int
+        ) -> None:
+            manager = self.p2p_managers.get(target_rank)
+            if manager is None:
+                raise RuntimeError(f"Missing p2p manager for tp_rank={target_rank}")
+            req = P2PTensorTransfer(
+                version=make_version_header(),
+                sync_id=chunk_sync_id,
+                source_worker=str(my_rank),
+                target_worker=str(target_rank),
+                tensor_data=payload,
+                transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
+                micro_batch_id=micro_batch_id,
+            )
+            ack = manager.p2p.transfer_tensor(req)
+            if not ack.success:
+                raise RuntimeError(f"TP allreduce send failed: sync_id={chunk_sync_id}")
 
-        flat_tensor = tensor.flatten()
-        numel = flat_tensor.numel()
-        chunk_size = (numel + tp_degree - 1) // tp_degree
+        def recv_chunk(chunk_sync_id: str, timeout_seconds: float) -> bytes | None:
+            return self.tensor_buffer.get_allreduce_chunk(chunk_sync_id, timeout=timeout_seconds)
 
-        # Pad to make evenly divisible
-        padded_numel = chunk_size * tp_degree
-        if padded_numel > numel:
-            padded = torch.zeros(padded_numel, dtype=flat_tensor.dtype, device=flat_tensor.device)
-            padded[:numel] = flat_tensor
-            flat_tensor = padded
-
-        # Split into chunks
-        chunks = list(flat_tensor.chunk(tp_degree))
-
-        # Compute ring neighbors
-        send_to_rank = (my_rank + 1) % tp_degree
-        recv_from_rank = (my_rank - 1 + tp_degree) % tp_degree
-
-        # Get P2P manager for send neighbor
-        # Note: recv handled via TensorBuffer in P2PService (incoming tensors stored there)
-        send_manager = self.p2p_managers.get(send_to_rank)
-        _ = recv_from_rank  # Used by P2PService to correlate incoming transfers
-
-        # Phase 1: Reduce-scatter (n-1 iterations)
-        for step in range(tp_degree - 1):
-            send_chunk_idx = (my_rank - step + tp_degree) % tp_degree
-            # recv_chunk_idx used when processing incoming chunks via TensorBuffer
-            _ = (my_rank - step - 1 + tp_degree) % tp_degree
-
-            # Send chunk to next rank
-            if send_manager:
-                chunk_bytes = serialize_tensor(chunks[send_chunk_idx])
-                request = P2PTensorTransfer(
-                    version=make_version_header(),
-                    sync_id=f"{sync_id}_rs_{step}_{my_rank}_to_{send_to_rank}",
-                    source_worker=str(my_rank),
-                    target_worker=str(send_to_rank),
-                    tensor_data=chunk_bytes,
-                    transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
-                    micro_batch_id=step,
-                )
-                try:
-                    ack = send_manager.p2p.transfer_tensor(request)
-                    if not ack.success:
-                        logger.warning(f"Reduce-scatter step {step} failed to rank {send_to_rank}")
-                except Exception as e:
-                    logger.error(f"Reduce-scatter error step {step}: {e}")
-                    # Continue with local tensor on error
-                    break
-
-            # Receive chunk from prev rank and reduce
-            # The P2PService on the receiving side stores incoming tensors in TensorBuffer
-            # which are then retrieved and reduced with local chunks
-
-        # Phase 2: All-gather (n-1 iterations)
-        for step in range(tp_degree - 1):
-            send_chunk_idx = (my_rank - step + 1 + tp_degree) % tp_degree
-            # recv_chunk_idx used when processing incoming chunks via TensorBuffer
-            _ = (my_rank - step + tp_degree) % tp_degree
-
-            # Send reduced chunk to next rank
-            if send_manager:
-                chunk_bytes = serialize_tensor(chunks[send_chunk_idx])
-                request = P2PTensorTransfer(
-                    version=make_version_header(),
-                    sync_id=f"{sync_id}_ag_{step}_{my_rank}_to_{send_to_rank}",
-                    source_worker=str(my_rank),
-                    target_worker=str(send_to_rank),
-                    tensor_data=chunk_bytes,
-                    transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
-                    micro_batch_id=step + tp_degree,
-                )
-                try:
-                    ack = send_manager.p2p.transfer_tensor(request)
-                    if not ack.success:
-                        logger.warning(f"All-gather step {step} failed to rank {send_to_rank}")
-                except Exception as e:
-                    logger.error(f"All-gather error step {step}: {e}")
-                    break
-
-        # Reconstruct tensor from chunks (updated with received data from TensorBuffer)
-        result_flat = torch.cat(chunks)[:numel]
-        result = result_flat.view(tensor.shape)
-
-        # Apply reduce_op if AVG
-        if reduce_op == ReduceOp.AVG:
-            result = result / tp_degree
+        op = ReduceOp.AVG if reduce_op == ReduceOp.AVG else ReduceOp.SUM
+        result = ring_allreduce(
+            tensor,
+            group_size=tp_degree,
+            my_rank=my_rank,
+            send_chunk=send_chunk,
+            recv_chunk=recv_chunk,
+            reduce_op=op,
+            sync_id=sync_id,
+        )
 
         logger.debug(
             f"TP AllReduce complete: sync_id={sync_id} rank={my_rank}/{tp_degree} "
             f"result_shape={tuple(result.shape)}"
         )
-
         return result
 
     def allgather(

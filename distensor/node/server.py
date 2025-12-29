@@ -137,10 +137,12 @@ class TensorBuffer:
             sync_id: Sync operation ID.
             data: Tensor chunk bytes.
         """
-        with self._lock:
+        cond = self._get_condition(f"ar_{sync_id}")
+        with cond:
             if sync_id not in self._allreduce_chunks:
                 self._allreduce_chunks[sync_id] = []
             self._allreduce_chunks[sync_id].append(data)
+            cond.notify_all()
 
     def get_allreduce_chunks(self, sync_id: str) -> list[bytes]:
         """Get all chunks for allreduce.
@@ -153,6 +155,31 @@ class TensorBuffer:
         """
         with self._lock:
             return self._allreduce_chunks.pop(sync_id, [])
+
+    def get_allreduce_chunk(self, sync_id: str, timeout: float = 30.0) -> bytes | None:
+        """Get a single allreduce chunk, waiting if necessary.
+
+        This is used by ring-based allreduce implementations that send one
+        chunk per (step, sender, receiver) and need to wait for arrival.
+
+        Args:
+            sync_id: Sync operation ID.
+            timeout: Maximum time to wait in seconds.
+
+        Returns:
+            Chunk bytes or None if timeout.
+        """
+        cond = self._get_condition(f"ar_{sync_id}")
+        deadline = time.time() + timeout
+        with cond:
+            while True:
+                chunks = self._allreduce_chunks.get(sync_id, [])
+                if chunks:
+                    return chunks.pop(0)
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    return None
+                cond.wait(remaining)
 
     def store_allgather_chunk(self, sync_id: str, rank: int, data: bytes) -> None:
         """Store a chunk for AllGather with rank information.
@@ -403,6 +430,7 @@ class Node:
             tp_group=tp_group,
             p2p_managers=p2p_managers,
             my_rank=config.tp_rank,
+            tensor_buffer=self._buffer,
         )
         self._tp_executors[job_id] = executor
 

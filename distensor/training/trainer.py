@@ -43,6 +43,99 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+def _format_topology_assignment(
+    *,
+    job_id: str,
+    dp_degree: int,
+    tp_degree: int,
+    pp_degree: int,
+    positions: list[Any],
+    node_endpoints: dict[str, str],
+) -> str:
+    """Format a topology assignment for human-readable logs."""
+    lines: list[str] = []
+    lines.append("Assigned topology:")
+    lines.append(f"  job_id={job_id} DP={dp_degree} TP={tp_degree} PP={pp_degree}")
+    lines.append("  workers:")
+    # Stable ordering: dp, pp, tp.
+    for pos in sorted(positions, key=lambda p: (p.dp_rank, p.pp_stage, p.tp_rank, p.node_id)):
+        compute_ep = node_endpoints.get(pos.node_id, "")
+        if ":50052" in compute_ep:
+            p2p_ep = compute_ep.replace(":50052", ":50053")
+        elif compute_ep:
+            host = compute_ep.rsplit(":", 1)[0]
+            p2p_ep = f"{host}:50053"
+        else:
+            p2p_ep = ""
+        lines.append(
+            f"    - {pos.node_id}: dp={pos.dp_rank} tp={pos.tp_rank} pp={pos.pp_stage} "
+            f"compute={compute_ep or 'unknown'} p2p={p2p_ep or 'unknown'}"
+        )
+    return "\n".join(lines)
+
+
+def _format_dp_replicas(topology: Any) -> str:
+    """Format per-dp replica worker membership for logs."""
+    lines: list[str] = []
+    lines.append("DP replicas:")
+    for dp_rank in range(topology.dp_degree):
+        lines.append(f"  dp_rank={dp_rank}:")
+        for pp_stage in range(topology.pp_degree):
+            workers = [
+                p for p in topology.positions if p.dp_rank == dp_rank and p.pp_stage == pp_stage
+            ]
+            workers.sort(key=lambda p: p.tp_rank)
+            mapping = ", ".join([f"tp{p.tp_rank}={p.node_id}" for p in workers])
+            lines.append(f"    pp_stage={pp_stage}: {mapping}")
+    return "\n".join(lines)
+
+
+def _split_batch_across_dp(
+    batch: torch.Tensor,
+    labels: torch.Tensor,
+    dp_degree: int,
+) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
+    """Split a batch across DP replicas into disjoint slices.
+
+    Args:
+        batch: Input tensor with batch dimension first.
+        labels: Label tensor with batch dimension first.
+        dp_degree: Number of DP replicas.
+
+    Returns:
+        Mapping dp_rank -> (batch_slice, labels_slice).
+
+    Raises:
+        ConfigurationError: If shapes are incompatible or dp_degree is invalid.
+    """
+    if dp_degree <= 0:
+        raise ConfigurationError("dp_degree must be positive", {"dp_degree": dp_degree})
+    if batch.size(0) != labels.size(0):
+        raise ConfigurationError(
+            "Batch and labels must have same leading dimension",
+            {"batch_size": int(batch.size(0)), "labels_size": int(labels.size(0))},
+        )
+    batch_size = int(batch.size(0))
+    if dp_degree == 1:
+        return {0: (batch, labels)}
+    if batch_size < dp_degree:
+        raise ConfigurationError(
+            "Global batch size must be >= dp_degree for DP training",
+            {"batch_size": batch_size, "dp_degree": dp_degree},
+        )
+
+    base = batch_size // dp_degree
+    remainder = batch_size % dp_degree
+    splits: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+
+    start = 0
+    for dp_rank in range(dp_degree):
+        size = base + (1 if dp_rank < remainder else 0)
+        end = start + size
+        splits[dp_rank] = (batch[start:end], labels[start:end])
+        start = end
+    return splits
+
 
 @dataclass
 class StepResult:
@@ -172,7 +265,7 @@ class Trainer:
 
         # Worker connections
         self._client_managers: dict[str, ClientManager] = {}
-        self._scheduler: PipelineScheduler | None = None
+        self._schedulers: dict[int, PipelineScheduler] = {}
         self._batch_splitter = BatchSplitter()
 
         # Validate configuration
@@ -263,6 +356,17 @@ class Trainer:
                 )
                 for w in assign.assignments
             ],
+        )
+
+        logger.info(
+            _format_topology_assignment(
+                job_id=self._job_id,
+                dp_degree=self._topology.dp_degree,
+                tp_degree=self._topology.tp_degree,
+                pp_degree=self._topology.pp_degree,
+                positions=self._topology.positions,
+                node_endpoints=self._node_endpoints,
+            )
         )
 
     @property
@@ -365,19 +469,22 @@ class Trainer:
                 )
             )
 
-        # Create pipeline scheduler for dp_rank=0
-        # The scheduler is scoped to a single dp_rank to avoid mixing DP/TP workers
-        self._scheduler = PipelineScheduler(
-            topology=self._topology,
-            client_managers=self._client_managers,
-            job_id=self._job_id,
-            dp_rank=0,  # TODO: support multiple dp_rank schedulers for true DP
-        )
+        self._schedulers.clear()
+        for dp_rank in range(self._topology.dp_degree):
+            self._schedulers[dp_rank] = PipelineScheduler(
+                topology=self._topology,
+                client_managers=self._client_managers,
+                job_id=self._job_id,
+                dp_rank=dp_rank,
+            )
 
         logger.info(
-            f"Trainer setup complete: workers={len(self._client_managers)}, "
-            f"stages={self._scheduler.num_stages}, dp_rank={self._scheduler.dp_rank}"
+            "Trainer setup complete: workers=%d stages=%d dp_degree=%d",
+            len(self._client_managers),
+            self._topology.pp_degree,
+            self._topology.dp_degree,
         )
+        logger.info(_format_dp_replicas(self._topology))
 
     def _load_model_shards(self) -> None:
         """Load pipeline stage shards onto workers.
@@ -431,7 +538,7 @@ class Trainer:
         for manager in self._client_managers.values():
             manager.close()
         self._client_managers.clear()
-        self._scheduler = None
+        self._schedulers.clear()
 
     def _invoke_callbacks(
         self,
@@ -521,20 +628,65 @@ class Trainer:
             batch_tensor = batch
 
         # Split into micro-batches
-        micro_batches = self._split_into_chunks(batch_tensor, self._micro_batch_size)
-        micro_labels = self._split_into_chunks(labels, self._micro_batch_size)
-
         # Execute forward/backward
-        if self._scheduler is not None:
-            # Distributed execution - pass loss_config to workers
-            micro_results = self._scheduler.execute_forward_backward(
-                micro_batches, micro_labels, loss_config=loss_config
-            )
-            mb_losses = [r.loss for r in micro_results if r.success]
-            loss = sum(mb_losses) / len(mb_losses) if mb_losses else 0.0
-            forward_ms = sum(r.forward_time_ms for r in micro_results)
-            backward_ms = sum(r.backward_time_ms for r in micro_results)
-            grad_norm = max((r.grad_norm for r in micro_results), default=0.0)
+        if self._schedulers:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+
+            dp_degree = self._topology.dp_degree if self._topology is not None else 1
+            dp_splits = _split_batch_across_dp(batch_tensor, labels, dp_degree)
+
+            def run_dp(
+                dp_rank: int, local_batch: torch.Tensor, local_labels: torch.Tensor
+            ) -> tuple[int, list[float], float, int, float, float, float]:
+                scheduler = self._schedulers[dp_rank]
+                micro_batches = self._split_into_chunks(local_batch, self._micro_batch_size)
+                micro_labels = self._split_into_chunks(local_labels, self._micro_batch_size)
+                micro_results = scheduler.execute_forward_backward(
+                    micro_batches, micro_labels, loss_config=loss_config
+                )
+
+                weighted_loss_sum = 0.0
+                total_samples = 0
+                micro_losses: list[float] = []
+                for mb_lab, r in zip(micro_labels, micro_results, strict=False):
+                    if not r.success:
+                        continue
+                    micro_losses.append(r.loss)
+                    n = int(mb_lab.size(0))
+                    weighted_loss_sum += r.loss * n
+                    total_samples += n
+
+                return (
+                    dp_rank,
+                    micro_losses,
+                    weighted_loss_sum,
+                    total_samples,
+                    sum(r.forward_time_ms for r in micro_results),
+                    sum(r.backward_time_ms for r in micro_results),
+                    max((r.grad_norm for r in micro_results), default=0.0),
+                )
+
+            total_weighted_loss = 0.0
+            total_samples = 0
+            mb_losses = []
+            forward_ms = 0.0
+            backward_ms = 0.0
+            grad_norm = 0.0
+
+            with ThreadPoolExecutor(max_workers=len(dp_splits)) as executor:
+                futures = [
+                    executor.submit(run_dp, dp_rank, b, y) for dp_rank, (b, y) in dp_splits.items()
+                ]
+                for fut in as_completed(futures):
+                    _, losses_i, loss_sum_i, n_i, f_ms, b_ms, gn = fut.result()
+                    mb_losses.extend(losses_i)
+                    total_weighted_loss += loss_sum_i
+                    total_samples += n_i
+                    forward_ms += f_ms
+                    backward_ms += b_ms
+                    grad_norm = max(grad_norm, gn)
+
+            loss = total_weighted_loss / total_samples if total_samples > 0 else 0.0
         else:
             # Local execution fallback
             result = self._model.forward_backward(batch, labels, loss_config=loss_config)
@@ -547,7 +699,7 @@ class Trainer:
         # Optimizer step (at end of accumulation)
         step_start = time.time()
         if (self._current_step + 1) % self._grad_accum_steps == 0:
-            if self._scheduler is not None:
+            if self._schedulers:
                 # Distributed optimizer step:
                 # 1. Send SyncGradients to trigger DP AllReduce (if dp_degree > 1)
                 # 2. Send OptimizerStepCommand to apply local updates on each node
@@ -606,39 +758,49 @@ class Trainer:
         sync_id = f"grad_sync_{self._current_step + 1}"
         max_grad_norm = 0.0
 
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
         # Step 1: Sync gradients across DP replicas
-        # This triggers AllReduce and scales gradients by 1/dp_degree
-        for manager in self._client_managers.values():
-            sync_cmd = PipelineCommand(
-                sync=SyncGradients(
-                    sync_id=sync_id,
-                    reduction_op=ReductionOp.REDUCTION_OP_MEAN,
-                    param_names=[],
-                    job_id=JobId(uuid=job_id),
-                )
+        # This must be concurrent: ring allreduce requires all participants to enter together.
+        sync_cmd = PipelineCommand(
+            sync=SyncGradients(
+                sync_id=sync_id,
+                reduction_op=ReductionOp.REDUCTION_OP_MEAN,
+                param_names=[],
+                job_id=JobId(uuid=job_id),
             )
+        )
+
+        def run_sync(manager: ClientManager) -> float:
             results = list(manager.worker.execute_command(iter([sync_cmd])))
-            for result in results:
-                if result.grad_norm > max_grad_norm:
-                    max_grad_norm = result.grad_norm
+            return max((r.grad_norm for r in results), default=0.0)
+
+        with ThreadPoolExecutor(max_workers=len(self._client_managers)) as executor:
+            futures = [executor.submit(run_sync, m) for m in self._client_managers.values()]
+            for fut in as_completed(futures):
+                max_grad_norm = max(max_grad_norm, fut.result())
 
         # Step 2: Apply optimizer step on each node
         # Each node has a local optimizer that applies param updates
         grad_clip = self._optimizer.grad_clip if self._optimizer.grad_clip else 0.0
 
-        for manager in self._client_managers.values():
-            opt_cmd = PipelineCommand(
-                optimizer_step=OptimizerStepCommand(
-                    job_id=JobId(uuid=job_id),
-                    step=self._current_step + 1,
-                    gradient_clip_norm=grad_clip,
-                    zero_grad_after=True,
-                )
+        opt_cmd = PipelineCommand(
+            optimizer_step=OptimizerStepCommand(
+                job_id=JobId(uuid=job_id),
+                step=self._current_step + 1,
+                gradient_clip_norm=grad_clip,
+                zero_grad_after=True,
             )
+        )
+
+        def run_opt(manager: ClientManager) -> float:
             results = list(manager.worker.execute_command(iter([opt_cmd])))
-            for result in results:
-                if result.grad_norm > max_grad_norm:
-                    max_grad_norm = result.grad_norm
+            return max((r.grad_norm for r in results), default=0.0)
+
+        with ThreadPoolExecutor(max_workers=len(self._client_managers)) as executor:
+            futures = [executor.submit(run_opt, m) for m in self._client_managers.values()]
+            for fut in as_completed(futures):
+                max_grad_norm = max(max_grad_norm, fut.result())
 
         logger.debug(
             f"[DISTRIBUTED_OPT_STEP] step={self._current_step + 1} "
@@ -726,7 +888,7 @@ class Trainer:
             self._invoke_callbacks("on_train_end", self, state)
             self._is_training = False
 
-            if self._scheduler is not None:
+            if self._schedulers:
                 self._teardown_workers()
 
         elapsed = time.time() - start_time

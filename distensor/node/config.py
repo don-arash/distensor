@@ -90,6 +90,9 @@ class ShardMetadata:
     Attributes:
         job_id: Job this shard belongs to.
         stage_id: Pipeline stage ID.
+        dp_rank: Data parallel rank for this shard.
+        tp_rank: Tensor parallel rank for this shard.
+        pp_stage: Pipeline stage index for this shard (mirrors stage_id).
         layer_names: Names of layers in this shard.
         param_count: Number of parameters.
         param_bytes: Size in bytes.
@@ -99,6 +102,9 @@ class ShardMetadata:
 
     job_id: str = ""
     stage_id: int = 0
+    dp_rank: int = 0
+    tp_rank: int = 0
+    pp_stage: int = 0
     layer_names: list[str] = field(default_factory=list)
     param_count: int = 0
     param_bytes: int = 0
