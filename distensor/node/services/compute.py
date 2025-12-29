@@ -39,6 +39,7 @@ from distensor.proto.worker_pb2 import (
     PipelineCommand,
     SyncGradients,
 )
+from distensor.training.loss import LossConfig
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -281,10 +282,38 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     f"shape={list(labels.shape)}"
                 )
 
+        # Extract loss config from proto if present
+        loss_config = None
+        if fwd.HasField("loss_config") and fwd.loss_config.loss_type:
+            import json
+
+            proto_cfg = fwd.loss_config
+
+            # Deserialize custom_params from JSON if present
+            custom_params = None
+            if proto_cfg.custom_params_json:
+                try:
+                    custom_params = json.loads(proto_cfg.custom_params_json)
+                except json.JSONDecodeError:
+                    logger.warning(
+                        f"Failed to parse custom_params_json: {proto_cfg.custom_params_json}"
+                    )
+
+            loss_config = LossConfig(
+                loss_type=proto_cfg.loss_type or "cross_entropy",
+                label_smoothing=proto_cfg.label_smoothing,
+                reduction=proto_cfg.reduction or "mean",
+                class_weights=list(proto_cfg.class_weights) if proto_cfg.class_weights else None,
+                ignore_index=proto_cfg.ignore_index,
+                custom_params=custom_params,
+            )
+            logger.debug(f"[FORWARD] using loss_config: {loss_config.loss_type}")
+
         result = shard.forward(
             input_tensor=input_tensor,
             labels=labels,
             micro_batch_id=fwd.micro_batch_id,
+            loss_config=loss_config,
         )
 
         # Store loss if computed

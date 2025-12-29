@@ -169,3 +169,27 @@ message MemoryInfo {
   int64 peak_allocated_bytes = 3;
   map<string, int64> by_category = 4;  // e.g., "weights", "activations", "gradients"
 }
+
+// Loss function configuration
+// Sent to workers to ensure consistent loss computation across the cluster
+message LossConfig {
+  // Type of loss function: "cross_entropy", "mse", "bce", "nll", "huber",
+  // or any registered custom loss name (see register_loss())
+  string loss_type = 1;
+  
+  // Label smoothing factor for CrossEntropyLoss (0.0 = no smoothing)
+  float label_smoothing = 2;
+  
+  // Reduction mode: "mean", "sum", "none"
+  string reduction = 3;
+  
+  // Per-class weights for CrossEntropyLoss/NLLLoss (empty = no weights)
+  repeated float class_weights = 4;
+  
+  // Target value to ignore in loss computation (default: -100)
+  int32 ignore_index = 5;
+  
+  // Custom parameters for registered loss functions (JSON-encoded dict)
+  // Used when loss_type is a registered custom loss name
+  string custom_params_json = 6;
+}

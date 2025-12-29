@@ -31,6 +31,7 @@ from distensor.proto import (
     SyncGradients,
 )
 from distensor.training.hooks import TrainingCallback, TrainingState
+from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig
 from distensor.training.scheduler import PipelineScheduler
 
 if TYPE_CHECKING:
@@ -519,6 +520,7 @@ class Trainer:
         self,
         batch: torch.Tensor | dict[str, torch.Tensor],
         labels: torch.Tensor,
+        loss_config: LossConfig | None = None,
     ) -> StepResult:
         """Execute one training step.
 
@@ -532,10 +534,36 @@ class Trainer:
         Args:
             batch: Input batch tensor or dict.
             labels: Target labels tensor.
+            loss_config: Loss function configuration. If None, uses CrossEntropyLoss
+                with default settings. See LossConfig for options including:
+                - loss_type: "cross_entropy", "mse", "bce", "nll"
+                - label_smoothing: Float for label smoothing
+                - class_weights: Per-class weights for imbalanced data
+                - ignore_index: Target value to ignore
 
         Returns:
             StepResult with loss and timing information.
+
+        Example:
+            >>> # Default CrossEntropyLoss
+            >>> result = trainer.train_step(batch, labels)
+
+            >>> # With label smoothing
+            >>> from distensor.training import LossConfig
+            >>> result = trainer.train_step(
+            ...     batch, labels,
+            ...     loss_config=LossConfig(label_smoothing=0.1)
+            ... )
+
+            >>> # MSE for regression
+            >>> result = trainer.train_step(
+            ...     batch, labels,
+            ...     loss_config=LossConfig(loss_type="mse")
+            ... )
         """
+        # Use default loss config if not specified
+        if loss_config is None:
+            loss_config = DEFAULT_LOSS_CONFIG
         start_time = time.time()
         state = self._get_training_state()
 
@@ -560,8 +588,10 @@ class Trainer:
 
         # Execute forward/backward
         if self._scheduler is not None:
-            # Distributed execution
-            micro_results = self._scheduler.execute_forward_backward(micro_batches, micro_labels)
+            # Distributed execution - pass loss_config to workers
+            micro_results = self._scheduler.execute_forward_backward(
+                micro_batches, micro_labels, loss_config=loss_config
+            )
             mb_losses = [r.loss for r in micro_results if r.success]
             loss = sum(mb_losses) / len(mb_losses) if mb_losses else 0.0
             forward_ms = sum(r.forward_time_ms for r in micro_results)
@@ -569,7 +599,7 @@ class Trainer:
             grad_norm = max((r.grad_norm for r in micro_results), default=0.0)
         else:
             # Local execution fallback
-            result = self._model.forward_backward(batch, labels)
+            result = self._model.forward_backward(batch, labels, loss_config=loss_config)
             loss = result.loss
             mb_losses = result.micro_batch_losses
             forward_ms = 0.0
@@ -803,8 +833,7 @@ class Trainer:
             model=self._model,
             optimizer=self._optimizer,
             path=path,
-            step=self._current_step,
-            metadata=metadata,
+            extra=metadata,
         )
 
         state = self._get_training_state()
@@ -816,7 +845,6 @@ class Trainer:
     def load_checkpoint(
         self,
         path: str,
-        strict: bool = True,
     ) -> dict[str, str]:
         """Load a checkpoint.
 
@@ -824,7 +852,6 @@ class Trainer:
 
         Args:
             path: Checkpoint path.
-            strict: Whether to enforce strict key matching.
 
         Returns:
             Extra metadata from checkpoint.
@@ -835,7 +862,6 @@ class Trainer:
             model=self._model,
             optimizer=self._optimizer,
             path=path,
-            strict=strict,
         )
 
         # Restore training state

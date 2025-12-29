@@ -8,10 +8,15 @@ Docker-based distributed training sandbox using production `distensor` modules.
 # Start all containers
 make sandbox-up
 
-# Run a training scenario
+# Run internal scenarios (use SandboxOrchestrator)
 make sandbox-scenario SCENARIO=dp_only      # Data Parallel (2 workers)
 make sandbox-scenario SCENARIO=tp_only      # Tensor Parallel (2 workers)
 make sandbox-scenario SCENARIO=dp_tp_pp     # Full 3D Parallel (8 workers)
+
+# Run user integration scenarios (show user-facing API patterns)
+make sandbox-scenario SCENARIO=user_loop_dp   # User loop with DP (2 workers)
+make sandbox-scenario SCENARIO=user_loop_tp   # User loop with TP (2 workers)
+make sandbox-scenario SCENARIO=user_loop_3d   # User loop with 3D (8 workers)
 
 # View logs
 make sandbox-logs
@@ -56,7 +61,11 @@ make sandbox-down
 
 ## Scenarios
 
-### DP-Only: Data Parallelism
+### Internal Scenarios (SandboxOrchestrator)
+
+These scenarios use `SandboxOrchestrator` for internal testing:
+
+#### DP-Only: Data Parallelism
 
 2 workers, each holding a full model replica. Gradients are all-reduced across replicas.
 
@@ -66,7 +75,7 @@ make sandbox-scenario SCENARIO=dp_only
 
 **Config:** `ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1)`
 
-### TP-Only: Tensor Parallelism
+#### TP-Only: Tensor Parallelism
 
 2 workers, each holding half the model weights (column/row sharding).
 
@@ -76,7 +85,7 @@ make sandbox-scenario SCENARIO=tp_only
 
 **Config:** `ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1)`
 
-### DP+TP+PP: Full 3D Parallelism
+#### DP+TP+PP: Full 3D Parallelism
 
 8 workers in a 2×2×2 topology combining all three parallelism strategies.
 
@@ -85,6 +94,95 @@ make sandbox-scenario SCENARIO=dp_tp_pp
 ```
 
 **Config:** `ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)`
+
+---
+
+### User Integration Scenarios
+
+These scenarios demonstrate how end-users integrate disTensor into their training workflows.
+They show **both API styles**: high-level (`ds.init()` + `Trainer.fit()`) and explicit
+(`train_step()` loop for fine control).
+
+#### user_loop_dp: User Training Loop with Data Parallel
+
+```bash
+make sandbox-scenario SCENARIO=user_loop_dp
+```
+
+**Config:** `ParallelConfig(data_parallel=2)`
+
+Demonstrates the simplest integration pattern:
+
+```python
+import distensor as ds
+from distensor.training import Trainer
+
+# 1. Initialize disTensor
+ds.init(mode="sandbox", api_key="dst_test_...")
+
+# 2. Wrap model and optimizer
+dist_model = DistributedModel(my_model, config, stage_mapping)
+dist_optimizer = DistributedOptimizer(my_optimizer, dist_model)
+
+# 3. Create trainer
+trainer = Trainer(model=dist_model, optimizer=dist_optimizer, hub_endpoint=...)
+
+# 4. User's training loop
+for batch in my_dataloader:
+    result = trainer.train_step(batch["inputs"], batch["labels"])
+    print(f"Step {result.step}: loss={result.loss:.4f}")
+```
+
+#### user_loop_tp: User Training Loop with Tensor Parallel
+
+```bash
+make sandbox-scenario SCENARIO=user_loop_tp
+```
+
+**Config:** `ParallelConfig(tensor_parallel=2)`
+
+Shows tensor sharding with `TensorParallelSpec`:
+
+```python
+from sandbox.models import build_tp_spec
+
+# Build TP spec - defines how weights are sharded
+tp_spec = build_tp_spec(model, tp_degree=2)
+
+dist_model = DistributedModel(
+    model=model,
+    parallel_config=config,
+    stage_mapping=stage_mapping,
+    tensor_parallel_spec=tp_spec,  # Enable tensor sharding
+)
+```
+
+#### user_loop_3d: User Training Loop with Full 3D Parallelism
+
+```bash
+make sandbox-scenario SCENARIO=user_loop_3d
+```
+
+**Config:** `ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)`
+
+Shows the most complex configuration with 8 workers:
+- Data Parallel: Gradient AllReduce across replicas
+- Tensor Parallel: Weight sharding within each replica
+- Pipeline Parallel: Model split into stages
+
+```python
+# Full 3D configuration
+config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
+stage_mapping = build_stage_mapping(model, pp_degree=2)
+tp_spec = build_tp_spec(model, tp_degree=2)
+
+dist_model = DistributedModel(
+    model=model,
+    parallel_config=config,
+    stage_mapping=stage_mapping,
+    tensor_parallel_spec=tp_spec,
+)
+```
 
 ## Production Modules Used
 
@@ -253,7 +351,11 @@ with MeshHarness(config) as harness:
 | `make sandbox-up` | Start coordinator + 8 workers + runner |
 | `make sandbox-down` | Stop all containers and clean up volumes |
 | `make sandbox-logs` | Tail logs from all containers |
-| `make sandbox-scenario SCENARIO=X` | Run a scenario (dp_only, tp_only, dp_tp_pp) |
+| `make sandbox-scenario SCENARIO=X` | Run a scenario (see list below) |
+
+**Available Scenarios:**
+- `dp_only`, `tp_only`, `dp_tp_pp` — Internal scenarios using SandboxOrchestrator
+- `user_loop_dp`, `user_loop_tp`, `user_loop_3d` — User integration scenarios showing public APIs
 
 ## Debugging
 

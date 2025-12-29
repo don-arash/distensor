@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from distensor.sync.tp_sync import TPSyncExecutor
 
 from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
+from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig, compute_loss
 
 logger = logging.getLogger(__name__)
 
@@ -511,6 +512,7 @@ class ModelShard:
         input_tensor: Tensor,
         labels: Tensor | None = None,
         micro_batch_id: int = 0,
+        loss_config: LossConfig | None = None,
     ) -> ForwardResult:
         """Execute forward pass.
 
@@ -520,6 +522,9 @@ class ModelShard:
             input_tensor: Input tensor.
             labels: Labels for loss computation (last stage only).
             micro_batch_id: Micro-batch identifier for activation storage.
+            loss_config: Loss function configuration. If None, auto-detects
+                based on output shape (CrossEntropyLoss for classification,
+                MSELoss for scalar outputs).
 
         Returns:
             Forward pass result.
@@ -552,7 +557,7 @@ class ModelShard:
         # Compute loss if this is the last stage and labels provided
         loss = None
         if self.metadata.is_last_stage and labels is not None:
-            loss = self._compute_loss(output, labels, micro_batch_id)
+            loss = self._compute_loss(output, labels, micro_batch_id, loss_config)
 
         return ForwardResult(
             output=output.detach(),
@@ -560,29 +565,33 @@ class ModelShard:
             activations_saved=True,
         )
 
-    def _compute_loss(self, output: Tensor, labels: Tensor, micro_batch_id: int) -> float:
+    def _compute_loss(
+        self,
+        output: Tensor,
+        labels: Tensor,
+        micro_batch_id: int,
+        loss_config: LossConfig | None = None,
+    ) -> float:
         """Compute loss and trigger backward.
 
         Args:
             output: Model output.
             labels: Target labels.
             micro_batch_id: Micro-batch identifier.
+            loss_config: Loss function configuration. If None, uses default
+                (CrossEntropyLoss for classification, MSE for scalar outputs).
 
         Returns:
             Loss value as float.
         """
-        # Use cross-entropy for classification, MSE for regression
-        if output.dim() > 1 and output.size(-1) > 1:
-            loss_fn = nn.CrossEntropyLoss()
-            if output.dim() == 3:
-                # Flatten for cross-entropy: (batch, seq, vocab) -> (batch*seq, vocab)
-                _batch, _seq, vocab = output.shape
-                loss_tensor = loss_fn(output.view(-1, vocab), labels.view(-1))
+        if loss_config is None:
+            # Auto-detect loss type based on output shape for backward compatibility
+            if output.dim() > 1 and output.size(-1) > 1:
+                loss_config = DEFAULT_LOSS_CONFIG  # CrossEntropyLoss
             else:
-                loss_tensor = loss_fn(output, labels)
-        else:
-            loss_fn = nn.MSELoss()
-            loss_tensor = loss_fn(output.squeeze(), labels.float())
+                loss_config = LossConfig(loss_type="mse")
+
+        loss_tensor = compute_loss(output, labels, loss_config)
 
         # Backward from loss - this populates gradients for all parameters
         # and computes input.grad for the previous stage

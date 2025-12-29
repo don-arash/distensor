@@ -48,6 +48,7 @@ from distensor.proto import (
     LoadCheckpointShardResponse,
     LoadShardRequest,
     LoadShardResponse,
+    LossConfigProto,
     LossResult,
     MeshInfo,
     OptimizerStepRequest,
@@ -652,6 +653,7 @@ class WorkerClient:
         target_stage: int,
         job_id: str,
         labels: bytes | None = None,
+        loss_config: "LossConfigProto | None" = None,
     ) -> "ForwardResult":
         """Execute a forward pass on this worker.
 
@@ -662,6 +664,7 @@ class WorkerClient:
             target_stage: Target pipeline stage.
             job_id: Job identifier.
             labels: Optional serialized labels for loss computation (last stage).
+            loss_config: Optional loss configuration proto (last stage).
 
         Returns:
             ForwardResult with output_data, loss, and timing.
@@ -681,6 +684,8 @@ class WorkerClient:
         )
         if labels:
             fwd.labels = labels
+        if loss_config:
+            fwd.loss_config.CopyFrom(loss_config)
 
         cmd = PipelineCommand(version=make_version_header(), forward=fwd)
 

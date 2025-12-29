@@ -49,13 +49,25 @@ from distensor.training.hooks import (
     TrainingCallback,
 )
 from distensor.training.label_dist import LabelDistributor
+from distensor.training.loss import (
+    DEFAULT_LOSS_CONFIG,
+    LossConfig,
+    compute_loss,
+    create_loss_fn,
+    get_registered_losses,
+    is_loss_registered,
+    register_loss,
+    register_loss_fn,
+)
 from distensor.training.scheduler import MicroBatchResult, PipelineScheduler, ScheduleType
 from distensor.training.trainer import StepResult, Trainer, TrainingResult
 
 __all__ = [
+    "DEFAULT_LOSS_CONFIG",
     "EarlyStoppingCallback",
     "LabelDistributor",
     "LoggingCallback",
+    "LossConfig",
     "MicroBatchResult",
     "PipelineScheduler",
     "ScheduleType",
@@ -63,5 +75,11 @@ __all__ = [
     "Trainer",
     "TrainingCallback",
     "TrainingResult",
+    "compute_loss",
+    "create_loss_fn",
+    "get_registered_losses",
+    "is_loss_registered",
+    "register_loss",
+    "register_loss_fn",
 ]
 

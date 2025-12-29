@@ -3,6 +3,7 @@ syntax = "proto3";
 package distensor;
 
 import "common.proto";
+import "training.proto";
 
 option java_package = "dev.distensor.proto";
 option java_multiple_files = true;
@@ -30,6 +31,7 @@ message ForwardMicrobatch {
   JobId job_id = 6;  // Job this forward pass belongs to
   bytes labels = 7;  // Labels for loss computation (last stage only)
   TensorMetadata labels_metadata = 8;  // Label tensor metadata
+  LossConfig loss_config = 9;  // Loss function configuration (last stage only)
 }
 
 // Backward pass for a microbatch

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator  # noqa: TC003
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn as nn
@@ -20,6 +20,10 @@ from distensor.nn.large_model import (
 )
 from distensor.nn.partition_plan import PartitionPlan
 from distensor.nn.sharding import StageMapping, TensorParallelSpec  # noqa: TC001
+from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig, compute_loss
+
+if TYPE_CHECKING:
+    from distensor.training.scheduler import PipelineScheduler
 
 
 @dataclass
@@ -249,7 +253,8 @@ class DistributedModel:
         self,
         batch: torch.Tensor | dict[str, torch.Tensor],
         labels: torch.Tensor | None = None,
-        scheduler: Any | None = None,
+        scheduler: PipelineScheduler | None = None,
+        loss_config: LossConfig | None = None,
     ) -> LossResult:
         """Execute forward and backward pass across distributed workers.
 
@@ -261,11 +266,17 @@ class DistributedModel:
             batch: Input batch (tensor or dict of tensors)
             labels: Optional labels for loss computation
             scheduler: Optional PipelineScheduler for remote execution
+            loss_config: Loss function configuration. If None, uses CrossEntropyLoss
+                with default settings. See LossConfig for available options.
 
         Returns:
             LossResult with aggregated loss and attribution
         """
         self._step += 1
+
+        # Use default loss config if not specified
+        if loss_config is None:
+            loss_config = DEFAULT_LOSS_CONFIG
 
         # For local/testing mode, run forward pass directly
         if self._is_meta:
@@ -278,25 +289,30 @@ class DistributedModel:
 
         # Remote execution via scheduler
         if scheduler is not None:
-            return self._remote_forward_backward(batch, labels, scheduler)
+            return self._remote_forward_backward(batch, labels, scheduler, loss_config)
 
         # Local execution fallback
-        return self._local_forward_backward(batch, labels)
+        return self._local_forward_backward(batch, labels, loss_config)
 
     def _local_forward_backward(
         self,
         batch: torch.Tensor | dict[str, torch.Tensor],
         labels: torch.Tensor | None = None,
+        loss_config: LossConfig | None = None,
     ) -> LossResult:
         """Execute forward/backward locally (for testing or single-node).
 
         Args:
             batch: Input batch
             labels: Optional labels
+            loss_config: Loss function configuration
 
         Returns:
             LossResult with loss and attribution
         """
+        if loss_config is None:
+            loss_config = DEFAULT_LOSS_CONFIG
+
         # Handle dict input - extract tensor for models that don't accept kwargs
         if isinstance(batch, dict):
             # Try common key names, or use first tensor value
@@ -313,12 +329,7 @@ class DistributedModel:
 
         # Compute loss if labels provided
         if labels is not None:
-            loss_fn = nn.CrossEntropyLoss()
-            if output.dim() > 2:
-                # Flatten for sequence models
-                output = output.view(-1, output.size(-1))
-                labels = labels.view(-1)
-            loss = loss_fn(output, labels)
+            loss = compute_loss(output, labels, loss_config)
             loss_value = loss.item()
 
             # Backward pass
@@ -340,7 +351,8 @@ class DistributedModel:
         self,
         batch: torch.Tensor | dict[str, torch.Tensor],
         labels: torch.Tensor | None,
-        scheduler: Any,
+        scheduler: PipelineScheduler,
+        loss_config: LossConfig | None = None,
     ) -> LossResult:
         """Execute forward/backward on remote workers via scheduler.
 
@@ -348,6 +360,7 @@ class DistributedModel:
             batch: Input batch
             labels: Labels for loss computation
             scheduler: PipelineScheduler instance
+            loss_config: Loss configuration (passed to workers via scheduler)
 
         Returns:
             LossResult with aggregated loss and attribution
@@ -363,8 +376,10 @@ class DistributedModel:
         if labels is None:
             raise ValueError("Labels required for remote forward_backward")
 
-        # Execute via scheduler (handles micro-batching internally)
-        results = scheduler.execute_forward_backward([batch_tensor], [labels])
+        # Execute via scheduler with loss_config for worker-side loss computation
+        results = scheduler.execute_forward_backward(
+            [batch_tensor], [labels], loss_config=loss_config
+        )
 
         # Aggregate results
         losses = [r.loss for r in results if r.success]

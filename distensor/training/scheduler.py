@@ -12,12 +12,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-import torch
-
 from distensor.core.exceptions import CommunicationError
 from distensor.data.streaming import serialize_tensor
+from distensor.training.loss import LossConfig  # noqa: TC001
 
 if TYPE_CHECKING:
+    import torch
+
     from distensor.comm import BackwardResult, ClientManager, ForwardResult
     from distensor.hub.registry.topology import TopologyAssignment
     from distensor.nn.sharding import TensorParallelSpec
@@ -173,6 +174,7 @@ class PipelineScheduler:
         activations: bytes,
         labels: bytes | None,
         micro_batch_id: int,
+        loss_config: LossConfig | None = None,
     ) -> dict[str, Any]:
         """Execute forward pass on all workers at a stage.
 
@@ -181,6 +183,7 @@ class PipelineScheduler:
             activations: Serialized input activations.
             labels: Serialized labels (only for last stage).
             micro_batch_id: Micro-batch identifier.
+            loss_config: Loss configuration (only for last stage).
 
         Returns:
             Dict with output_data, loss, success, and timing.
@@ -201,6 +204,27 @@ class PipelineScheduler:
 
         try:
             start = time.time()
+
+            # Convert LossConfig to proto if provided
+            loss_config_proto = None
+            if loss_config is not None and is_last_stage:
+                import json
+
+                from distensor.proto import LossConfigProto
+
+                loss_config_proto = LossConfigProto(
+                    loss_type=loss_config.loss_type,
+                    label_smoothing=loss_config.label_smoothing,
+                    reduction=loss_config.reduction,
+                    ignore_index=loss_config.ignore_index,
+                )
+                if loss_config.class_weights:
+                    loss_config_proto.class_weights.extend(loss_config.class_weights)
+                if loss_config.custom_params:
+                    loss_config_proto.custom_params_json = json.dumps(
+                        loss_config.custom_params
+                    )
+
             result: ForwardResult = manager.worker.execute_forward(
                 activations=activations,
                 micro_batch_id=micro_batch_id,
@@ -208,6 +232,7 @@ class PipelineScheduler:
                 target_stage=stage,
                 job_id=self._job_id,
                 labels=labels if is_last_stage else None,
+                loss_config=loss_config_proto,
             )
             elapsed_ms = (time.time() - start) * 1000
 
@@ -282,6 +307,7 @@ class PipelineScheduler:
         self,
         micro_batches: list[torch.Tensor],
         labels: list[torch.Tensor],
+        loss_config: LossConfig | None = None,
     ) -> list[MicroBatchResult]:
         """Execute forward and backward passes for micro-batches.
 
@@ -291,6 +317,7 @@ class PipelineScheduler:
         Args:
             micro_batches: List of input tensors (one per micro-batch).
             labels: List of label tensors (one per micro-batch).
+            loss_config: Loss function configuration for the last stage.
 
         Returns:
             List of results for each micro-batch.
@@ -302,20 +329,22 @@ class PipelineScheduler:
             )
 
         if self._schedule_type == ScheduleType.GPIPE:
-            return self._execute_gpipe(micro_batches, labels)
+            return self._execute_gpipe(micro_batches, labels, loss_config)
         else:
-            return self._execute_1f1b(micro_batches, labels)
+            return self._execute_1f1b(micro_batches, labels, loss_config)
 
     def _execute_gpipe(
         self,
         micro_batches: list[torch.Tensor],
         labels: list[torch.Tensor],
+        loss_config: LossConfig | None = None,
     ) -> list[MicroBatchResult]:
         """Execute GPipe schedule: all forwards, then all backwards.
 
         Args:
             micro_batches: Input tensors.
             labels: Label tensors.
+            loss_config: Loss function configuration.
 
         Returns:
             Results for each micro-batch.
@@ -344,6 +373,7 @@ class PipelineScheduler:
                     activations=activations,
                     labels=label_bytes if is_last else None,
                     micro_batch_id=mb_id,
+                    loss_config=loss_config if is_last else None,
                 )
 
                 if not result.get("success", False):
@@ -429,6 +459,7 @@ class PipelineScheduler:
         self,
         micro_batches: list[torch.Tensor],
         labels: list[torch.Tensor],
+        loss_config: LossConfig | None = None,
     ) -> list[MicroBatchResult]:
         """Execute 1F1B schedule: interleaved forward/backward.
 
@@ -437,6 +468,7 @@ class PipelineScheduler:
         Args:
             micro_batches: Input tensors.
             labels: Label tensors.
+            loss_config: Loss function configuration.
 
         Returns:
             Results for each micro-batch.
@@ -447,7 +479,7 @@ class PipelineScheduler:
         # For simplicity, fall back to GPipe for small batch counts
         # Full 1F1B requires careful scheduling
         if num_micro_batches < num_stages:
-            return self._execute_gpipe(micro_batches, labels)
+            return self._execute_gpipe(micro_batches, labels, loss_config)
 
         results: list[MicroBatchResult] = [
             MicroBatchResult(micro_batch_id=i) for i in range(num_micro_batches)
@@ -472,6 +504,7 @@ class PipelineScheduler:
                     activations=input_data,
                     labels=label_bytes if is_last else None,
                     micro_batch_id=mb_id,
+                    loss_config=loss_config if is_last else None,
                 )
 
                 if not result.get("success", False):
@@ -508,6 +541,7 @@ class PipelineScheduler:
                         activations=input_data,
                         labels=label_bytes if is_last else None,
                         micro_batch_id=forward_mb,
+                        loss_config=loss_config if is_last else None,
                     )
 
                     if not result.get("success", False):
