@@ -183,7 +183,15 @@ def main() -> None:
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
 
-    logger.info("Starting node daemon...")
+    logger.info("=" * 50)
+    logger.info("disTensor Node Daemon")
+    logger.info("=" * 50)
+    logger.info(f"Hub:             {args.hub}")
+    logger.info(f"Compute port:    {args.port}")
+    logger.info(f"P2P port:        {args.p2p_port}")
+    logger.info(f"Device:          {args.device}")
+    logger.info(f"Max reconnects:  {args.max_reconnect or 'unlimited'}")
+    logger.info("-" * 50)
     daemon.run()
     logger.info("Node daemon stopped.")
 

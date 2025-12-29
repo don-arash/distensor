@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import signal
 import threading
 import uuid
@@ -24,6 +25,12 @@ from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_b
 from distensor.node.config import NodeConfig, TPSyncConfig
 from distensor.node.services.compute import ComputeServiceImpl
 from distensor.node.services.p2p import P2PServiceImpl, SyncEventLogger
+from distensor.proto import (
+    HeartbeatNodeRequest,
+    NodeRegistration,
+    RegisterNodeRequest,
+    UnregisterNodeRequest,
+)
 from distensor.proto.services_pb2_grpc import (
     add_P2PServiceServicer_to_server,
     add_WorkerServiceServicer_to_server,
@@ -213,7 +220,9 @@ class Node:
 
         # TP sync configuration per job
         self._tp_sync_configs: dict[str, TPSyncConfig] = {}  # job_id -> config
-        self._tp_peer_managers: dict[str, dict[int, ClientManager]] = {}  # job_id -> {tp_rank -> manager}
+        self._tp_peer_managers: dict[
+            str, dict[int, ClientManager]
+        ] = {}  # job_id -> {tp_rank -> manager}
         self._tp_executors: dict[str, TPSyncExecutor] = {}  # job_id -> executor
 
         # Control
@@ -382,18 +391,26 @@ class Node:
 
     def start(self) -> None:
         """Start the node."""
+        # Log startup banner
+        backend_name = self._backend.__class__.__name__
+        logger.info("=" * 60)
+        logger.info(f"disTensor Node Starting: {self._node_id}")
+        logger.info("=" * 60)
+        logger.info(f"  Hub endpoint:    {self._config.hub_endpoint}")
+        logger.info(f"  Compute port:    {self._config.port}")
+        logger.info(f"  P2P port:        {self._config.p2p_port}")
+        logger.info(f"  Backend:         {backend_name}")
+        logger.info(f"  Device:          {self._backend.device}")
+
         # Apply memory fraction if configured
         if self._config.gpu_memory_fraction < 1.0:
             self._backend.set_memory_fraction(self._config.gpu_memory_fraction)
+            logger.info(f"  GPU mem fraction: {self._config.gpu_memory_fraction:.0%}")
 
         # Start gRPC servers
         self._server.start()
         self._p2p_server.start()
-        logger.info(
-            f"Node {self._node_id} started on port {self._config.port}, "
-            f"P2P port {self._config.p2p_port}, "
-            f"backend {self._backend.__class__.__name__}"
-        )
+        logger.info(f"gRPC servers started (compute:{self._config.port}, p2p:{self._config.p2p_port})")
 
         # Connect to hub
         self._connect_to_hub()
@@ -404,9 +421,11 @@ class Node:
             daemon=True,
         )
         self._heartbeat_thread.start()
+        logger.info(f"Heartbeat thread started (interval: {self._config.heartbeat_interval_seconds}s)")
 
     def _connect_to_hub(self) -> None:
         """Connect to the hub and register using ClientManager from distensor.comm."""
+        logger.info(f"Connecting to hub at {self._config.hub_endpoint}...")
         try:
             # Build client config with TLS and credentials
             client_config = ClientConfig(
@@ -423,25 +442,69 @@ class Node:
 
             # Log connection info
             tls_status = "insecure" if self._config.insecure else "TLS"
-            auth_status = "authenticated" if self._credentials else "unauthenticated"
-            logger.info(
-                f"Connected to hub at {self._config.hub_endpoint} ({tls_status}, {auth_status})"
-            )
+            auth_status = "with API key" if self._credentials else "no auth"
+            logger.info(f"Hub connection established ({tls_status}, {auth_status})")
 
-            # TODO: Register with hub via MeshService.RegisterNode RPC
-            # This would send node capabilities (device, memory, etc.)
+            # Register with hub via MeshService.RegisterNode RPC.
+            self._register_with_hub()
 
         except Exception as e:
-            logger.warning(f"Failed to connect to hub: {e}")
+            logger.error(f"Failed to connect to hub at {self._config.hub_endpoint}: {e}")
+
+    def _register_with_hub(self) -> None:
+        """Register this node with the hub MeshService."""
+        if self._hub_client is None:
+            return
+
+        hostname = os.environ.get("DISTENSOR_NODE_HOST", os.environ.get("HOSTNAME", self._node_id))
+        endpoint = f"{hostname}:{self._config.port}"
+        p2p_endpoint = f"{hostname}:{self._config.p2p_port}"
+
+        backend_name = self._backend.__class__.__name__.lower()
+        compute_backend = "cpu"
+        if "cuda" in backend_name:
+            compute_backend = "cuda"
+        elif "mps" in backend_name:
+            compute_backend = "mps"
+
+        gpu_type = getattr(self._config, "gpu_type", "unknown")
+        gpu_memory = getattr(self._config, "gpu_memory_gb", 0.0)
+
+        logger.info(f"Registering with hub as '{self._node_id}'...")
+        logger.debug(f"  Endpoint: {endpoint}")
+        logger.debug(f"  P2P endpoint: {p2p_endpoint}")
+        logger.debug(f"  Backend: {compute_backend}, GPU: {gpu_type} ({gpu_memory}GB)")
+
+        req = RegisterNodeRequest(
+            node=NodeRegistration(
+                node_id=self._node_id,
+                endpoint=endpoint,
+                p2p_endpoint=p2p_endpoint,
+                gpu_type=gpu_type,
+                gpu_memory_gb=float(gpu_memory),
+                compute_backend=compute_backend,
+                region=self._config.region,
+                status="idle",
+                capabilities=dict(self._config.labels),
+            )
+        )
+        resp = self._hub_client.mesh.register_node(req)
+        if not resp.success:
+            error_msg = resp.error.message if resp.error else "unknown error"
+            logger.error(f"Registration failed: {error_msg}")
+            return
+        logger.info(f"✓ Registered successfully: {self._node_id} @ {endpoint}")
+        logger.info(f"  P2P endpoint: {p2p_endpoint}")
+        logger.info("  Status: idle, ready for work")
 
     def _heartbeat_loop(self) -> None:
         """Send periodic heartbeats to hub."""
         while not self._stop_event.is_set():
             if self._hub_client is not None:
                 try:
-                    # TODO: Send heartbeat via appropriate RPC
-                    # self._hub_client.mesh.heartbeat(...)
-                    pass
+                    self._hub_client.mesh.heartbeat_node(
+                        HeartbeatNodeRequest(node_id=self._node_id, status="idle")
+                    )
                 except Exception as e:
                     logger.warning(f"Heartbeat failed: {e}")
 
@@ -459,7 +522,7 @@ class Node:
         # Close hub connection (uses ClientManager from distensor.comm)
         if self._hub_client is not None:
             with contextlib.suppress(Exception):
-                # TODO: Unregister from hub
+                self._hub_client.mesh.unregister_node(UnregisterNodeRequest(node_id=self._node_id))
                 self._hub_client.close()
 
         # Close P2P connections (uses P2PManager from distensor.comm)
@@ -571,13 +634,16 @@ def main() -> None:
 
     def handle_signal(signum, frame):
         del signum, frame
+        logger.info("Received shutdown signal...")
         node.stop()
 
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
 
     node.start()
-    logger.info("Node ready. Press Ctrl+C to stop.")
+    logger.info("-" * 60)
+    logger.info("Node ready and waiting for work. Press Ctrl+C to stop.")
+    logger.info("-" * 60)
     node.wait_for_termination()
 
 
