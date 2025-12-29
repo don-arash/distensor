@@ -1,6 +1,116 @@
-# Training Module Tests
+# Training Module
 
-Unit tests for `distensor.training` components.
+The `distensor.training` module orchestrates distributed training across worker nodes.
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                              Trainer                                     │
+│  - High-level API: fit(), train_step()                                  │
+│  - Manages training loop, checkpointing, callbacks                       │
+└────────────────────────────┬────────────────────────────────────────────┘
+                             │
+        ┌────────────────────┼────────────────────┐
+        ▼                    ▼                    ▼
+┌───────────────┐   ┌────────────────┐   ┌────────────────┐
+│PipelineScheduler│   │LabelDistributor│   │TrainingCallback│
+│- GPipe/1F1B    │   │- Stream labels │   │- Hooks system  │
+│- Stage routing │   │  to last stage │   │- Logging/Stop  │
+└───────┬───────┘   └────────────────┘   └────────────────┘
+        │
+        ▼ gRPC (via ClientManager)
+┌───────────────────────────────────────────────────────────────┐
+│                        Workers                                 │
+│  ModelShard.forward() → loss computation → backward()          │
+└───────────────────────────────────────────────────────────────┘
+```
+
+## Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `Trainer` | `trainer.py` | Main orchestrator, `train_step()`, `fit()` |
+| `PipelineScheduler` | `scheduler.py` | GPipe/1F1B schedule execution |
+| `LabelDistributor` | `label_dist.py` | Stream labels to last pipeline stage |
+| `TrainingCallback` | `hooks.py` | Extension points for training events |
+| `LossConfig` | `loss.py` | Configurable loss functions |
+
+## Dependencies
+
+```
+distensor.training
+├── distensor.comm          # gRPC clients (ClientManager)
+├── distensor.nn            # DistributedModel
+├── distensor.optim         # DistributedOptimizer
+├── distensor.data          # DataLoader, BatchSplitter
+├── distensor.checkpoint    # save/load checkpoints
+└── distensor.proto         # Proto messages for worker communication
+```
+
+## Communication Flow
+
+### train_step() Execution
+
+1. **Trainer** splits batch into micro-batches
+2. **PipelineScheduler** executes forward/backward across stages:
+   - Sends `ForwardMicrobatch` proto to stage 0 workers
+   - Activations flow stage-to-stage via gRPC
+   - Last stage receives labels + `LossConfig`, computes loss
+   - Gradients flow backward through stages
+3. **Trainer** triggers gradient sync (DP AllReduce) if `dp_degree > 1`
+4. **Trainer** sends `OptimizerStepCommand` to apply updates
+
+### Proto Messages
+
+| Message | Direction | Purpose |
+|---------|-----------|---------|
+| `ForwardMicrobatch` | Coord → Worker | Forward pass input + labels |
+| `BackwardMicrobatch` | Coord → Worker | Backward pass gradients |
+| `SyncGradients` | Coord → Worker | Trigger DP AllReduce |
+| `OptimizerStepCommand` | Coord → Worker | Apply optimizer update |
+| `LossConfig` | Coord → Worker | Loss function configuration |
+
+## Design Patterns
+
+### Callback System
+
+```python
+class TrainingCallback(ABC):
+    def on_train_begin(self, trainer, state): ...
+    def on_train_end(self, trainer, state): ...
+    def on_epoch_begin(self, trainer, state): ...
+    def on_epoch_end(self, trainer, state): ...
+    def on_step_begin(self, trainer, state): ...
+    def on_step_end(self, trainer, state, result): ...
+    def should_stop(self, trainer, state) -> bool: ...
+```
+
+Built-in callbacks: `LoggingCallback`, `EarlyStoppingCallback`
+
+### Pipeline Schedules
+
+| Schedule | Description |
+|----------|-------------|
+| `GPIPE` | All forwards, then all backwards (simple, high memory) |
+| `ONE_F_ONE_B` | Interleaved forward/backward (memory-efficient) |
+
+### Loss Configuration
+
+Serializable loss config sent to workers:
+
+```python
+LossConfig(
+    loss_type="cross_entropy",  # or registered custom loss
+    label_smoothing=0.1,
+    class_weights=[1.0, 2.0],
+    custom_params={"gamma": 2.0},  # for registered losses
+)
+```
+
+Register custom losses with `@register_loss("name")` decorator.
+
+---
 
 ## Test Files
 
@@ -9,93 +119,10 @@ Unit tests for `distensor.training` components.
 | `test_trainer.py` | `Trainer`, `StepResult`, `TrainingResult` |
 | `test_scheduler.py` | `PipelineScheduler`, `MicroBatchResult`, `ScheduleType` |
 | `test_hooks.py` | `TrainingCallback`, `LoggingCallback`, `EarlyStoppingCallback` |
-| `test_label_dist.py` | `LabelDistributor` for streaming labels to workers |
+| `test_label_dist.py` | `LabelDistributor` for streaming labels |
 
 ## Running Tests
 
 ```bash
-# All training tests
-make test-fast -- tests/training/
-
-# Specific test file
-uv run python -m pytest tests/training/test_trainer.py -v
+uv run python -m pytest tests/training/ -v
 ```
-
----
-
-## Loss Configuration Module
-
-The `distensor.training.loss` module provides configurable loss functions for distributed training.
-
-### Built-in Loss Types
-
-| Type | PyTorch Class | Use Case |
-|------|---------------|----------|
-| `cross_entropy` | `CrossEntropyLoss` | Multi-class classification (default) |
-| `mse` | `MSELoss` | Regression |
-| `bce` | `BCEWithLogitsLoss` | Binary classification |
-| `nll` | `NLLLoss` | Log-softmax output |
-| `huber` | `HuberLoss` | Robust regression |
-
-### Usage
-
-```python
-from distensor.training import LossConfig, Trainer
-
-# Default CrossEntropyLoss
-result = trainer.train_step(batch, labels)
-
-# With label smoothing
-result = trainer.train_step(
-    batch, labels,
-    loss_config=LossConfig(label_smoothing=0.1)
-)
-
-# Weighted cross-entropy
-result = trainer.train_step(
-    batch, labels,
-    loss_config=LossConfig(class_weights=[1.0, 5.0, 2.0])
-)
-```
-
-### Custom Serializable Losses
-
-Register custom losses for distributed training:
-
-```python
-from distensor.training import register_loss, LossConfig
-import torch.nn as nn
-import torch.nn.functional as F
-
-@register_loss("focal")
-class FocalLoss(nn.Module):
-    def __init__(self, gamma=2.0, reduction="mean", **kwargs):
-        super().__init__()
-        self.gamma = gamma
-        self.reduction = reduction
-
-    def forward(self, output, target):
-        ce = F.cross_entropy(output, target, reduction='none')
-        pt = torch.exp(-ce)
-        focal = (1 - pt) ** self.gamma * ce
-        return focal.mean() if self.reduction == "mean" else focal
-
-# Use registered loss
-config = LossConfig(loss_type="focal", custom_params={"gamma": 2.5})
-result = trainer.train_step(batch, labels, loss_config=config)
-```
-
-### API
-
-```python
-from distensor.training import (
-    LossConfig,           # Configuration dataclass
-    create_loss_fn,       # Create nn.Module from config
-    compute_loss,         # Convenience function
-    register_loss,        # Decorator for custom losses
-    register_loss_fn,     # Register existing classes
-    get_registered_losses,
-    is_loss_registered,
-)
-```
-
