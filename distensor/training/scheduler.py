@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -253,16 +254,18 @@ class PipelineScheduler:
             if loss_config.custom_params:
                 loss_config_proto.custom_params_json = json.dumps(loss_config.custom_params)
 
-        # Execute on each TP worker at this stage
+        # Execute on all TP workers at this stage IN PARALLEL
+        # This is critical for AllGather to work - all TP ranks must execute simultaneously
         outputs_by_tp: dict[int, bytes] = {}
         losses_by_tp: dict[int, float] = {}
+        errors: list[str] = []
         max_elapsed_ms = 0.0
 
-        for tp_rank in range(self._tp_degree):
+        def execute_on_tp_rank(tp_rank: int) -> tuple[int, ForwardResult | None, float, str]:
+            """Execute forward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error)."""
             activations = activations_by_tp.get(tp_rank, b"")
             manager = self._get_manager(stage, tp_rank)
             worker_id = self._get_worker(stage, tp_rank)
-
             try:
                 start = time.time()
                 result: ForwardResult = manager.worker.execute_forward(
@@ -275,18 +278,31 @@ class PipelineScheduler:
                     loss_config=loss_config_proto,
                 )
                 elapsed_ms = (time.time() - start) * 1000
-                max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
-
                 if not result.success:
-                    return {"success": False, "error": f"{worker_id}: {result.error}"}
-
-                outputs_by_tp[tp_rank] = result.output_data
-                if is_last_stage:
-                    losses_by_tp[tp_rank] = result.loss
-
+                    return (tp_rank, None, elapsed_ms, f"{worker_id}: {result.error}")
+                return (tp_rank, result, elapsed_ms, "")
             except CommunicationError as e:
                 logger.error(f"Forward error on {worker_id}: {e}")
-                return {"success": False, "error": str(e)}
+                return (tp_rank, None, 0.0, str(e))
+
+        # Execute all TP ranks concurrently
+        with ThreadPoolExecutor(max_workers=self._tp_degree) as executor:
+            futures = {
+                executor.submit(execute_on_tp_rank, tp_rank): tp_rank
+                for tp_rank in range(self._tp_degree)
+            }
+            for future in as_completed(futures):
+                tp_rank, result, elapsed_ms, error = future.result()
+                max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
+                if error:
+                    errors.append(error)
+                elif result is not None:
+                    outputs_by_tp[tp_rank] = result.output_data
+                    if is_last_stage:
+                        losses_by_tp[tp_rank] = result.loss
+
+        if errors:
+            return {"success": False, "error": "; ".join(errors)}
 
         # For last stage with TP > 1, validate replicated loss invariant
         final_loss = 0.0
@@ -335,15 +351,18 @@ class PipelineScheduler:
         """
         source_stage = stage + 1 if stage < self._num_stages - 1 else -1
 
+        # Execute on all TP workers at this stage IN PARALLEL
+        # This is critical for AllGather/AllReduce to work - all TP ranks must execute simultaneously
         outputs_by_tp: dict[int, bytes] = {}
+        errors: list[str] = []
         max_elapsed_ms = 0.0
         total_grad_norm = 0.0
 
-        for tp_rank in range(self._tp_degree):
+        def execute_on_tp_rank(tp_rank: int) -> tuple[int, BackwardResult | None, float, str]:
+            """Execute backward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error)."""
             gradients = gradients_by_tp.get(tp_rank, b"")
             manager = self._get_manager(stage, tp_rank)
             worker_id = self._get_worker(stage, tp_rank)
-
             try:
                 start = time.time()
                 result: BackwardResult = manager.worker.execute_backward(
@@ -354,18 +373,30 @@ class PipelineScheduler:
                     job_id=self._job_id,
                 )
                 elapsed_ms = (time.time() - start) * 1000
-                max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
-
                 if not result.success:
-                    return {"success": False, "error": f"{worker_id}: {result.error}"}
-
-                outputs_by_tp[tp_rank] = result.output_data
-                # Track max grad norm across TP ranks
-                total_grad_norm = max(total_grad_norm, getattr(result, "grad_norm", 0.0))
-
+                    return (tp_rank, None, elapsed_ms, f"{worker_id}: {result.error}")
+                return (tp_rank, result, elapsed_ms, "")
             except CommunicationError as e:
                 logger.error(f"Backward error on {worker_id}: {e}")
-                return {"success": False, "error": str(e)}
+                return (tp_rank, None, 0.0, str(e))
+
+        # Execute all TP ranks concurrently
+        with ThreadPoolExecutor(max_workers=self._tp_degree) as executor:
+            futures = {
+                executor.submit(execute_on_tp_rank, tp_rank): tp_rank
+                for tp_rank in range(self._tp_degree)
+            }
+            for future in as_completed(futures):
+                tp_rank, result, elapsed_ms, error = future.result()
+                max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
+                if error:
+                    errors.append(error)
+                elif result is not None:
+                    outputs_by_tp[tp_rank] = result.output_data
+                    total_grad_norm = max(total_grad_norm, getattr(result, "grad_norm", 0.0))
+
+        if errors:
+            return {"success": False, "error": "; ".join(errors)}
 
         return {
             "success": True,
