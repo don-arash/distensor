@@ -6,9 +6,9 @@ The `distensor.training` module orchestrates distributed training across worker 
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                              Trainer                                     │
+│                              Trainer                                    │
 │  - High-level API: fit(), train_step()                                  │
-│  - Manages training loop, checkpointing, callbacks                       │
+│  - Manages training loop, checkpointing, callbacks                      │
 └────────────────────────────┬────────────────────────────────────────────┘
                              │
         ┌────────────────────┼────────────────────┐
@@ -21,8 +21,8 @@ The `distensor.training` module orchestrates distributed training across worker 
         │
         ▼ gRPC (via ClientManager)
 ┌───────────────────────────────────────────────────────────────┐
-│                        Workers                                 │
-│  ModelShard.forward() → loss computation → backward()          │
+│                        Workers                                │
+│  ModelShard.forward() → loss computation → backward()         │
 └───────────────────────────────────────────────────────────────┘
 ```
 

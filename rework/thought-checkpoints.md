@@ -273,9 +273,82 @@ Phase 3 (real 1F1B & TP-aware PP boundaries):
 - Implement a true 1F1B plan generator that emits per-stage ops with dependencies.
 - Decide and support “TP-sharded pipeline activations” if needed (PP transfer becomes TP-rank aware).
 
-## 2025-12-29 — checkpoint 3: “choose the distributed algo” (where it lives + how to extend)
+## 2025-12-29 — checkpoint 3: Phase 1 cleanup COMPLETED ✅
 
-### What “algorithm” means in disTensor (separate knobs)
+### What was implemented (7 commits)
+
+**Branch: `training-tp-sharding-rework`**
+
+1. **`46e2991` training: implement real TP sharding + TP-sharded PP boundaries**
+   - `ShardLoader` now dynamically shards `nn.Linear` layers based on `TensorParallelSpec`
+   - Creates unique module blob for each `(stage_id, tp_rank)` combination
+   - `PipelineScheduler` now operates on a single `dp_rank` (enforces DP semantics)
+   - PP boundaries route activations/gradients per `tp_rank` (TP-sharded transfers)
+   - Added invariant: last-stage loss must be replicated across TP ranks
+
+2. **`32343f6` + `9aeb458` fix: sandbox TP sharding compatibility**
+   - Fixed `_replace_submodule` to handle `nn.Sequential` naming conventions
+   - Fixed parameter name sanitization (`.` → `_`) in sharded modules
+
+3. **`57f57f2` feat: add AllGather support for column-parallel TP sharding**
+   - Added `TPAllGatherPoint` dataclass and `detect_tp_allgather_points()` detection
+   - Extended `TPSyncConfig` proto with `allgather_point_patterns`
+   - Added `allgather()` method to `TPSyncExecutor`
+
+4. **`be75ff2` feat: implement production-ready distributed AllGather**
+   - Ring-based AllGather using P2P communication
+   - Extended `TensorBuffer` with AllGather chunk storage
+   - Extended `P2PService` with `TRANSFER_TYPE_ALLGATHER` handling
+   - `ModelShard._forward_with_tp_sync` now calls AllGather after column-parallel layers
+
+5. **`f63d0ff` fix: execute TP ranks in parallel for AllGather synchronization**
+   - `PipelineScheduler` uses `ThreadPoolExecutor` to run TP ranks concurrently
+   - Fixes deadlock: all participants in AllGather must be active simultaneously
+
+6. **`88449ca` feat(tp): implement Megatron-style col→row TP pattern**
+   - `ToyTransformer` uses alternating column-parallel (even) / row-parallel (odd) layers
+   - `detect_tp_allgather_points()` now skips column→row pairs (Megatron-style)
+   - Data flow: `embed → col → row → AllReduce → col → row → AllReduce → head → AllGather`
+   - Exercises both AllReduce (row-parallel) and AllGather (column-parallel)
+
+### Phase 1 checklist from migration plan
+
+| Task | Status |
+|------|--------|
+| Make `ShardLoader` the single source of TP sync config | ✅ Done |
+| Make scheduler DP/TP-safe (parameterized by `dp_rank`) | ✅ Done |
+| Implement real TP sharding (not just config) | ✅ Done |
+| TP-sharded PP boundaries (route per `tp_rank`) | ✅ Done |
+| Last-stage loss replicated invariant | ✅ Done |
+| Production AllGather for column-parallel | ✅ Done |
+| Megatron-style col→row pattern | ✅ Done |
+
+### What's next: Phase 2 (DP correctness)
+
+From the migration plan:
+> Phase 2 (DP correctness, still single-process schedule):
+> - Change scheduler/runtime to execute per-`dp_rank` pipeline replicas (DP actually splits data).
+> - Keep TP as "activation replicated at PP boundaries" initially.
+
+**Concrete tasks for Phase 2:**
+
+1. **DP data splitting**: `Trainer.train_step()` should split the global batch across DP replicas
+   - Currently: same microbatch sent to all `dp_rank` (incorrect DP semantics)
+   - Target: each `dp_rank` gets a disjoint slice of the batch
+
+2. **True DP AllReduce**: Replace simulated gradient scaling with real AllReduce
+   - `ComputeServiceImpl._process_sync()` currently does local scaling
+   - Need: actual allreduce across `DPGroup(tp_rank, pp_stage)`
+
+3. **DP loss aggregation**: Mean loss across DP replicas for logging/callbacks
+
+4. **Multiple `PipelineScheduler` instances**: One per `dp_rank`, running concurrently
+
+---
+
+## Future — checkpoint 4: "choose the distributed algo" (where it lives + how to extend)
+
+### What "algorithm" means in disTensor (separate knobs)
 
 In practice this is multiple, composable algorithm choices (they should not be conflated):
 
