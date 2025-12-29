@@ -118,9 +118,15 @@ def detect_tp_sync_points(spec: TensorParallelSpec) -> list[TPSyncPoint]:
 def detect_tp_allgather_points(spec: TensorParallelSpec) -> list[TPAllGatherPoint]:
     """Detect where TP AllGather should occur based on TensorParallelSpec.
 
-    Column-parallel layers (Shard(dim=0)) require AllGather after execution
-    because each TP rank has a slice [out_features/tp, ...] that must be
-    concatenated to form the full output [out_features, ...].
+    Column-parallel layers (Shard(dim=0)) require AllGather ONLY when NOT
+    followed by a row-parallel layer. In Megatron-style parallelism:
+    - Column-parallel (Shard dim=0) → sharded output
+    - Row-parallel (Shard dim=1) → consumes sharded input, AllReduce after
+
+    When column-parallel is immediately followed by row-parallel (same layer
+    index pattern), the sharded output goes directly to row-parallel without
+    AllGather. AllGather is only needed at the end of such chains or for
+    standalone column-parallel layers.
 
     Args:
         spec: Tensor parallel specification with sharding info
@@ -128,25 +134,58 @@ def detect_tp_allgather_points(spec: TensorParallelSpec) -> list[TPAllGatherPoin
     Returns:
         List of sync points where AllGather is needed (deduplicated by layer)
     """
-    seen_layers: set[str] = set()
-    gather_points = []
+    # Build maps of layer_name -> sharding type
+    column_parallel_layers: set[str] = set()
+    row_parallel_layers: set[str] = set()
+
     for pattern, shard_spec in spec.specs.items():
-        if isinstance(shard_spec, Shard) and shard_spec.dim == 0:
-            # Column-parallel: needs AllGather after this layer
+        if isinstance(shard_spec, Shard):
             layer_name = _param_to_layer_name(pattern)
-            # Skip if we already have a sync point for this layer (weight and bias)
-            if layer_name in seen_layers:
-                continue
-            seen_layers.add(layer_name)
-            gather_points.append(
-                TPAllGatherPoint(
-                    param_name=pattern,
-                    layer_name=layer_name,
-                    # Output dimension to gather along (last dim = features)
-                    gather_dim=-1,
-                )
+            if shard_spec.dim == 0:
+                column_parallel_layers.add(layer_name)
+            elif shard_spec.dim == 1:
+                row_parallel_layers.add(layer_name)
+
+    # Find the layer execution order by sorting layer names
+    # This handles patterns like "layers.0", "layers.1", "head"
+    all_layers = sorted(column_parallel_layers | row_parallel_layers, key=_layer_sort_key)
+
+    # Determine which column-parallel layers need AllGather
+    # Skip if immediately followed by row-parallel (Megatron-style col→row pair)
+    gather_points = []
+    for i, layer_name in enumerate(all_layers):
+        if layer_name not in column_parallel_layers:
+            continue
+        # Check if next layer is row-parallel
+        next_layer = all_layers[i + 1] if i + 1 < len(all_layers) else None
+        if next_layer and next_layer in row_parallel_layers:
+            # Column→Row pair: skip AllGather (sharded output goes to row-parallel)
+            continue
+        # Need AllGather (not followed by row-parallel, or last layer)
+        gather_points.append(
+            TPAllGatherPoint(
+                param_name=f"{layer_name}.weight",
+                layer_name=layer_name,
+                gather_dim=-1,
             )
+        )
     return gather_points
+
+
+def _layer_sort_key(layer_name: str) -> tuple[int, str]:
+    """Sort key for layer names to get execution order.
+
+    Handles patterns like "layers.0", "layers.1", "head" by extracting
+    numeric indices where present.
+    """
+    import re
+
+    # Extract layer index if present (e.g., "layers.0" -> 0)
+    match = re.search(r"\.(\d+)$", layer_name)
+    if match:
+        return (int(match.group(1)), layer_name)
+    # Non-indexed layers (like "head") sort after indexed ones
+    return (999999, layer_name)
 
 
 def _param_to_layer_name(param_name: str) -> str:

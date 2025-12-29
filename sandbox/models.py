@@ -19,13 +19,18 @@ class ToyTransformer(nn.Module):
     A minimal model with embedding, linear layers, and output head that
     exercises the key operations in distributed training.
 
+    Layers alternate between column-parallel (with bias) and row-parallel
+    (without bias) to exercise both AllGather and AllReduce TP sync:
+    - Even layers (0, 2, ...): column-parallel, has bias → AllGather after
+    - Odd layers (1, 3, ...): row-parallel, no bias → AllReduce after
+
     Args:
         vocab_size: Vocabulary size for embedding.
         hidden_size: Hidden dimension size.
-        num_layers: Number of linear layers.
+        num_layers: Number of linear layers (should be even for balanced TP).
 
     Example:
-        >>> model = ToyTransformer(vocab_size=128, hidden_size=64, num_layers=2)
+        >>> model = ToyTransformer(vocab_size=128, hidden_size=64, num_layers=4)
         >>> x = torch.randint(0, 128, (4, 16))  # batch=4, seq_len=16
         >>> logits = model(x)  # (4, 16, 128)
     """
@@ -34,7 +39,7 @@ class ToyTransformer(nn.Module):
         self,
         vocab_size: int = 128,
         hidden_size: int = 64,
-        num_layers: int = 2,
+        num_layers: int = 4,
     ) -> None:
         super().__init__()
         self.vocab_size = vocab_size
@@ -42,10 +47,16 @@ class ToyTransformer(nn.Module):
         self.num_layers = num_layers
 
         self.embed = nn.Embedding(vocab_size, hidden_size)
-        self.layers = nn.ModuleList(
-            [nn.Linear(hidden_size, hidden_size) for _ in range(num_layers)]
-        )
-        self.head = nn.Linear(hidden_size, vocab_size)
+        # Alternating column-parallel (bias=True) and row-parallel (bias=False)
+        layers = []
+        for i in range(num_layers):
+            # Even layers: column-parallel (with bias) → AllGather
+            # Odd layers: row-parallel (no bias) → AllReduce
+            has_bias = (i % 2 == 0)
+            layers.append(nn.Linear(hidden_size, hidden_size, bias=has_bias))
+        self.layers = nn.ModuleList(layers)
+        # Head: row-parallel (no bias) → AllReduce ensures replicated output for loss
+        self.head = nn.Linear(hidden_size, vocab_size, bias=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward pass.
@@ -167,12 +178,10 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
 def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
     """Build tensor parallel specification for a model.
 
-    For ToyTransformer, currently uses replicated weights because:
-    - Column-parallel (Shard dim=0) requires AllGather between layers (not yet implemented)
-    - Row-parallel (Shard dim=1) requires layers without bias
-
-    Once AllGather support is added to the worker TP sync infrastructure,
-    this can be updated to use actual sharding.
+    For ToyTransformer, uses alternating column-parallel and row-parallel sharding:
+    - Even layers: column-parallel (Shard dim=0) → AllGather after layer
+    - Odd layers: row-parallel (Shard dim=1) → AllReduce after layer
+    - Head: row-parallel → AllReduce ensures replicated output for loss
 
     Args:
         model: PyTorch model.
@@ -189,20 +198,27 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
         # No sharding needed
         return TensorParallelSpec.from_dict({})
 
-    # For ToyTransformer, use column-parallel sharding (Shard dim=0)
-    # Each TP rank gets a slice of output features [out_features/tp, in_features]
-    # AllGather is performed after each layer to reconstruct full outputs
+    # For ToyTransformer, use alternating column-parallel and row-parallel
+    # This exercises both AllGather (after column-parallel) and AllReduce (after row-parallel)
     if isinstance(model, ToyTransformer):
         specs: dict[str, Shard | Replicate] = {}
         for i in range(model.num_layers):
-            # Column-parallel: shard on output dimension (dim=0)
-            # Weight shape: [out_features, in_features] -> [out_features/tp, in_features]
-            specs[f"layers.{i}.weight"] = Shard(dim=0)
-            # Bias must also be sharded to match output dimension
-            specs[f"layers.{i}.bias"] = Shard(dim=0)
-        # Head layer: column-parallel
+            if i % 2 == 0:
+                # Column-parallel: shard on output dimension (dim=0)
+                # Weight: [out_features, in_features] -> [out_features/tp, in_features]
+                # Output: [batch, seq, out_features] -> [batch, seq, out_features/tp]
+                # Requires AllGather to reconstruct full output
+                specs[f"layers.{i}.weight"] = Shard(dim=0)
+                specs[f"layers.{i}.bias"] = Shard(dim=0)
+            else:
+                # Row-parallel: shard on input dimension (dim=1)
+                # Weight: [out_features, in_features] -> [out_features, in_features/tp]
+                # Each rank computes partial sum; AllReduce to get full output
+                # Note: row-parallel layers have no bias (see ToyTransformer.__init__)
+                specs[f"layers.{i}.weight"] = Shard(dim=1)
+        # Head: column-parallel (takes replicated input from previous AllReduce)
+        # AllGather at end produces replicated logits for identical loss across TP ranks
         specs["head.weight"] = Shard(dim=0)
-        specs["head.bias"] = Shard(dim=0)
         return TensorParallelSpec.from_dict(specs)
 
     # Generic fallback: find large linear layers to shard
