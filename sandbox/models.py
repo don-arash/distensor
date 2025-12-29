@@ -167,7 +167,12 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
 def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
     """Build tensor parallel specification for a model.
 
-    For ToyTransformer, shards the head layer's weight across TP ranks.
+    For ToyTransformer, currently uses replicated weights because:
+    - Column-parallel (Shard dim=0) requires AllGather between layers (not yet implemented)
+    - Row-parallel (Shard dim=1) requires layers without bias
+
+    Once AllGather support is added to the worker TP sync infrastructure,
+    this can be updated to use actual sharding.
 
     Args:
         model: PyTorch model.
@@ -179,24 +184,20 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
     Example:
         >>> model = ToyTransformer()
         >>> spec = build_tp_spec(model, tp_degree=2)
-        >>> # head.weight is sharded on dim 0
     """
     if tp_degree == 1:
         # No sharding needed
         return TensorParallelSpec.from_dict({})
 
-    # For ToyTransformer, use column-parallel pattern for all layers
-    # - Column-parallel (dim=0): outputs partitioned, bias handled automatically
-    # Note: Row-parallel (dim=1) requires layers with no bias, which our default
-    # ToyTransformer doesn't have. For simplicity, we use column-parallel only.
-    # Bias is not specified - it's automatically handled when sharding weights.
+    # For ToyTransformer, replicate all weights for now
+    # Column-parallel requires AllGather after each layer (not implemented)
+    # Row-parallel requires layers without bias (model has bias)
+    # TODO: Enable real TP sharding once AllGather support is added
     if isinstance(model, ToyTransformer):
         specs: dict[str, Shard | Replicate] = {}
-        # Shard all linear layers column-parallel (bias handled automatically)
         for i in range(model.num_layers):
-            specs[f"layers.{i}.weight"] = Shard(dim=0)
-        # Head: column-parallel
-        specs["head.weight"] = Shard(dim=0)
+            specs[f"layers.{i}.weight"] = Replicate()
+        specs["head.weight"] = Replicate()
         return TensorParallelSpec.from_dict(specs)
 
     # Generic fallback: find large linear layers to shard
