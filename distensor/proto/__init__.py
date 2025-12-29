@@ -118,7 +118,6 @@ from distensor.proto.training_pb2 import (
     DiagnosticsRequest,
     ForwardBackwardRequest,
     GradientInfo,
-    LossConfig as LossConfigProto,
     LossResult,
     MemoryInfo,
     OptimizerStateInfo,
@@ -128,6 +127,9 @@ from distensor.proto.training_pb2 import (
     Timing,
     WeightInfo,
     WorkerList,
+)
+from distensor.proto.training_pb2 import (
+    LossConfig as LossConfigProto,
 )
 from distensor.proto.worker_pb2 import (
     BackwardMicrobatch,

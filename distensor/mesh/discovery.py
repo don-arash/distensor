@@ -1,5 +1,6 @@
 """Mesh discovery for querying available compute resources."""
 
+import os
 from datetime import datetime
 
 from distensor.core.config import ParallelConfig, Requirements
@@ -11,6 +12,30 @@ from distensor.mesh.types import Availability, AvailabilityWindow, MeshInfo
 
 # Cache key for mesh info
 _MESH_CACHE_KEY = "mesh_info"
+
+# Default endpoints by mode
+_DEFAULT_SANDBOX_ENDPOINT = "localhost:50051"
+_DEFAULT_PRODUCTION_ENDPOINT = "api.distensor.dev:443"
+
+
+def _resolve_mesh_endpoint(mode: Mode) -> str:
+    """Resolve the mesh endpoint based on mode and environment.
+
+    For SANDBOX mode, uses DISTENSOR_HUB_ENDPOINT env var if set,
+    otherwise falls back to localhost:50051.
+
+    Args:
+        mode: The current execution mode.
+
+    Returns:
+        The gRPC endpoint string.
+    """
+    if mode == Mode.SANDBOX:
+        return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_SANDBOX_ENDPOINT)
+    if mode == Mode.PRODUCTION:
+        return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_PRODUCTION_ENDPOINT)
+    # LOCAL_WORKERS and fallback
+    return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_SANDBOX_ENDPOINT)
 
 
 def _get_simulated_mesh_info() -> MeshInfo:
@@ -39,14 +64,7 @@ def _query_mesh_from_server(requirements: Requirements | None = None) -> MeshInf
     from distensor.proto import QueryMeshRequest
 
     session = get_session()
-
-    # Determine endpoint based on mode
-    if session.mode == Mode.SANDBOX:
-        endpoint = "localhost:50051"  # TODO: Make configurable
-    elif session.mode == Mode.PRODUCTION:
-        endpoint = "api.distensor.dev:443"  # TODO: Make configurable
-    else:
-        endpoint = "localhost:50051"
+    endpoint = _resolve_mesh_endpoint(session.mode)
 
     config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
     manager = ClientManager(config=config)
@@ -187,13 +205,7 @@ def _check_availability_from_server(
     from distensor.proto import CheckAvailabilityRequest
 
     session = get_session()
-
-    if session.mode == Mode.SANDBOX:
-        endpoint = "localhost:50051"
-    elif session.mode == Mode.PRODUCTION:
-        endpoint = "api.distensor.dev:443"
-    else:
-        endpoint = "localhost:50051"
+    endpoint = _resolve_mesh_endpoint(session.mode)
 
     config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
     manager = ClientManager(config=config)

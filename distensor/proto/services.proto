@@ -218,6 +218,9 @@ service WorkerService {
   // Checkpoint coordination from coordinator
   rpc PrepareCheckpoint(CheckpointPrepareRequest) returns (CheckpointPrepareResponse);
   rpc FinalizeCheckpoint(CheckpointFinalizeRequest) returns (CheckpointFinalizeResponse);
+  
+  // Get sync events from this worker for observability
+  rpc GetSyncEvents(GetSyncEventsRequest) returns (GetSyncEventsResponse);
 }
 
 // Service for sync topology and observability

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 import torch
 
@@ -42,6 +43,7 @@ from distensor.nn import DistributedModel
 from distensor.optim import DistributedOptimizer
 from distensor.training import LossConfig, Trainer
 from sandbox.models import ToyTransformer, build_stage_mapping, build_tp_spec
+from sandbox.orchestrator import run_preflight, write_sync_events_trace
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +88,18 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     )
 
     # -------------------------------------------------------------------------
-    # Step 4: Build tensor parallel specification
+    # Step 4: Run pre-flight mesh analysis
+    # -------------------------------------------------------------------------
+    run_preflight(
+        model=model,
+        parallel_config=config,
+        total_samples=128,
+        global_batch_size=32,
+        epochs=2,
+    )
+
+    # -------------------------------------------------------------------------
+    # Step 5: Build tensor parallel specification
     # This defines how each parameter is sharded (Shard or Replicate)
     # -------------------------------------------------------------------------
     stage_mapping = build_stage_mapping(model, pp_degree=config.pipeline_parallel)
@@ -97,7 +110,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
         logger.info(f"  {name}: {strategy}")
 
     # -------------------------------------------------------------------------
-    # Step 5: Wrap model with DistributedModel
+    # Step 6: Wrap model with DistributedModel
     # Pass the tp_spec to enable tensor sharding
     # -------------------------------------------------------------------------
     dist_model = DistributedModel(
@@ -115,7 +128,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     )
 
     # -------------------------------------------------------------------------
-    # Step 6: Create data loader
+    # Step 7: Create data loader
     # -------------------------------------------------------------------------
     source = SyntheticSource(
         total_samples=128,
@@ -134,7 +147,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     )
 
     # -------------------------------------------------------------------------
-    # Step 7: Create trainer and run fit()
+    # Step 8: Create trainer and run fit()
     # -------------------------------------------------------------------------
     trainer = Trainer(
         model=dist_model,
@@ -186,6 +199,18 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG00
     # User can customize which layers are sharded and how
     # -------------------------------------------------------------------------
     config = ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1)
+
+    # -------------------------------------------------------------------------
+    # Step 3b: Run pre-flight mesh analysis
+    # -------------------------------------------------------------------------
+    run_preflight(
+        model=model,
+        parallel_config=config,
+        total_samples=128,
+        global_batch_size=32,
+        epochs=2,
+    )
+
     stage_mapping = build_stage_mapping(model, pp_degree=1)
 
     # Build TP spec - for ToyTransformer, this shards the output head
@@ -285,6 +310,13 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
 
     # Demo 2: Explicit API
     run_explicit(hub_endpoint, checkpoint_dir)
+
+    # Write sync events trace for observability
+    write_sync_events_trace(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=Path(checkpoint_dir),
+        scenario_name="user_loop_tp",
+    )
 
     ds.reset()
 

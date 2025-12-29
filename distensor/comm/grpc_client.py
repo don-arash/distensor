@@ -859,6 +859,26 @@ class WorkerClient:
 
         return retry_call(call, self._manager._retry_config())
 
+    def get_sync_events(self, request: GetSyncEventsRequest) -> GetSyncEventsResponse:
+        """Get sync events from this worker for observability.
+
+        Args:
+            request: Request with optional limit and since filter.
+
+        Returns:
+            Response with list of sync events.
+        """
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> GetSyncEventsResponse:
+            return self._stub.GetSyncEvents(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
 
 @dataclass
 class P2PClient:

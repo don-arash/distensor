@@ -204,6 +204,7 @@ class Node:
             buffer=self._buffer,
             shards=self._shards,
             device=str(self._backend.device),
+            event_logger=self._event_logger,
         )
         self._p2p_service = P2PServiceImpl(
             node_id=self._node_id,
@@ -410,7 +411,9 @@ class Node:
         # Start gRPC servers
         self._server.start()
         self._p2p_server.start()
-        logger.info(f"gRPC servers started (compute:{self._config.port}, p2p:{self._config.p2p_port})")
+        logger.info(
+            f"gRPC servers started (compute:{self._config.port}, p2p:{self._config.p2p_port})"
+        )
 
         # Connect to hub
         self._connect_to_hub()
@@ -421,7 +424,9 @@ class Node:
             daemon=True,
         )
         self._heartbeat_thread.start()
-        logger.info(f"Heartbeat thread started (interval: {self._config.heartbeat_interval_seconds}s)")
+        logger.info(
+            f"Heartbeat thread started (interval: {self._config.heartbeat_interval_seconds}s)"
+        )
 
     def _connect_to_hub(self) -> None:
         """Connect to the hub and register using ClientManager from distensor.comm."""

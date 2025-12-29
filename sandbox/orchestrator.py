@@ -6,17 +6,25 @@ DistributedCheckpointer to run training scenarios in the Docker sandbox.
 
 from __future__ import annotations
 
+import json
 import logging
+import math
+import statistics
+from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
+import torch.nn as nn
 
+import distensor as ds
 from distensor.checkpoint import DistributedCheckpointer, LocalStorage
+from distensor.comm.grpc_client import ClientConfig, ClientManager
 from distensor.core.config import ParallelConfig
 from distensor.data import DataLoader, SyntheticSource
 from distensor.nn import DistributedModel
 from distensor.optim import DistributedOptimizer
+from distensor.proto import GetSyncEventsRequest
 from distensor.training import Trainer, TrainingResult
 from sandbox.models import ToyTransformer, build_stage_mapping, build_tp_spec
 
@@ -24,6 +32,199 @@ if TYPE_CHECKING:
     from distensor.checkpoint import CheckpointManifest
 
 logger = logging.getLogger(__name__)
+
+
+def run_preflight(
+    model: nn.Module,
+    parallel_config: ParallelConfig,
+    total_samples: int,
+    global_batch_size: int,
+    epochs: int,
+) -> None:
+    """Run pre-flight mesh analysis and cost estimation.
+
+    Queries the mesh for available resources and estimates training cost.
+    Logs a preflight report and warns on failure without stopping execution.
+
+    Args:
+        model: PyTorch model to profile.
+        parallel_config: Parallelism configuration.
+        total_samples: Total samples in the dataset.
+        global_batch_size: Global batch size per step.
+        epochs: Number of training epochs.
+    """
+    logger.info("=" * 50)
+    logger.info("PRE-FLIGHT MESH ANALYSIS")
+    logger.info("=" * 50)
+
+    # Ensure session is initialized
+    if not ds.is_initialized():
+        try:
+            ds.init(mode="sandbox", api_key="dst_sandbox_preflight")
+        except Exception as e:
+            logger.warning(f"[PREFLIGHT] Failed to initialize session: {e}")
+            return
+
+    # Query mesh
+    try:
+        mesh = ds.query_mesh(force_refresh=True)
+        logger.info(f"[PREFLIGHT] Mesh workers: {mesh.available_workers}/{mesh.total_workers}")
+        logger.info(f"[PREFLIGHT] GPU breakdown: {mesh.gpu_breakdown}")
+        logger.info(f"[PREFLIGHT] Region breakdown: {mesh.region_breakdown}")
+    except Exception as e:
+        logger.warning(f"[PREFLIGHT] Failed to query mesh: {e}")
+        mesh = None
+
+    # Estimate cost
+    try:
+        steps_per_epoch = math.ceil(total_samples / global_batch_size)
+        num_steps = epochs * steps_per_epoch
+
+        estimate = ds.estimate_cost(
+            model=model,
+            parallel_config=parallel_config,
+            num_steps=num_steps,
+            global_batch_size=global_batch_size,
+        )
+
+        logger.info(f"[PREFLIGHT] Estimated duration: {estimate.duration}")
+        logger.info(f"[PREFLIGHT] Estimated cost: ${estimate.total_cost:.4f} {estimate.currency}")
+        logger.info("[PREFLIGHT] Cost breakdown:")
+        logger.info(f"           Compute:  ${estimate.breakdown.compute_cost:.4f}")
+        logger.info(f"           Network:  ${estimate.breakdown.network_cost:.4f}")
+        logger.info(f"           Storage:  ${estimate.breakdown.storage_cost:.4f}")
+        logger.info(f"           Overhead: ${estimate.breakdown.overhead_cost:.4f}")
+        logger.info(f"[PREFLIGHT] Confidence: {estimate.confidence:.0%}")
+        if estimate.assumptions:
+            logger.info("[PREFLIGHT] Assumptions:")
+            for assumption in estimate.assumptions:
+                logger.info(f"           - {assumption}")
+    except Exception as e:
+        logger.warning(f"[PREFLIGHT] Failed to estimate cost: {e}")
+
+    logger.info("=" * 50)
+
+
+def write_sync_events_trace(
+    hub_endpoint: str,
+    checkpoint_dir: Path,
+    scenario_name: str,
+    limit: int = 5000,
+) -> None:
+    """Fetch sync events from the hub and write a consolidated trace file.
+
+    Queries the hub's SyncService for aggregated sync events from all workers,
+    then writes a JSON trace file with events and a summary.
+
+    Args:
+        hub_endpoint: Hub gRPC endpoint (e.g., "coordinator:50051").
+        checkpoint_dir: Base directory for checkpoints.
+        scenario_name: Name of the scenario for subdirectory.
+        limit: Maximum number of events to fetch.
+    """
+    logger.info("=" * 50)
+    logger.info("SYNC EVENT TRACE")
+    logger.info("=" * 50)
+
+    try:
+        config = ClientConfig(endpoint=hub_endpoint, insecure=True)
+        manager = ClientManager(config=config)
+
+        request = GetSyncEventsRequest(limit=limit)
+        response = manager.sync.get_sync_events(request)
+        events = list(response.events)
+
+        manager.close()
+
+        if not events:
+            logger.info("[TRACE] No sync events recorded")
+            return
+
+        # Convert events to JSON-serializable format
+        event_dicts: list[dict[str, Any]] = []
+        durations_ms: list[float] = []
+        total_bytes = 0
+        event_type_counts: Counter[str] = Counter()
+
+        for event in events:
+            # Extract event type from the oneof field
+            event_type = event.WhichOneof("event")
+            event_type_counts[event_type or "unknown"] += 1
+
+            # Calculate duration if present
+            duration_ms = 0.0
+            if event.duration_ns > 0:
+                duration_ms = event.duration_ns / 1e6
+                durations_ms.append(duration_ms)
+
+            # Track bytes transferred
+            if hasattr(event, "bytes_transferred"):
+                total_bytes += event.bytes_transferred
+
+            timestamp = event.timestamp.seconds + event.timestamp.nanos / 1e9
+
+            event_dict = {
+                "timestamp": timestamp,
+                "event_type": event_type,
+                "source_worker": event.source_worker,
+                "target_worker": event.target_worker,
+                "duration_ns": event.duration_ns,
+                "duration_ms": duration_ms,
+            }
+
+            # Add event-specific data
+            if event_type == "allreduce":
+                event_dict["bytes"] = event.allreduce.bytes_transferred
+                total_bytes += event.allreduce.bytes_transferred
+            elif event_type == "pp_send":
+                event_dict["bytes"] = event.pp_send.bytes_transferred
+                total_bytes += event.pp_send.bytes_transferred
+            elif event_type == "pp_recv":
+                event_dict["bytes"] = event.pp_recv.bytes_transferred
+                total_bytes += event.pp_recv.bytes_transferred
+
+            event_dicts.append(event_dict)
+
+        # Compute summary statistics
+        summary: dict[str, Any] = {
+            "total_events": len(events),
+            "event_type_counts": dict(event_type_counts),
+            "total_bytes_transferred": total_bytes,
+        }
+
+        if durations_ms:
+            sorted_durations = sorted(durations_ms)
+            p50_idx = int(len(sorted_durations) * 0.50)
+            p95_idx = int(len(sorted_durations) * 0.95)
+            summary["duration_stats_ms"] = {
+                "min": min(durations_ms),
+                "max": max(durations_ms),
+                "mean": statistics.mean(durations_ms),
+                "p50": sorted_durations[min(p50_idx, len(sorted_durations) - 1)],
+                "p95": sorted_durations[min(p95_idx, len(sorted_durations) - 1)],
+            }
+
+        # Build trace output
+        trace_output = {
+            "summary": summary,
+            "events": event_dicts,
+        }
+
+        # Write trace file
+        trace_dir = checkpoint_dir / scenario_name
+        trace_dir.mkdir(parents=True, exist_ok=True)
+        trace_path = trace_dir / "sync_events.json"
+
+        with trace_path.open("w") as f:
+            json.dump(trace_output, f, indent=2)
+
+        logger.info(f"[TRACE] Wrote {len(events)} events to {trace_path}")
+        logger.info(f"[TRACE] Summary: {summary}")
+
+    except Exception as e:
+        logger.warning(f"[TRACE] Failed to write sync events trace: {e}")
+
+    logger.info("=" * 50)
 
 
 class SandboxOrchestrator:
@@ -102,6 +303,15 @@ class SandboxOrchestrator:
             num_layers=self.num_layers,
         )
 
+        # 1b. Run pre-flight mesh analysis and cost estimation
+        run_preflight(
+            model=model,
+            parallel_config=parallel_config,
+            total_samples=total_samples,
+            global_batch_size=global_batch_size,
+            epochs=epochs,
+        )
+
         # 2. Build stage mapping for pipeline parallelism
         stage_mapping = build_stage_mapping(model, parallel_config.pipeline_parallel)
 
@@ -166,6 +376,13 @@ class SandboxOrchestrator:
             manifest = self._save_checkpoint(trainer, ckpt_path)
             num_shards = len(manifest.shard_files) if manifest.shard_files else 0
             logger.info(f"Saved checkpoint to {ckpt_path}: {num_shards} shards")
+
+        # 10. Write sync events trace for observability
+        write_sync_events_trace(
+            hub_endpoint=self.hub_endpoint,
+            checkpoint_dir=self.checkpoint_dir,
+            scenario_name=scenario_name,
+        )
 
         return result
 
@@ -242,4 +459,3 @@ class SandboxOrchestrator:
         except Exception as e:
             logger.error(f"Checkpoint verification failed: {e}")
             return False
-

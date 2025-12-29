@@ -27,6 +27,10 @@ from distensor.proto.checkpoint_pb2 import (
     ShardLocation,
 )
 from distensor.proto.services_pb2_grpc import WorkerServiceServicer
+from distensor.proto.sync_pb2 import (
+    GetSyncEventsRequest,
+    GetSyncEventsResponse,
+)
 from distensor.proto.worker_pb2 import (
     BackwardMicrobatch,
     CommandResult,
@@ -47,6 +51,7 @@ if TYPE_CHECKING:
     import grpc
 
     from distensor.node.server import TensorBuffer
+    from distensor.node.services.p2p import SyncEventLogger
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +72,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
         buffer: TensorBuffer,
         shards: dict[str, ModelShard],
         device: str = "cpu",
+        event_logger: SyncEventLogger | None = None,
     ) -> None:
         """Initialize compute service.
 
@@ -75,11 +81,13 @@ class ComputeServiceImpl(WorkerServiceServicer):
             buffer: Tensor buffer for P2P communication.
             shards: Shared dict of model shards.
             device: Compute device string.
+            event_logger: Shared sync event logger for observability.
         """
         self._node_id = node_id
         self._buffer = buffer
         self._shards = shards
         self._device = device
+        self._event_logger = event_logger
 
         # Labels for loss computation (set externally)
         self._current_labels: dict[int, torch.Tensor] = {}
@@ -431,7 +439,9 @@ class ComputeServiceImpl(WorkerServiceServicer):
         try:
             # Apply optimizer step
             result = shard.optimizer_step(
-                grad_clip_norm=opt_cmd.gradient_clip_norm if opt_cmd.gradient_clip_norm > 0 else None,
+                grad_clip_norm=opt_cmd.gradient_clip_norm
+                if opt_cmd.gradient_clip_norm > 0
+                else None,
                 zero_grad_after=opt_cmd.zero_grad_after,
             )
 
@@ -677,3 +687,42 @@ class ComputeServiceImpl(WorkerServiceServicer):
     def _read_checkpoint_file(self, path: str) -> bytes:
         """Read checkpoint data from a file."""
         return Path(path).read_bytes()
+
+    # =========================================================================
+    # Observability Operations
+    # =========================================================================
+
+    def GetSyncEvents(
+        self,
+        request: GetSyncEventsRequest,
+        context: grpc.ServicerContext,
+    ) -> GetSyncEventsResponse:
+        """Get sync events from this worker for observability.
+
+        Returns events recorded by the SyncEventLogger during P2P transfers.
+
+        Args:
+            request: GetSyncEventsRequest with optional limit.
+            context: gRPC context.
+
+        Returns:
+            GetSyncEventsResponse with list of SyncEvent protos.
+        """
+        del context
+
+        limit = request.limit if request.limit > 0 else 100
+
+        if self._event_logger is None:
+            logger.debug("GetSyncEvents called but no event_logger configured")
+            return GetSyncEventsResponse(
+                version=make_version_header(),
+                events=[],
+            )
+
+        events = self._event_logger.get_events(limit=limit)
+        logger.info(f"GetSyncEvents returning {len(events)} events")
+
+        return GetSyncEventsResponse(
+            version=make_version_header(),
+            events=events,
+        )

@@ -586,7 +586,7 @@ class ModelShard:
         """
         if loss_config is None:
             # Auto-detect loss type based on output shape for backward compatibility
-        if output.dim() > 1 and output.size(-1) > 1:
+            if output.dim() > 1 and output.size(-1) > 1:
                 loss_config = DEFAULT_LOSS_CONFIG  # CrossEntropyLoss
             else:
                 loss_config = LossConfig(loss_type="mse")

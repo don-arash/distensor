@@ -181,16 +181,11 @@ def _estimate_cost_from_server(
         parallel_config_to_proto,
     )
     from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.mesh.discovery import _resolve_mesh_endpoint
     from distensor.proto import EstimateCostRequest
 
     session = get_session()
-
-    if session.mode == Mode.SANDBOX:
-        endpoint = "localhost:50051"
-    elif session.mode == Mode.PRODUCTION:
-        endpoint = "api.distensor.dev:443"
-    else:
-        endpoint = "localhost:50051"
+    endpoint = _resolve_mesh_endpoint(session.mode)
 
     config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
     manager = ClientManager(config=config)

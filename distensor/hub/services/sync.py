@@ -20,6 +20,7 @@ from distensor.proto import (
     GetSyncEventsResponse,
     GetTopologyRequest,
     ParallelismConfig,
+    SyncEvent,
     SyncWorkerPosition,
     TopologyResponse,
 )
@@ -28,19 +29,27 @@ from distensor.proto.services_pb2_grpc import SyncServiceServicer
 if TYPE_CHECKING:
     import grpc
 
+    from distensor.hub.connections import NodeConnectionPool
+
 logger = logging.getLogger(__name__)
 
 
 class SyncServiceImpl(SyncServiceServicer):
     """gRPC service for sync topology management."""
 
-    def __init__(self, registry: TopologyRegistry | None = None) -> None:
+    def __init__(
+        self,
+        registry: TopologyRegistry | None = None,
+        connection_pool: NodeConnectionPool | None = None,
+    ) -> None:
         """Initialize the sync service.
 
         Args:
             registry: Topology registry (optional, creates one if not provided).
+            connection_pool: Connection pool for querying worker nodes.
         """
         self._registry = registry or TopologyRegistry()
+        self._connection_pool = connection_pool
 
     @property
     def registry(self) -> TopologyRegistry:
@@ -143,10 +152,88 @@ class SyncServiceImpl(SyncServiceServicer):
     def GetSyncEvents(
         self, request: GetSyncEventsRequest, context: grpc.ServicerContext
     ) -> GetSyncEventsResponse:
-        """Get sync events for observability."""
-        del request, context  # unused for now
-        # Events are not stored in TopologyRegistry, return empty
+        """Get sync events for observability by aggregating from all workers.
+
+        Queries each worker in the job's topology for their local sync events,
+        merges them, filters by timestamp if specified, and returns sorted.
+
+        Args:
+            request: GetSyncEventsRequest with job_id, limit, and optional since.
+            context: gRPC context.
+
+        Returns:
+            GetSyncEventsResponse with merged events from all workers.
+        """
+        del context
+
+        if self._connection_pool is None:
+            logger.debug("GetSyncEvents called but no connection pool configured")
+            return GetSyncEventsResponse(
+                version=make_version_header(),
+                events=[],
+            )
+
+        # Get worker IDs to query - if job_id specified, use topology; otherwise all
+        job_id = request.job_id.uuid if request.job_id else ""
+        node_ids: list[str] = []
+
+        if job_id:
+            assignment = self._registry.get(job_id)
+            if assignment:
+                node_ids = [pos.node_id for pos in assignment.positions]
+        else:
+            # Query all registered nodes
+            nodes = self._connection_pool.list_nodes()
+            node_ids = [n.node_id for n in nodes]
+
+        if not node_ids:
+            return GetSyncEventsResponse(
+                version=make_version_header(),
+                events=[],
+            )
+
+        # Collect events from all workers
+        all_events: list[SyncEvent] = []
+        limit_per_worker = max(50, (request.limit // len(node_ids)) + 10) if request.limit else 100
+
+        for node_id in node_ids:
+            client = self._connection_pool.get_client(node_id)
+            if client is None:
+                logger.debug(f"No client for node {node_id}, skipping")
+                continue
+
+            try:
+                worker_request = GetSyncEventsRequest(limit=limit_per_worker)
+                if request.since:
+                    worker_request.since.CopyFrom(request.since)
+
+                response = client.worker.get_sync_events(worker_request)
+                all_events.extend(response.events)
+                logger.debug(f"Got {len(response.events)} events from {node_id}")
+
+            except Exception as e:
+                logger.warning(f"Failed to get sync events from {node_id}: {e}")
+                continue
+
+        # Filter by 'since' timestamp if provided
+        if request.since and request.since.seconds > 0:
+            since_ts = request.since.seconds + request.since.nanos / 1e9
+            all_events = [
+                e for e in all_events if e.timestamp.seconds + e.timestamp.nanos / 1e9 >= since_ts
+            ]
+
+        # Sort by timestamp (ascending)
+        all_events.sort(key=lambda e: e.timestamp.seconds + e.timestamp.nanos / 1e9)
+
+        # Apply limit
+        limit = request.limit if request.limit > 0 else 1000
+        all_events = all_events[:limit]
+
+        logger.info(
+            f"GetSyncEvents returning {len(all_events)} merged events from {len(node_ids)} workers"
+        )
+
         return GetSyncEventsResponse(
             version=make_version_header(),
-            events=[],
+            events=all_events,
         )

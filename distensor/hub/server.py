@@ -112,7 +112,7 @@ class Hub:
             server,
         )
         add_SyncServiceServicer_to_server(
-            SyncServiceImpl(self._topology_registry),
+            SyncServiceImpl(self._topology_registry, self._connection_pool),
             server,
         )
 

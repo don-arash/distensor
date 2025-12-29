@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 import torch
 
@@ -43,6 +44,7 @@ from distensor.nn import DistributedModel
 from distensor.optim import DistributedOptimizer
 from distensor.training import LossConfig, Trainer
 from sandbox.models import ToyTransformer, build_stage_mapping, build_tp_spec
+from sandbox.orchestrator import run_preflight, write_sync_events_trace
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +97,18 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
     )
 
     # -------------------------------------------------------------------------
-    # Step 4: Build stage mapping for pipeline parallelism
+    # Step 4: Run pre-flight mesh analysis
+    # -------------------------------------------------------------------------
+    run_preflight(
+        model=model,
+        parallel_config=config,
+        total_samples=256,
+        global_batch_size=64,
+        epochs=2,
+    )
+
+    # -------------------------------------------------------------------------
+    # Step 5: Build stage mapping for pipeline parallelism
     # With PP=2, the model is split into 2 stages:
     #   Stage 0: embed, layers.0, layers.1
     #   Stage 1: layers.2, layers.3, head
@@ -106,7 +119,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
         logger.info(f"  Stage {stage_id}: {layers}")
 
     # -------------------------------------------------------------------------
-    # Step 5: Build tensor parallel specification
+    # Step 6: Build tensor parallel specification
     # Defines which weights are sharded across TP ranks
     # -------------------------------------------------------------------------
     tp_spec = build_tp_spec(model, tp_degree=config.tensor_parallel)
@@ -115,7 +128,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
         logger.info(f"  {name}: {strategy}")
 
     # -------------------------------------------------------------------------
-    # Step 6: Create DistributedModel with full 3D config
+    # Step 7: Create DistributedModel with full 3D config
     # -------------------------------------------------------------------------
     dist_model = DistributedModel(
         model=model,
@@ -132,7 +145,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
     )
 
     # -------------------------------------------------------------------------
-    # Step 7: Create data loader
+    # Step 8: Create data loader
     # With DP=2, batches are split across 2 data-parallel replicas
     # -------------------------------------------------------------------------
     source = SyntheticSource(
@@ -152,7 +165,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
     )
 
     # -------------------------------------------------------------------------
-    # Step 8: Create trainer and run
+    # Step 9: Create trainer and run
     # -------------------------------------------------------------------------
     trainer = Trainer(
         model=dist_model,
@@ -209,6 +222,17 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG00
     # Step 3: Full 3D configuration
     # -------------------------------------------------------------------------
     config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
+
+    # -------------------------------------------------------------------------
+    # Step 3b: Run pre-flight mesh analysis
+    # -------------------------------------------------------------------------
+    run_preflight(
+        model=model,
+        parallel_config=config,
+        total_samples=256,
+        global_batch_size=64,
+        epochs=2,
+    )
 
     # Stage mapping for pipeline parallelism
     stage_mapping = build_stage_mapping(model, pp_degree=2)
@@ -316,6 +340,13 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
 
     # Demo 2: Explicit API
     run_explicit(hub_endpoint, checkpoint_dir)
+
+    # Write sync events trace for observability
+    write_sync_events_trace(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=Path(checkpoint_dir),
+        scenario_name="user_loop_3d",
+    )
 
     ds.reset()
 
