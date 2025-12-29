@@ -96,7 +96,11 @@ def ring_allreduce(
             raise TimeoutError(f"Timed out waiting for allreduce chunk: {in_sync}")
 
         received = _deserialize_tensor(payload, device=tensor.device)
-        chunks[recv_idx].add_(received)
+        # IMPORTANT: do NOT mutate chunk() views in-place.
+        # In autograd-tracked graphs, chunk() returns multiple views; in-place ops on those
+        # views are forbidden (PyTorch raises: "Output of SplitBackward0 is a view...").
+        # Use out-of-place add and rebind the slot.
+        chunks[recv_idx] = chunks[recv_idx] + received
 
     # Phase 2: All-gather.
     for step in range(group_size - 1):
