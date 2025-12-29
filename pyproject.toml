@@ -46,6 +46,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "absl-py>=2.0",
+    "pytest>=8.0",
     "ruff>=0.8",
 ]
 sandbox = [
@@ -110,6 +111,7 @@ dev = [
     "absl-py>=2.0",
     "docker>=7.0",
     "mypy-protobuf>=3.0",
+    "pytest>=8.0",
     "ruff>=0.8",
 ]
 

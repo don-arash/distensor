@@ -1,20 +1,35 @@
-"""MeshService implementation for hub."""
+"""MeshService implementation for hub.
+
+Includes node registration APIs used by the sandbox docker mesh emulator.
+"""
 
 import logging
 import time
 
+from distensor.comm.messages import make_version_header
 from distensor.hub.registry.nodes import NodeRegistry
 from distensor.proto import (
     Availability,
     CheckAvailabilityRequest,
     CostEstimate,
+    Error,
+    ErrorCode,
     EstimateCostRequest,
     FeasibleConfig,
     FeasibleConfigsResponse,
+    HeartbeatNodeRequest,
+    HeartbeatNodeResponse,
+    ListNodesRequest,
+    ListNodesResponse,
     MeshInfo,
+    NodeRegistration,
     QueryFeasibleConfigsRequest,
     QueryMeshRequest,
+    RegisterNodeRequest,
+    RegisterNodeResponse,
     Timestamp,
+    UnregisterNodeRequest,
+    UnregisterNodeResponse,
 )
 from distensor.proto.services_pb2_grpc import MeshServiceServicer
 
@@ -107,4 +122,116 @@ class MeshServiceImpl(MeshServiceServicer):
                 "compute": cost_per_hour * estimated_hours * 0.8,
                 "network": cost_per_hour * estimated_hours * 0.2,
             },
+        )
+
+    def RegisterNode(self, request: RegisterNodeRequest, context) -> RegisterNodeResponse:
+        """Register a node with the hub."""
+        del context  # unused
+        node = request.node
+        if node is None or not node.node_id or not node.endpoint:
+            return RegisterNodeResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_INVALID_ARGUMENT,
+                    message="node_id and endpoint are required",
+                ),
+            )
+
+        # NodeRegistry stores NodeInfo (hub config type); keep mapping minimal.
+        from distensor.hub.config import NodeInfo
+
+        self._registry.register(
+            node.node_id,
+            NodeInfo(
+                node_id=node.node_id,
+                endpoint=node.endpoint,
+                p2p_endpoint=node.p2p_endpoint,
+                gpu_type=node.gpu_type or "unknown",
+                gpu_memory_gb=float(node.gpu_memory_gb or 0.0),
+                compute_backend=node.compute_backend or "cpu",
+                region=node.region or "unknown",
+                status=node.status or "idle",
+                capabilities=dict(node.capabilities),
+            ),
+        )
+        logger.info(
+            f"Registered node {node.node_id} endpoint={node.endpoint} p2p={node.p2p_endpoint}"
+        )
+        return RegisterNodeResponse(version=make_version_header(), success=True)
+
+    def HeartbeatNode(self, request: HeartbeatNodeRequest, context) -> HeartbeatNodeResponse:
+        """Heartbeat a node to keep it available."""
+        del context  # unused
+        if not request.node_id:
+            return HeartbeatNodeResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_INVALID_ARGUMENT,
+                    message="node_id is required",
+                ),
+            )
+        ok = self._registry.heartbeat(request.node_id)
+        if request.status:
+            self._registry.update_status(request.node_id, request.status)
+        return HeartbeatNodeResponse(
+            version=make_version_header(),
+            success=ok,
+            error=(
+                None
+                if ok
+                else Error(
+                    code=ErrorCode.ERROR_CODE_NOT_FOUND,
+                    message=f"node not found: {request.node_id}",
+                )
+            ),
+        )
+
+    def UnregisterNode(self, request: UnregisterNodeRequest, context) -> UnregisterNodeResponse:
+        """Unregister a node from the hub."""
+        del context  # unused
+        if not request.node_id:
+            return UnregisterNodeResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_INVALID_ARGUMENT,
+                    message="node_id is required",
+                ),
+            )
+        ok = self._registry.unregister(request.node_id)
+        return UnregisterNodeResponse(
+            version=make_version_header(),
+            success=ok,
+            error=(
+                None
+                if ok
+                else Error(
+                    code=ErrorCode.ERROR_CODE_NOT_FOUND,
+                    message=f"node not found: {request.node_id}",
+                )
+            ),
+        )
+
+    def ListNodes(self, request: ListNodesRequest, context) -> ListNodesResponse:
+        """List registered nodes and their endpoints."""
+        del request, context  # unused
+        nodes = self._registry.get_all()
+        return ListNodesResponse(
+            version=make_version_header(),
+            nodes=[
+                NodeRegistration(
+                    node_id=n.node_id,
+                    endpoint=n.endpoint,
+                    p2p_endpoint=n.p2p_endpoint,
+                    gpu_type=n.gpu_type,
+                    gpu_memory_gb=float(n.gpu_memory_gb),
+                    compute_backend=n.compute_backend,
+                    region=n.region,
+                    status=n.status,
+                    capabilities=dict(n.capabilities),
+                )
+                for n in nodes
+            ],
         )

@@ -26,6 +26,18 @@ service MeshService {
   
   // Estimate cost for a training run
   rpc EstimateCost(EstimateCostRequest) returns (CostEstimate);
+
+  // Register a node with the hub (dynamic worker meshes)
+  rpc RegisterNode(RegisterNodeRequest) returns (RegisterNodeResponse);
+
+  // Heartbeat a node to keep it available
+  rpc HeartbeatNode(HeartbeatNodeRequest) returns (HeartbeatNodeResponse);
+
+  // Unregister a node from the hub
+  rpc UnregisterNode(UnregisterNodeRequest) returns (UnregisterNodeResponse);
+
+  // List registered nodes and their endpoints
+  rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
 }
 
 // Service for job management

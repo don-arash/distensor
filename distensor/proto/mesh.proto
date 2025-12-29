@@ -8,6 +8,66 @@ import "config.proto";
 option java_package = "dev.distensor.proto";
 option java_multiple_files = true;
 
+// ============================================================================
+// Node registration (for dynamic worker meshes)
+// ============================================================================
+
+// Information needed for hub node registration.
+message NodeRegistration {
+  string node_id = 1;
+  string endpoint = 2;       // gRPC endpoint for WorkerService (host:port)
+  string p2p_endpoint = 3;   // gRPC endpoint for P2PService (host:port)
+  string gpu_type = 4;
+  float gpu_memory_gb = 5;
+  string compute_backend = 6; // "cpu", "cuda", "mps"
+  string region = 7;
+  string status = 8;         // "idle", "busy", "draining"
+  map<string, string> capabilities = 9;
+}
+
+message RegisterNodeRequest {
+  VersionHeader version = 1;
+  NodeRegistration node = 2;
+}
+
+message RegisterNodeResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+}
+
+message HeartbeatNodeRequest {
+  VersionHeader version = 1;
+  string node_id = 2;
+  string status = 3;
+}
+
+message HeartbeatNodeResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+}
+
+message UnregisterNodeRequest {
+  VersionHeader version = 1;
+  string node_id = 2;
+}
+
+message UnregisterNodeResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+}
+
+message ListNodesRequest {
+  VersionHeader version = 1;
+}
+
+message ListNodesResponse {
+  VersionHeader version = 1;
+  repeated NodeRegistration nodes = 2;
+}
+
 // Request to query the current mesh state
 message QueryMeshRequest {
   VersionHeader version = 1;

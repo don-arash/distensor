@@ -238,14 +238,17 @@ class Hub:
         config = model.parallel_config
         required_workers = config.total_workers
 
-        # Get available nodes
-        available_nodes = list(self._node_registry.get_all().keys())
-        if len(available_nodes) < required_workers:
+        # Get available nodes (prefer idle+non-stale, fall back to all)
+        available = self._node_registry.get_available()
+        nodes = available if available else self._node_registry.get_all()
+        node_ids = [n.node_id for n in nodes]
+
+        if len(node_ids) < required_workers:
             raise ConfigurationError(
-                f"Not enough nodes: need {required_workers}, have {len(available_nodes)}",
+                f"Not enough nodes: need {required_workers}, have {len(node_ids)}",
                 {
                     "required": required_workers,
-                    "available": len(available_nodes),
+                    "available": len(node_ids),
                     "dp": config.data_parallel,
                     "tp": config.tensor_parallel,
                     "pp": config.pipeline_parallel,
@@ -255,24 +258,20 @@ class Hub:
         # Create topology assignment
         topology = self._topology_registry.assign(
             job_id=job_id,
+            node_ids=node_ids[:required_workers],
             dp_degree=config.data_parallel,
             tp_degree=config.tensor_parallel,
             pp_degree=config.pipeline_parallel,
-            nodes=available_nodes[:required_workers],
         )
 
-        # Build client managers from connection pool
-        client_managers: dict[str, ClientManager] = {}
-        for worker in topology.workers:
-            client = self._connection_pool.get_client(worker.worker_id)
-            if client:
-                client_managers[worker.worker_id] = client
+        node_endpoints = {n.node_id: n.endpoint for n in nodes}
 
         # Create and return trainer
         return Trainer(
             model=model,
             optimizer=optimizer,
             topology=topology,
+            node_endpoints=node_endpoints,
         )
 
     def start(self) -> None:

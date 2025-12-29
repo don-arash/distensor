@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -78,6 +79,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
         self._buffer = buffer
         self._shards = shards
         self._device = device
+        self._learning_rate = float(os.environ.get("DISTENSOR_LR", "0.01"))
 
         # Labels for loss computation (set externally)
         self._current_labels: dict[int, torch.Tensor] = {}
@@ -316,7 +318,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
         shard = self._shards.get(job_id)
 
         total_grad_bytes = 0
-        if shard is not None:
+        if shard is not None and shard.module is not None:
             gradients = shard.get_gradients()
             for grad in gradients.values():
                 total_grad_bytes += grad.numel() * grad.element_size()

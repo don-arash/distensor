@@ -9,19 +9,27 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import torch
+import torch.nn as nn
 
 from distensor.comm import ClientConfig, ClientManager
 from distensor.core.exceptions import ConfigurationError, TrainingError
 from distensor.data import BatchSplitter
+from distensor.proto import (
+    AssignTopologyRequest,
+    JobId,
+    ListNodesRequest,
+    ParallelismConfig,
+)
 from distensor.training.hooks import TrainingCallback, TrainingState
 from distensor.training.scheduler import PipelineScheduler
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
     from distensor.checkpoint import CheckpointManifest
     from distensor.data import DataLoader
@@ -133,7 +141,9 @@ class Trainer:
         model: DistributedModel,
         optimizer: DistributedOptimizer,
         hub_endpoint: str | None = None,
+        job_id: str | None = None,
         topology: TopologyAssignment | None = None,
+        node_endpoints: dict[str, str] | None = None,
         callbacks: list[TrainingCallback] | None = None,
         micro_batch_size: int = 8,
         gradient_accumulation_steps: int = 1,
@@ -142,6 +152,7 @@ class Trainer:
         self._optimizer = optimizer
         self._hub_endpoint = hub_endpoint
         self._topology = topology
+        self._node_endpoints: dict[str, str] = dict(node_endpoints or {})
         self._callbacks = callbacks or []
         self._micro_batch_size = micro_batch_size
         self._grad_accum_steps = gradient_accumulation_steps
@@ -153,7 +164,7 @@ class Trainer:
         self._best_loss = float("inf")
         self._best_step = 0
         self._is_training = False
-        self._job_id: str | None = None
+        self._job_id: str | None = job_id
 
         # Worker connections
         self._client_managers: dict[str, ClientManager] = {}
@@ -170,6 +181,85 @@ class Trainer:
                 "Either hub_endpoint or topology must be provided",
                 {"hub_endpoint": self._hub_endpoint, "topology": self._topology},
             )
+
+    def _get_hub_manager(self) -> ClientManager:
+        """Get a ClientManager connected to the hub."""
+        if self._hub_endpoint is None:
+            raise ConfigurationError("hub_endpoint is required for hub operations", {})
+        return ClientManager(
+            ClientConfig(
+                endpoint=self._hub_endpoint,
+                timeout_seconds=30.0,
+                max_retries=3,
+                insecure=True,
+            )
+        )
+
+    def _refresh_node_endpoints(self) -> None:
+        """Fetch node endpoints from hub MeshService and merge into local map."""
+        hub = self._get_hub_manager()
+        resp = hub.mesh.list_nodes(ListNodesRequest())
+        for n in resp.nodes:
+            if n.node_id and n.endpoint:
+                self._node_endpoints[n.node_id] = n.endpoint
+
+    def _assign_topology_from_hub(self) -> None:
+        """Assign topology via hub SyncService and populate local TopologyAssignment."""
+        if self._hub_endpoint is None:
+            raise ConfigurationError("hub_endpoint is required to assign topology", {})
+
+        if self._job_id is None:
+            self._job_id = str(uuid.uuid4())
+
+        # Prefer deterministic ordering of node selection.
+        self._refresh_node_endpoints()
+        node_ids = sorted(self._node_endpoints.keys())
+
+        cfg = self._model.parallel_config
+        required = cfg.total_workers
+        if len(node_ids) < required:
+            raise ConfigurationError(
+                f"Not enough nodes registered: need {required}, have {len(node_ids)}",
+                {"required": required, "available": len(node_ids)},
+            )
+
+        hub = self._get_hub_manager()
+        assign = hub.sync.assign_topology(
+            AssignTopologyRequest(
+                job_id=JobId(uuid=self._job_id),
+                parallelism=ParallelismConfig(
+                    data_parallel=cfg.data_parallel,
+                    tensor_parallel=cfg.tensor_parallel,
+                    pipeline_parallel=cfg.pipeline_parallel,
+                ),
+                worker_ids=node_ids[:required],
+            )
+        )
+        if not assign.success:
+            raise ConfigurationError(
+                f"Topology assignment failed: {assign.error.message if assign.error else 'unknown'}",
+                {},
+            )
+
+        from distensor.hub.registry.topology import NodePosition, TopologyAssignment
+
+        self._topology = TopologyAssignment(
+            job_id=self._job_id,
+            dp_degree=cfg.data_parallel,
+            tp_degree=cfg.tensor_parallel,
+            pp_degree=cfg.pipeline_parallel,
+            sp_degree=1,
+            positions=[
+                NodePosition(
+                    node_id=w.worker_id,
+                    dp_rank=w.dp_rank,
+                    tp_rank=w.tp_rank,
+                    pp_stage=w.pp_stage,
+                    sp_rank=0,
+                )
+                for w in assign.assignments
+            ],
+        )
 
     @property
     def current_step(self) -> int:
@@ -240,27 +330,36 @@ class Trainer:
     def _setup_workers(self) -> None:
         """Set up connections to worker nodes."""
         if self._topology is None:
-            # Would fetch from hub here
-            raise ConfigurationError(
-                "Topology not configured. Provide topology or hub_endpoint.",
-                {},
-            )
+            self._assign_topology_from_hub()
+
+        if self._topology is None:
+            raise ConfigurationError("Topology could not be assigned", {})
 
         self._job_id = self._topology.job_id
 
-        # Create client managers for each worker
-        for worker in self._topology.workers:
-            worker_id = worker.worker_id
-            if worker_id not in self._client_managers:
-                # Extract endpoint from worker info
-                endpoint = getattr(worker, "endpoint", f"localhost:5006{worker_id[-1]}")
-                config = ClientConfig(
+        # Ensure endpoints are populated (especially if topology was passed in).
+        if self._hub_endpoint is not None:
+            self._refresh_node_endpoints()
+
+        # Create client managers for each worker from topology positions.
+        for pos in self._topology.positions:
+            worker_id = pos.node_id
+            if worker_id in self._client_managers:
+                continue
+            endpoint = self._node_endpoints.get(worker_id)
+            if not endpoint:
+                raise ConfigurationError(
+                    f"Missing endpoint for worker {worker_id}",
+                    {"worker_id": worker_id},
+                )
+            self._client_managers[worker_id] = ClientManager(
+                ClientConfig(
                     endpoint=endpoint,
                     timeout_seconds=30.0,
                     max_retries=3,
                     insecure=True,
                 )
-                self._client_managers[worker_id] = ClientManager(config)
+            )
 
         # Create pipeline scheduler
         self._scheduler = PipelineScheduler(
@@ -273,6 +372,65 @@ class Trainer:
             f"Trainer setup complete: workers={len(self._client_managers)}, "
             f"stages={self._scheduler.num_stages}"
         )
+
+    def _load_model_shards(self) -> None:
+        """Load pipeline stage shards onto workers.
+
+        This is a minimal implementation used by the sandbox scenarios. It supports
+        `nn.Sequential` toy models where stage mapping entries are integer indices.
+        """
+        if self._topology is None or self._job_id is None:
+            raise ConfigurationError("Topology/job_id must be set before loading shards", {})
+
+        base_model = getattr(self._model, "_model", None)
+        stage_mapping = getattr(self._model, "stage_mapping", None)
+        if base_model is None or stage_mapping is None:
+            raise ConfigurationError("DistributedModel missing base model or stage mapping", {})
+
+        if not isinstance(base_model, nn.Sequential):
+            raise ConfigurationError(
+                "Sandbox shard loading only supports nn.Sequential toy models",
+                {"model_type": str(type(base_model))},
+            )
+
+        import io
+
+        from distensor.proto import LoadShardRequest
+
+        for stage_id in sorted(stage_mapping.stages.keys()):
+            module_names: Sequence[str] = stage_mapping.stages[stage_id]
+            layers: list[nn.Module] = []
+            for name in module_names:
+                try:
+                    layers.append(base_model[int(name)])
+                except Exception as e:
+                    raise ConfigurationError(
+                        f"Invalid stage mapping entry for Sequential model: {name}",
+                        {"name": name, "stage_id": stage_id},
+                    ) from e
+
+            stage_module = nn.Sequential(*layers)
+
+            buf = io.BytesIO()
+            torch.save(stage_module, buf)
+            blob = buf.getvalue()
+
+            for pos in self._topology.positions:
+                if pos.pp_stage != stage_id:
+                    continue
+                manager = self._client_managers.get(pos.node_id)
+                if manager is None:
+                    continue
+                manager.worker.load_model_shard(
+                    LoadShardRequest(
+                        job_id=JobId(uuid=self._job_id),
+                        stage_id=stage_id,
+                        layer_names=list(module_names),
+                        model_state=blob,
+                        is_first_stage=stage_id == 0,
+                        is_last_stage=stage_id == (self._topology.pp_degree - 1),
+                    )
+                )
 
     def _teardown_workers(self) -> None:
         """Close worker connections."""
@@ -352,9 +510,7 @@ class Trainer:
         # Execute forward/backward
         if self._scheduler is not None:
             # Distributed execution
-            micro_results = self._scheduler.execute_forward_backward(
-                micro_batches, micro_labels
-            )
+            micro_results = self._scheduler.execute_forward_backward(micro_batches, micro_labels)
             mb_losses = [r.loss for r in micro_results if r.success]
             loss = sum(mb_losses) / len(mb_losses) if mb_losses else 0.0
             forward_ms = sum(r.forward_time_ms for r in micro_results)
@@ -372,8 +528,24 @@ class Trainer:
         # Optimizer step (at end of accumulation)
         step_start = time.time()
         if (self._current_step + 1) % self._grad_accum_steps == 0:
-            self._optimizer.step()
-            grad_norm = self._optimizer.last_grad_norm or grad_norm
+            if self._scheduler is not None:
+                from distensor.proto import PipelineCommand, ReductionOp, SyncGradients
+
+                # Trigger a toy optimizer step on workers (handled by WorkerService sync command).
+                sync_id = f"opt_step_{self._current_step + 1}"
+                for manager in self._client_managers.values():
+                    cmd = PipelineCommand(
+                        sync=SyncGradients(
+                            sync_id=sync_id,
+                            reduction_op=ReductionOp.REDUCTION_OP_MEAN,
+                            param_names=[],
+                            job_id=JobId(uuid=self._job_id or "default"),
+                        )
+                    )
+                    list(manager.worker.execute_command(iter([cmd])))
+            else:
+                self._optimizer.step()
+                grad_norm = self._optimizer.last_grad_norm or grad_norm
         step_ms = (time.time() - step_start) * 1000
 
         # Update state
@@ -433,7 +605,7 @@ class Trainer:
         self._is_training = True
         self._model.train()
 
-        if self._topology is not None:
+        if self._hub_endpoint is not None or self._topology is not None:
             self._setup_workers()
 
         # Resume from checkpoint if specified
@@ -626,4 +798,3 @@ class Trainer:
         self._losses.clear()
         self._best_loss = float("inf")
         self._best_step = 0
-

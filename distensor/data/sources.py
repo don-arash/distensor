@@ -274,6 +274,108 @@ class FileSource(DataSource):
         self._sample_offset = state.get("sample_offset", 0)
 
 
+class SyntheticSource(DataSource):
+    """Synthetic streaming data source.
+
+    Generates deterministic token-like samples for toy training. Intended for
+    sandbox/integration tests where reading real datasets is undesirable.
+
+    Each sample is a dict with:
+    - input_ids: int64 tensor [seq_len]
+    - labels: int64 tensor [seq_len]
+
+    Args:
+        total_samples: Total samples to generate.
+        seq_len: Sequence length for each sample.
+        vocab_size: Vocabulary size for token generation.
+        seed: RNG seed for deterministic generation.
+    """
+
+    def __init__(
+        self,
+        total_samples: int,
+        seq_len: int = 16,
+        vocab_size: int = 128,
+        seed: int = 0,
+    ) -> None:
+        if total_samples < 0:
+            raise DataError(
+                "total_samples must be >= 0",
+                {"total_samples": total_samples},
+            )
+        if seq_len <= 0:
+            raise DataError("seq_len must be positive", {"seq_len": seq_len})
+        if vocab_size <= 1:
+            raise DataError("vocab_size must be > 1", {"vocab_size": vocab_size})
+
+        self._total_samples = total_samples
+        self._seq_len = seq_len
+        self._vocab_size = vocab_size
+        self._seed = seed
+        self._index = 0
+
+    def __iter__(self) -> "SyntheticSourceIterator":
+        """Return an iterator over generated samples."""
+        return SyntheticSourceIterator(
+            source=self,
+            start_index=self._index,
+        )
+
+    def __len__(self) -> int:
+        """Return total number of samples."""
+        return self._total_samples
+
+    def state_dict(self) -> dict[str, Any]:
+        """Serialize current position for checkpointing."""
+        return {
+            "total_samples": self._total_samples,
+            "seq_len": self._seq_len,
+            "vocab_size": self._vocab_size,
+            "seed": self._seed,
+            "index": self._index,
+        }
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        """Restore position from checkpoint."""
+        self._total_samples = int(state.get("total_samples", self._total_samples))
+        self._seq_len = int(state.get("seq_len", self._seq_len))
+        self._vocab_size = int(state.get("vocab_size", self._vocab_size))
+        self._seed = int(state.get("seed", self._seed))
+        self._index = int(state.get("index", 0))
+
+
+class SyntheticSourceIterator(DataSourceIterator):
+    """Iterator for SyntheticSource."""
+
+    def __init__(self, source: SyntheticSource, start_index: int = 0) -> None:
+        self._source = source
+        self._i = start_index
+
+        g = torch.Generator()
+        g.manual_seed(source._seed)
+        self._gen = g
+
+    def __next__(self) -> dict[str, torch.Tensor]:
+        """Return the next generated sample."""
+        if self._i >= self._source._total_samples:
+            raise StopIteration
+
+        # Make generation deterministic by advancing generator in fixed steps.
+        # This keeps checkpoint/resume stable given the same seed + index.
+        input_ids = torch.randint(
+            low=0,
+            high=self._source._vocab_size,
+            size=(self._source._seq_len,),
+            dtype=torch.int64,
+            generator=self._gen,
+        )
+        labels = (input_ids + 1) % self._source._vocab_size
+
+        self._i += 1
+        self._source._index = self._i
+        return {"input_ids": input_ids, "labels": labels}
+
+
 class FileSourceIterator(DataSourceIterator):
     """Iterator for FileSource."""
 

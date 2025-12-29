@@ -41,7 +41,7 @@ from distensor.data.batching import (
 )
 from distensor.data.loader import DataLoader, create_data_loader
 from distensor.data.prefetch import PrefetchQueue
-from distensor.data.sources import DataSource, FileSource
+from distensor.data.sources import DataSource, FileSource, SyntheticSource
 from distensor.data.state import (
     DataLoaderState,
     deserialize_rng_state,
@@ -69,6 +69,7 @@ __all__ = [
     "StreamManager",
     "StreamResult",
     "StreamStats",
+    "SyntheticSource",
     "collate_samples",
     "create_data_loader",
     "deserialize_batch",

@@ -34,10 +34,14 @@ from distensor.proto import (
     GetSyncEventsRequest,
     GetSyncEventsResponse,
     GetTopologyRequest,
+    HeartbeatNodeRequest,
+    HeartbeatNodeResponse,
     HeartbeatRequest,
     HeartbeatResponse,
     ListCheckpointsRequest,
     ListCheckpointsResponse,
+    ListNodesRequest,
+    ListNodesResponse,
     LoadCheckpointRequest,
     LoadCheckpointResponse,
     LoadCheckpointShardRequest,
@@ -53,11 +57,15 @@ from distensor.proto import (
     PipelineCommand,
     QueryFeasibleConfigsRequest,
     QueryMeshRequest,
+    RegisterNodeRequest,
+    RegisterNodeResponse,
     SaveCheckpointRequest,
     SaveCheckpointResponse,
     SaveCheckpointShardRequest,
     SaveCheckpointShardResponse,
     TopologyResponse,
+    UnregisterNodeRequest,
+    UnregisterNodeResponse,
 )
 from distensor.proto.services_pb2 import (
     CancelJobRequest,
@@ -296,6 +304,54 @@ class MeshClient:
 
         def call() -> CostEstimate:
             return self._stub.EstimateCost(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+    def register_node(self, request: RegisterNodeRequest) -> RegisterNodeResponse:
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> RegisterNodeResponse:
+            return self._stub.RegisterNode(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def heartbeat_node(self, request: HeartbeatNodeRequest) -> HeartbeatNodeResponse:
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> HeartbeatNodeResponse:
+            return self._stub.HeartbeatNode(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+    def unregister_node(self, request: UnregisterNodeRequest) -> UnregisterNodeResponse:
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> UnregisterNodeResponse:
+            return self._stub.UnregisterNode(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def list_nodes(self, request: ListNodesRequest) -> ListNodesResponse:
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> ListNodesResponse:
+            return self._stub.ListNodes(
                 request,
                 timeout=self._manager.config.timeout_seconds,
                 metadata=self._manager._get_metadata(),
@@ -629,10 +685,12 @@ class WorkerClient:
         cmd = PipelineCommand(version=make_version_header(), forward=fwd)
 
         try:
-            responses = list(self._stub.ExecuteCommand(
-                iter([cmd]),
-                metadata=self._manager._get_metadata(),
-            ))
+            responses = list(
+                self._stub.ExecuteCommand(
+                    iter([cmd]),
+                    metadata=self._manager._get_metadata(),
+                )
+            )
             if responses and responses[0].success:
                 return ForwardResult(
                     success=True,
@@ -689,10 +747,12 @@ class WorkerClient:
         cmd = PipelineCommand(version=make_version_header(), backward=bwd)
 
         try:
-            responses = list(self._stub.ExecuteCommand(
-                iter([cmd]),
-                metadata=self._manager._get_metadata(),
-            ))
+            responses = list(
+                self._stub.ExecuteCommand(
+                    iter([cmd]),
+                    metadata=self._manager._get_metadata(),
+                )
+            )
             if responses and responses[0].success:
                 return BackwardResult(
                     success=True,
