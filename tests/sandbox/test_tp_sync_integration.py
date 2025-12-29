@@ -19,8 +19,6 @@ import torch.nn as nn
 from absl.testing import absltest
 
 from distensor.comm import SyncEventType
-from distensor.core.config import ParallelConfig
-from distensor.nn import DistributedModel, StageMapping
 from distensor.nn.sharding import Shard, TensorParallelSpec
 from distensor.node.config import TPSyncConfig
 from distensor.sync.groups import TPGroup, WorkerPosition
@@ -192,8 +190,8 @@ class ModelShardTPSyncTest(absltest.TestCase):
 
     def test_shard_with_tp_executor(self) -> None:
         """Test ModelShard can be created with TPSyncExecutor."""
-        from distensor.node.shard import ModelShard
         from distensor.node.config import ShardMetadata
+        from distensor.node.shard import ModelShard
 
         # Create TPSyncExecutor
         tp_group = TPGroup(
@@ -221,8 +219,8 @@ class ModelShardTPSyncTest(absltest.TestCase):
 
     def test_shard_forward_without_sync(self) -> None:
         """Test forward pass without TP sync configured."""
-        from distensor.node.shard import ModelShard
         from distensor.node.config import ShardMetadata
+        from distensor.node.shard import ModelShard
 
         module = nn.Linear(8, 4)
         metadata = ShardMetadata(stage_id=0, is_last_stage=True)

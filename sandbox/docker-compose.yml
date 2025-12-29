@@ -23,7 +23,24 @@ services:
       retries: 3
       start_period: 10s
 
-  # Worker 0: dp=0, tp=0, pp=0
+  runner:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_runner
+    networks:
+      - mesh_net
+    environment:
+      - DISTENSOR_HUB_ENDPOINT=coordinator:50051
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_CHECKPOINT_DIR=/checkpoints
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    command: ["sh", "-c", "echo 'Runner container ready' && sleep infinity"]
+
   worker_0:
     build:
       context: ..
@@ -33,11 +50,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_0
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=0
-      - TP_RANK=0
-      - PP_STAGE=0
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50060:50052"
@@ -46,11 +58,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 1: dp=0, tp=1, pp=0
   worker_1:
     build:
       context: ..
@@ -60,11 +73,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_1
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=0
-      - TP_RANK=1
-      - PP_STAGE=0
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50061:50052"
@@ -73,11 +81,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 2: dp=0, tp=0, pp=1
   worker_2:
     build:
       context: ..
@@ -87,11 +96,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_2
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=0
-      - TP_RANK=0
-      - PP_STAGE=1
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50062:50052"
@@ -100,11 +104,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 3: dp=0, tp=1, pp=1
   worker_3:
     build:
       context: ..
@@ -114,11 +119,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_3
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=0
-      - TP_RANK=1
-      - PP_STAGE=1
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50063:50052"
@@ -127,11 +127,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 4: dp=1, tp=0, pp=0
   worker_4:
     build:
       context: ..
@@ -141,11 +142,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_4
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=1
-      - TP_RANK=0
-      - PP_STAGE=0
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50064:50052"
@@ -154,11 +150,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 5: dp=1, tp=1, pp=0
   worker_5:
     build:
       context: ..
@@ -168,11 +165,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_5
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=1
-      - TP_RANK=1
-      - PP_STAGE=0
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50065:50052"
@@ -181,11 +173,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 6: dp=1, tp=0, pp=1
   worker_6:
     build:
       context: ..
@@ -195,11 +188,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_6
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=1
-      - TP_RANK=0
-      - PP_STAGE=1
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50066:50052"
@@ -208,11 +196,12 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
 
-  # Worker 7: dp=1, tp=1, pp=1
   worker_7:
     build:
       context: ..
@@ -222,11 +211,6 @@ services:
     environment:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_7
-      - GPU_TYPE=A100
-      - GPU_MEMORY_GB=40
-      - DP_RANK=1
-      - TP_RANK=1
-      - PP_STAGE=1
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     ports:
       - "50067:50052"
@@ -235,9 +219,14 @@ services:
       - mesh_net
     cap_add:
       - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
     depends_on:
       coordinator:
         condition: service_healthy
+
+volumes:
+  sandbox_checkpoints:
 
 networks:
   mesh_net:
@@ -245,4 +234,3 @@ networks:
     ipam:
       config:
         - subnet: 172.29.0.0/16
-

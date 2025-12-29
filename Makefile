@@ -1,4 +1,4 @@
-.PHONY: proto test lint format clean dev sandbox-up sandbox-down sandbox-logs sandbox-test sandbox-demo
+.PHONY: proto test lint format clean dev sandbox-up sandbox-down sandbox-logs sandbox-test sandbox-scenario
 
 # Generate protobuf Python files from .proto sources
 proto:
@@ -30,11 +30,12 @@ dev:
 
 # Sandbox - 8 workers in 2x2x2 topology (2 DP x 2 TP x 2 PP)
 #
-# make sandbox-up     # Start coordinator + 8 workers
-# make sandbox-logs   # View logs
-# make sandbox-test   # Run integration tests
-# make sandbox-demo   # Show observer visualization
-# make sandbox-down   # Stop and cleanup
+# make sandbox-up       # Start coordinator + 8 workers + runner
+# make sandbox-logs     # View logs
+# make sandbox-scenario # Run a training scenario (SCENARIO=dp_only|tp_only|dp_tp_pp)
+# make sandbox-down     # Stop and cleanup
+
+SCENARIO ?= dp_only
 
 sandbox-up:
 	docker compose -p distensor -f sandbox/docker-compose.yml up -d --build
@@ -46,7 +47,7 @@ sandbox-logs:
 	docker compose -p distensor -f sandbox/docker-compose.yml logs -f
 
 sandbox-test:
-	SKIP_DOCKER_TESTS=0 uv run python -m unittest discover -t . -s tests/sandbox -p 'test_*.py' -v
+	docker compose -p distensor -f sandbox/docker-compose.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)
 
-sandbox-demo:
-	uv run python scripts/sync_demo.py
+sandbox-scenario:
+	docker compose -p distensor -f sandbox/docker-compose.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)

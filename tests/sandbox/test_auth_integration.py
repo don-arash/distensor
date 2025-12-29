@@ -9,7 +9,6 @@ import unittest
 
 from distensor.auth import APIKey, load_api_key
 from sandbox.harness import HarnessConfig
-from sandbox.sync_harness import SyncHarnessConfig
 
 
 class TestHarnessAuthConfig(unittest.TestCase):
@@ -27,62 +26,27 @@ class TestHarnessAuthConfig(unittest.TestCase):
         self.assertTrue(config.auth_enabled)
         self.assertEqual(config.api_key, "test_key")
 
-    def test_sync_harness_config_inherits_auth(self) -> None:
-        """SyncHarnessConfig should inherit auth fields from HarnessConfig."""
-        config = SyncHarnessConfig(auth_enabled=True, api_key="sync_test_key")
-        self.assertTrue(config.auth_enabled)
-        self.assertEqual(config.api_key, "sync_test_key")
-
 
 class TestHubAuthConfig(unittest.TestCase):
-    """Test hub auth configuration."""
+    """Test hub auth configuration using production distensor.hub."""
 
     def test_hub_auth_disabled_by_default(self) -> None:
-        """Hub should not require auth by default in sandbox mode."""
-        # Note: The default HubConfig has auth_required=True for security
-        # but sandbox CoordinatorServer defaults to auth_required=False
-        from sandbox.coordinator.server import CoordinatorServer
+        """Hub should support auth disabled mode."""
+        from distensor.hub import Hub, HubConfig
 
-        server = CoordinatorServer(port=50090, auth_required=False)
-        # Access the underlying hub to verify config
-        self.assertFalse(server._hub.config.auth_required)
-        server.stop(grace=0.1)
+        config = HubConfig(port=50090, auth_required=False)
+        hub = Hub(config)
+        self.assertFalse(hub.config.auth_required)
+        hub.stop(grace=0.1)
 
     def test_hub_auth_enabled_when_requested(self) -> None:
         """Hub auth can be enabled via config."""
-        from sandbox.coordinator.server import CoordinatorServer
+        from distensor.hub import Hub, HubConfig
 
-        server = CoordinatorServer(port=50091, auth_required=True)
-        self.assertTrue(server._hub.config.auth_required)
-        server.stop(grace=0.1)
-
-
-class TestWorkerAuthConfig(unittest.TestCase):
-    """Test worker auth configuration."""
-
-    def test_worker_accepts_api_key(self) -> None:
-        """WorkerServer should accept API key in config."""
-        from sandbox.worker.server import WorkerServer
-
-        server = WorkerServer(
-            port=50092,
-            worker_id="test_worker",
-            api_key="test_api_key_12345",
-        )
-        # The node should be created without error
-        self.assertIsNotNone(server._node)
-        server.stop(grace=0.1)
-
-    def test_worker_without_api_key(self) -> None:
-        """WorkerServer should work without API key (for open-source use)."""
-        from sandbox.worker.server import WorkerServer
-
-        server = WorkerServer(
-            port=50093,
-            worker_id="test_worker_no_auth",
-        )
-        self.assertIsNotNone(server._node)
-        server.stop(grace=0.1)
+        config = HubConfig(port=50091, auth_required=True)
+        hub = Hub(config)
+        self.assertTrue(hub.config.auth_required)
+        hub.stop(grace=0.1)
 
 
 class TestAPIKeyParsing(unittest.TestCase):
@@ -197,21 +161,20 @@ class TestAuthWithDockerSandbox(unittest.TestCase):
 
     def test_harness_with_auth_enabled(self) -> None:
         """Test harness connection when auth is enabled."""
-        from sandbox.sync_harness import SyncHarnessConfig, SyncTestHarness
+        from sandbox.harness import HarnessConfig, MeshHarness
 
         # Valid format: dst_<type>_<exactly 32 alphanumeric chars>
-        config = SyncHarnessConfig(
+        config = HarnessConfig(
             auth_enabled=True,
             api_key="dst_test_abcdefghijklmnopqrstuvwxyz012345",
             use_existing=True,  # Use existing containers
         )
 
         # This would fail if auth is enabled but key is wrong
-        with SyncTestHarness(config) as harness:
+        with MeshHarness(config) as harness:
             # Basic health check - containers should be running
             self.assertTrue(harness.is_running())
 
 
 if __name__ == "__main__":
     unittest.main()
-

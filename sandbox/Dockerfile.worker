@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies
 COPY pyproject.toml .
-RUN pip install --no-cache-dir grpcio grpcio-tools protobuf numpy packaging safetensors "torch>=2.0" --extra-index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir grpcio grpcio-tools protobuf numpy packaging safetensors pytest "torch>=2.0" --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Copy the distensor package and sandbox
 COPY distensor/ distensor/
@@ -35,11 +35,6 @@ EXPOSE 50052 50053
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
     CMD python -c "import grpc; ch = grpc.insecure_channel('localhost:50052'); grpc.channel_ready_future(ch).result(timeout=2)" || exit 1
 
-# Use distensor.node entry point for production-ready node
-CMD python -m distensor.node \
-    --hub ${COORDINATOR_ENDPOINT} \
-    --port ${WORKER_PORT} \
-    --p2p-port ${P2P_PORT} \
-    --device cpu \
-    ${WORKER_ID:+--node-id ${WORKER_ID}} \
-    ${DISTENSOR_API_KEY:+--api-key ${DISTENSOR_API_KEY}}
+# Use distensor.node entry point for production-ready node.
+# Node registration picks up `DISTENSOR_API_KEY` from env automatically.
+CMD ["sh", "-c", "python -m distensor.node --hub ${COORDINATOR_ENDPOINT} --port ${WORKER_PORT} --p2p-port ${P2P_PORT} --device cpu --node-id ${WORKER_ID:-$HOSTNAME}"]
