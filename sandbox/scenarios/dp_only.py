@@ -56,7 +56,5 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     assert orch.verify_checkpoint("dp_only"), "Checkpoint verification failed"
 
     logger.info(
-        f"DP-only scenario complete: "
-        f"loss {result.loss_history[0]:.4f} -> {result.final_loss:.4f}"
+        f"DP-only scenario complete: loss {result.loss_history[0]:.4f} -> {result.final_loss:.4f}"
     )
-

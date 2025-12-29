@@ -60,6 +60,12 @@ from distensor.training.loss import (
     register_loss_fn,
 )
 from distensor.training.scheduler import MicroBatchResult, PipelineScheduler, ScheduleType
+from distensor.training.shard_loader import (
+    ShardLoader,
+    ShardLoadResult,
+    ShardMetadata,
+    extract_optimizer_config,
+)
 from distensor.training.trainer import StepResult, Trainer, TrainingResult
 
 __all__ = [
@@ -71,15 +77,18 @@ __all__ = [
     "MicroBatchResult",
     "PipelineScheduler",
     "ScheduleType",
+    "ShardLoader",
+    "ShardLoadResult",
+    "ShardMetadata",
     "StepResult",
     "Trainer",
     "TrainingCallback",
     "TrainingResult",
     "compute_loss",
     "create_loss_fn",
+    "extract_optimizer_config",
     "get_registered_losses",
     "is_loss_registered",
     "register_loss",
     "register_loss_fn",
 ]
-

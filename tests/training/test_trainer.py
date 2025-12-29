@@ -1,6 +1,6 @@
 """Tests for Trainer class."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import torch
 import torch.nn as nn
@@ -240,4 +240,3 @@ class TestTrainerCallbacks(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

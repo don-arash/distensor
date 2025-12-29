@@ -157,3 +157,11 @@ distensor/proto/*_pb2.py
 distensor/proto/*_pb2.pyi
 distensor/proto/*_pb2_grpc.py
 distensor/proto/*_pb2_grpc.pyi
+
+
+# todos
+my_todo.md
+*_todo.md
+
+# local debug artifacts
+.cursor/debug.log

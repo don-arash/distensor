@@ -81,4 +81,3 @@ class BackendCapabilities:
 
 # Backward compatibility alias
 DeviceCapabilities = BackendCapabilities
-

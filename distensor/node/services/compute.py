@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from distensor.comm import make_version_header
+from distensor.comm.grpc_client import ClientConfig, ClientManager
 from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
 from distensor.node.shard import ModelShard, deserialize_tensor, serialize_tensor
 from distensor.proto import Duration, Error, ErrorCode, TensorMetadata
@@ -43,6 +44,8 @@ from distensor.proto.worker_pb2 import (
     PipelineCommand,
     SyncGradients,
 )
+from distensor.sync.groups import TPGroup, WorkerPosition
+from distensor.sync.tp_sync import TPSyncExecutor
 from distensor.training.loss import LossConfig
 
 if TYPE_CHECKING:
@@ -148,13 +151,73 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 )
 
             # Parse DP sync config
+            dp_peer_endpoints: dict[int, str] = {}
+            if request.HasField("dp_sync_config") and request.dp_sync_config.enabled:
+                dp_cfg = request.dp_sync_config
+                for dp_rank_str, endpoint in dp_cfg.peer_endpoints.items():
+                    dp_rank_key = int(dp_rank_str) if isinstance(dp_rank_str, str) else dp_rank_str
+                    dp_peer_endpoints[dp_rank_key] = endpoint
+
             dp_sync_config = DPSyncConfig(
                 dp_rank=request.dp_rank,
                 dp_degree=request.dp_degree if request.dp_degree > 0 else 1,
+                peer_endpoints=dp_peer_endpoints,
             )
             if dp_sync_config.requires_sync:
                 logger.info(
-                    f"DP sync enabled: rank={dp_sync_config.dp_rank}/{dp_sync_config.dp_degree}"
+                    f"DP sync enabled: rank={dp_sync_config.dp_rank}/{dp_sync_config.dp_degree}, "
+                    f"peers={list(dp_peer_endpoints.keys())}"
+                )
+
+            # Parse TP sync config and create executor if enabled
+            tp_executor = None
+            sync_patterns: list[str] = []
+            if request.HasField("tp_sync_config") and request.tp_sync_config.enabled:
+                tp_config = request.tp_sync_config
+                sync_patterns = list(tp_config.sync_point_patterns)
+
+                # Create P2P managers for TP peers
+                p2p_managers: dict[int, ClientManager] = {}
+                for tp_rank_str, endpoint in tp_config.peer_endpoints.items():
+                    tp_rank = int(tp_rank_str) if isinstance(tp_rank_str, str) else tp_rank_str
+                    try:
+                        mgr = ClientManager(ClientConfig(endpoint=endpoint, insecure=True))
+                        p2p_managers[tp_rank] = mgr
+                    except Exception as e:
+                        logger.warning(f"Failed to connect to TP peer {tp_rank} at {endpoint}: {e}")
+
+                # Build TP group
+                workers = [
+                    WorkerPosition(
+                        worker_id=self._node_id,
+                        tp_rank=tp_config.tp_rank,
+                        dp_rank=tp_config.dp_rank,
+                        pp_stage=tp_config.pp_stage,
+                    )
+                ]
+                for tp_rank in p2p_managers:
+                    workers.append(
+                        WorkerPosition(
+                            worker_id=f"tp_{tp_rank}",
+                            tp_rank=tp_rank,
+                            dp_rank=tp_config.dp_rank,
+                            pp_stage=tp_config.pp_stage,
+                        )
+                    )
+                tp_group = TPGroup(
+                    dp_rank=tp_config.dp_rank,
+                    pp_stage=tp_config.pp_stage,
+                    workers=tuple(workers),
+                )
+
+                tp_executor = TPSyncExecutor(
+                    tp_group=tp_group,
+                    p2p_managers=p2p_managers,
+                    my_rank=tp_config.tp_rank,
+                )
+                logger.info(
+                    f"TP sync enabled: rank={tp_config.tp_rank}/{tp_config.tp_degree}, "
+                    f"peers={list(p2p_managers.keys())}, patterns={sync_patterns}"
                 )
 
             shard = ModelShard(
@@ -162,6 +225,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 device=self._device,
                 optimizer_spec=optimizer_spec,
                 dp_sync_config=dp_sync_config,
+                tp_executor=tp_executor,
+                sync_point_patterns=sync_patterns,
             )
 
             if request.model_state:
@@ -383,14 +448,21 @@ class ComputeServiceImpl(WorkerServiceServicer):
     def _process_sync(self, sync: SyncGradients) -> dict[str, Any]:
         """Process gradient sync.
 
-        For DP sync, this would trigger AllReduce of gradients across DP replicas.
-        Currently computes gradient statistics for monitoring.
+        For DP sync, scales gradients and logs a DP_ALLREDUCE event.
+        In a full implementation, this would trigger actual AllReduce across DP replicas.
+        Currently simulates the sync by scaling gradients locally.
         """
+        from distensor.proto import SyncEventType, SyncPhase
+
+        start_time = time.time()
         job_id = sync.job_id.uuid if sync.HasField("job_id") else "default"
+        sync_id = sync.sync_id if sync.sync_id else f"dp_sync_{job_id}"
         shard = self._shards.get(job_id)
 
         total_grad_bytes = 0
         grad_norm = 0.0
+        dp_degree = 1
+        dp_peers: list[str] = []
 
         if shard is not None and shard.module is not None:
             gradients = shard.get_gradients()
@@ -402,8 +474,23 @@ class ComputeServiceImpl(WorkerServiceServicer):
             # Scale gradients by DP degree if DP sync is enabled
             if shard._dp_sync_config.requires_sync:
                 dp_degree = shard._dp_sync_config.dp_degree
+                dp_peers = list(shard._dp_sync_config.peer_endpoints.values())
                 shard.scale_gradients(1.0 / dp_degree)
                 logger.debug(f"[SYNC] Scaled gradients by 1/{dp_degree}")
+
+        elapsed_ms = (time.time() - start_time) * 1000
+
+        # Log sync event for observability
+        if self._event_logger is not None and dp_degree > 1:
+            participants = [self._node_id, *dp_peers]
+            self._event_logger.log_event(
+                event_type=SyncEventType.SYNC_EVENT_TYPE_DP_ALLREDUCE,
+                tensor_size_bytes=total_grad_bytes,
+                duration_ms=elapsed_ms,
+                participants=participants,
+                sync_id=sync_id,
+                phase=SyncPhase.SYNC_PHASE_BACKWARD,
+            )
 
         return {
             "success": True,
@@ -719,7 +806,12 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 events=[],
             )
 
-        events = self._event_logger.get_events(limit=limit)
+        # Extract since timestamp if provided
+        since: float | None = None
+        if request.since and request.since.seconds > 0:
+            since = request.since.seconds + request.since.nanos / 1e9
+
+        events = self._event_logger.get_events(limit=limit, since=since)
         logger.info(f"GetSyncEvents returning {len(events)} events")
 
         return GetSyncEventsResponse(

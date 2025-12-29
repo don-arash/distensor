@@ -7,6 +7,7 @@ import logging
 import time
 
 from distensor.comm.messages import make_version_header
+from distensor.hub.connections import NodeConnectionPool
 from distensor.hub.registry.nodes import NodeRegistry
 from distensor.proto import (
     Availability,
@@ -39,13 +40,19 @@ logger = logging.getLogger(__name__)
 class MeshServiceImpl(MeshServiceServicer):
     """MeshService implementation that queries the node registry."""
 
-    def __init__(self, registry: NodeRegistry) -> None:
+    def __init__(
+        self,
+        registry: NodeRegistry,
+        connection_pool: NodeConnectionPool | None = None,
+    ) -> None:
         """Initialize the mesh service.
 
         Args:
             registry: Node registry to query.
+            connection_pool: Optional connection pool for worker connections.
         """
         self._registry = registry
+        self._connection_pool = connection_pool
 
     def QueryMesh(self, request: QueryMeshRequest, context) -> MeshInfo:
         """Query current mesh information."""
@@ -141,9 +148,7 @@ class MeshServiceImpl(MeshServiceServicer):
         # NodeRegistry stores NodeInfo (hub config type); keep mapping minimal.
         from distensor.hub.config import NodeInfo
 
-        self._registry.register(
-            node.node_id,
-            NodeInfo(
+        node_info = NodeInfo(
                 node_id=node.node_id,
                 endpoint=node.endpoint,
                 p2p_endpoint=node.p2p_endpoint,
@@ -153,8 +158,13 @@ class MeshServiceImpl(MeshServiceServicer):
                 region=node.region or "unknown",
                 status=node.status or "idle",
                 capabilities=dict(node.capabilities),
-            ),
         )
+
+        # Register to both registry and connection pool
+        self._registry.register(node.node_id, node_info)
+        if self._connection_pool is not None:
+            self._connection_pool.register(node_info)
+
         logger.info(
             f"Registered node {node.node_id} endpoint={node.endpoint} p2p={node.p2p_endpoint}"
         )

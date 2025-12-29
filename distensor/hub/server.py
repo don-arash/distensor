@@ -96,7 +96,7 @@ class Hub:
 
         # Add services
         add_MeshServiceServicer_to_server(
-            MeshServiceImpl(self._node_registry),
+            MeshServiceImpl(self._node_registry, self._connection_pool),
             server,
         )
         add_JobServiceServicer_to_server(

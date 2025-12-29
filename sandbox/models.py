@@ -42,9 +42,9 @@ class ToyTransformer(nn.Module):
         self.num_layers = num_layers
 
         self.embed = nn.Embedding(vocab_size, hidden_size)
-        self.layers = nn.ModuleList([
-            nn.Linear(hidden_size, hidden_size) for _ in range(num_layers)
-        ])
+        self.layers = nn.ModuleList(
+            [nn.Linear(hidden_size, hidden_size) for _ in range(num_layers)]
+        )
         self.head = nn.Linear(hidden_size, vocab_size)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -102,7 +102,7 @@ def build_stage_mapping(model: nn.Module, pp_degree: int) -> StageMapping:
             # Last stage gets remainder
             stage_children = [name for name, _ in children[start:]]
         else:
-            stage_children = [name for name, _ in children[start:start + per_stage]]
+            stage_children = [name for name, _ in children[start : start + per_stage]]
         stages[stage_id] = stage_children
 
     return StageMapping.from_dict(stages)
@@ -185,12 +185,22 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
         # No sharding needed
         return TensorParallelSpec.from_dict({})
 
-    # For ToyTransformer, shard the output projection
+    # For ToyTransformer, use alternating column/row parallel pattern
+    # - Column-parallel (dim=0): outputs partitioned, no AllReduce needed
+    # - Row-parallel (dim=1): outputs are partial sums, AllReduce needed after
     if isinstance(model, ToyTransformer):
-        return TensorParallelSpec.from_dict({
-            "head.weight": Shard(dim=0),
-            "head.bias": Replicate(),
-        })
+        specs: dict[str, Shard | Replicate] = {
+            # First layer: column-parallel (shard output dimension)
+            "layers.0.weight": Shard(dim=0),
+            "layers.0.bias": Replicate(),
+            # Second layer: row-parallel (shard input dimension) -> needs AllReduce
+            "layers.1.weight": Shard(dim=1),
+            "layers.1.bias": Replicate(),
+            # Head: column-parallel
+                "head.weight": Shard(dim=0),
+                "head.bias": Replicate(),
+            }
+        return TensorParallelSpec.from_dict(specs)
 
     # Generic fallback: find large linear layers to shard
     specs: dict[str, Shard | Replicate] = {}
@@ -238,4 +248,3 @@ class ToyStage1(nn.Module):
     def forward(self, activations: torch.Tensor) -> torch.Tensor:
         """Forward pass through output layer."""
         return self.out(activations)
-

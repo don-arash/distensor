@@ -257,4 +257,3 @@ class LabelDistributor:
     def reset_stats(self) -> None:
         """Reset distribution statistics."""
         self._stats = LabelDistStats()
-

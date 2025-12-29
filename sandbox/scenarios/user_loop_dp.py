@@ -117,9 +117,9 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     run_preflight(
         model=model,
         parallel_config=config,
-        total_samples=128,
+        total_samples=512,
         global_batch_size=32,
-        epochs=2,
+        epochs=5,
     )
 
     # -------------------------------------------------------------------------
@@ -154,7 +154,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     # - Values: integer class indices in range [0, vocab_size)
     # -------------------------------------------------------------------------
     source = SyntheticSource(
-        total_samples=128,
+        total_samples=512,
         seq_len=16,
         vocab_size=128,  # Labels will be in range [0, 128)
         seed=42,
@@ -181,7 +181,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
         gradient_accumulation_steps=1,
     )
 
-    result = trainer.fit(loader, epochs=2)
+    result = trainer.fit(loader, epochs=5)
 
     logger.info(
         f"High-level training complete: "
@@ -231,9 +231,9 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:
     run_preflight(
         model=model,
         parallel_config=config,
-        total_samples=128,
+        total_samples=512,
         global_batch_size=32,
-        epochs=2,
+        epochs=5,
     )
 
     stage_mapping = build_stage_mapping(model, pp_degree=1)
@@ -253,7 +253,7 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:
     # -------------------------------------------------------------------------
     # Step 5: Create data source
     # -------------------------------------------------------------------------
-    source = SyntheticSource(total_samples=128, seq_len=16, vocab_size=128, seed=42)
+    source = SyntheticSource(total_samples=512, seq_len=16, vocab_size=128, seed=42)
     loader = DataLoader(
         source=source,
         global_batch_size=32,
@@ -268,7 +268,7 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:
     # Step 6: Manual training loop with train_step()
     # User has full control over logging, checkpointing, early stopping
     # -------------------------------------------------------------------------
-    num_epochs = 2
+    num_epochs = 5
     log_interval = 2
     checkpoint_interval = 10
     early_stop_loss = 0.01

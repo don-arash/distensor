@@ -122,10 +122,10 @@ class LoggingCallback(TrainingCallback):
         self._log_level = log_level
         self._epoch_losses: list[float] = []
 
-    def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
+    def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:
         self._epoch_losses.clear()
 
-    def on_step_end(  # noqa: B027
+    def on_step_end(
         self,
         trainer: Trainer,
         state: TrainingState,
@@ -143,13 +143,12 @@ class LoggingCallback(TrainingCallback):
                 f"avg_loss={avg_loss:.4f} grad_norm={result.grad_norm:.4f}",
             )
 
-    def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
+    def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:
         if self._epoch_losses:
             avg_loss = sum(self._epoch_losses) / len(self._epoch_losses)
             logger.log(
                 self._log_level,
-                f"[Epoch {state.epoch}] avg_loss={avg_loss:.4f} "
-                f"steps={len(self._epoch_losses)}",
+                f"[Epoch {state.epoch}] avg_loss={avg_loss:.4f} steps={len(self._epoch_losses)}",
             )
 
 
@@ -203,9 +202,6 @@ class EarlyStoppingCallback(TrainingCallback):
 
     def should_stop(self, trainer: Trainer, state: TrainingState) -> bool:
         if self._steps_without_improvement >= self._patience:
-            logger.info(
-                f"Early stopping triggered: no improvement for {self._patience} steps"
-            )
+            logger.info(f"Early stopping triggered: no improvement for {self._patience} steps")
             return True
         return False
-

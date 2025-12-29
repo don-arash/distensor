@@ -93,9 +93,9 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     run_preflight(
         model=model,
         parallel_config=config,
-        total_samples=128,
+        total_samples=512,
         global_batch_size=32,
-        epochs=2,
+        epochs=5,
     )
 
     # -------------------------------------------------------------------------
@@ -131,7 +131,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     # Step 7: Create data loader
     # -------------------------------------------------------------------------
     source = SyntheticSource(
-        total_samples=128,
+        total_samples=512,
         seq_len=16,
         vocab_size=128,
         seed=42,
@@ -157,7 +157,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
         gradient_accumulation_steps=1,
     )
 
-    result = trainer.fit(loader, epochs=2)
+    result = trainer.fit(loader, epochs=5)
 
     logger.info(
         f"High-level TP training complete: "
@@ -206,9 +206,9 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG00
     run_preflight(
         model=model,
         parallel_config=config,
-        total_samples=128,
+        total_samples=512,
         global_batch_size=32,
-        epochs=2,
+        epochs=5,
     )
 
     stage_mapping = build_stage_mapping(model, pp_degree=1)
@@ -237,7 +237,7 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG00
     # -------------------------------------------------------------------------
     # Step 5: Create data source
     # -------------------------------------------------------------------------
-    source = SyntheticSource(total_samples=128, seq_len=16, vocab_size=128, seed=42)
+    source = SyntheticSource(total_samples=512, seq_len=16, vocab_size=128, seed=42)
     loader = DataLoader(
         source=source,
         global_batch_size=32,
@@ -252,7 +252,7 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG00
     # Step 6: Manual training loop
     # TP requires AllReduce after row-parallel layers (handled automatically)
     # -------------------------------------------------------------------------
-    num_epochs = 2
+    num_epochs = 5
     log_interval = 2
     losses: list[float] = []
 

@@ -67,4 +67,3 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
         f"loss {result.loss_history[0]:.4f} -> {result.final_loss:.4f}, "
         f"workers={config.total_workers}"
     )
-

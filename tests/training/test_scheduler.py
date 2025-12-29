@@ -1,6 +1,6 @@
 """Tests for PipelineScheduler."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import torch
 from absl.testing import absltest
@@ -201,4 +201,3 @@ class TestPipelineScheduler(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

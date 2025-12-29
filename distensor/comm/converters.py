@@ -45,6 +45,9 @@ class SyncEventType(Enum):
     PP_SEND = "pp_send"
     PP_RECV = "pp_recv"
     DP_ALLREDUCE = "dp_allreduce"
+    TP_ALLGATHER = "tp_allgather"
+    DP_ALLGATHER = "dp_allgather"
+    REDUCE_SCATTER = "reduce_scatter"
 
 
 class SyncPhase(Enum):
@@ -727,6 +730,9 @@ def sync_event_type_to_proto(event_type: SyncEventType) -> "sync_pb2.SyncEventTy
         SyncEventType.PP_SEND: sync_pb2.SYNC_EVENT_TYPE_PP_SEND,
         SyncEventType.PP_RECV: sync_pb2.SYNC_EVENT_TYPE_PP_RECV,
         SyncEventType.DP_ALLREDUCE: sync_pb2.SYNC_EVENT_TYPE_DP_ALLREDUCE,
+        SyncEventType.TP_ALLGATHER: sync_pb2.SYNC_EVENT_TYPE_TP_ALLGATHER,
+        SyncEventType.DP_ALLGATHER: sync_pb2.SYNC_EVENT_TYPE_DP_ALLGATHER,
+        SyncEventType.REDUCE_SCATTER: sync_pb2.SYNC_EVENT_TYPE_REDUCE_SCATTER,
     }
     return type_map.get(event_type, sync_pb2.SYNC_EVENT_TYPE_UNSPECIFIED)
 
@@ -741,6 +747,9 @@ def sync_event_type_from_proto(pb: "sync_pb2.SyncEventType") -> SyncEventType:
         sync_pb2.SYNC_EVENT_TYPE_PP_SEND: SyncEventType.PP_SEND,
         sync_pb2.SYNC_EVENT_TYPE_PP_RECV: SyncEventType.PP_RECV,
         sync_pb2.SYNC_EVENT_TYPE_DP_ALLREDUCE: SyncEventType.DP_ALLREDUCE,
+        sync_pb2.SYNC_EVENT_TYPE_TP_ALLGATHER: SyncEventType.TP_ALLGATHER,
+        sync_pb2.SYNC_EVENT_TYPE_DP_ALLGATHER: SyncEventType.DP_ALLGATHER,
+        sync_pb2.SYNC_EVENT_TYPE_REDUCE_SCATTER: SyncEventType.REDUCE_SCATTER,
     }
     return type_map.get(pb, SyncEventType.UNSPECIFIED)
 

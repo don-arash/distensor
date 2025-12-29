@@ -9,7 +9,6 @@ from torch import Tensor
 
 from distensor.node.compute.capabilities import BackendCapabilities
 
-
 DeviceCapabilities = BackendCapabilities
 
 

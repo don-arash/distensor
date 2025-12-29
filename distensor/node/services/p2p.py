@@ -123,20 +123,36 @@ class SyncEventLogger:
             f"participants={participants}"
         )
 
-    def get_events(self, limit: int = 100) -> list[SyncEvent]:
+    def clear(self) -> int:
+        """Clear all stored events.
+
+        Returns:
+            Number of events cleared.
+        """
+        count = len(self._events)
+        self._events.clear()
+        return count
+
+    def get_events(self, limit: int = 100, since: float | None = None) -> list[SyncEvent]:
         """Get recent events as proto messages.
 
         Args:
             limit: Maximum events to return.
+            since: Only return events after this timestamp (Unix seconds).
 
         Returns:
             List of SyncEvent proto messages.
         """
-        records = self._events[-limit:]
-        events = []
+        if since is not None:
+            records = (
+                [e for e in self._events if e.timestamp > since][-limit:]
+                if since is not None
+                else self._events[-limit:]
+            )
+            events = []
 
-        for r in records:
-            events.append(
+            for r in records:
+                events.append(
                 SyncEvent(
                     version=make_version_header(),
                     timestamp=Timestamp(
@@ -210,6 +226,14 @@ class P2PServiceImpl(P2PServiceServicer):
             self._buffer.add_allreduce_chunk(sync_id, tensor_data)
             event_type = SyncEventType.SYNC_EVENT_TYPE_TP_ALLREDUCE
             phase = SyncPhase.SYNC_PHASE_FORWARD
+        elif transfer_type == TransferType.TRANSFER_TYPE_ALLGATHER:
+            self._buffer.add_allreduce_chunk(sync_id, tensor_data)  # Reuse buffer
+            event_type = SyncEventType.SYNC_EVENT_TYPE_TP_ALLGATHER
+            phase = SyncPhase.SYNC_PHASE_FORWARD
+        elif transfer_type == TransferType.TRANSFER_TYPE_REDUCE_SCATTER:
+            self._buffer.add_allreduce_chunk(sync_id, tensor_data)  # Reuse buffer
+            event_type = SyncEventType.SYNC_EVENT_TYPE_REDUCE_SCATTER
+            phase = SyncPhase.SYNC_PHASE_BACKWARD
         else:
             return P2PAck(
                 version=make_version_header(),

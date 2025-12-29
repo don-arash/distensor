@@ -39,8 +39,7 @@ class CUDABackend(ComputeBackend):
 
         if device_index >= torch.cuda.device_count():
             raise RuntimeError(
-                f"Device index {device_index} out of range "
-                f"(have {torch.cuda.device_count()} GPUs)"
+                f"Device index {device_index} out of range (have {torch.cuda.device_count()} GPUs)"
             )
 
         self._device_index = device_index

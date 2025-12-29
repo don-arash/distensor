@@ -41,7 +41,13 @@ from distensor.node.compute import (
     list_available_backends,
     mps_available,
 )
-from distensor.node.config import DPSyncConfig, NodeConfig, OptimizerSpec, ShardMetadata, TPSyncConfig
+from distensor.node.config import (
+    DPSyncConfig,
+    NodeConfig,
+    OptimizerSpec,
+    ShardMetadata,
+    TPSyncConfig,
+)
 from distensor.node.daemon import NodeDaemon
 from distensor.node.server import Node, TensorBuffer, main
 from distensor.node.services import ComputeServiceImpl, P2PServiceImpl
@@ -62,8 +68,8 @@ __all__ = [
     "CUDABackend",
     "ComputeBackend",
     "ComputeServiceImpl",
-    "DeviceCapabilities",
     "DPSyncConfig",
+    "DeviceCapabilities",
     "ForwardResult",
     "MPSBackend",
     "ModelShard",

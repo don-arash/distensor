@@ -81,6 +81,9 @@ enum SyncEventType {
   SYNC_EVENT_TYPE_PP_SEND = 2;
   SYNC_EVENT_TYPE_PP_RECV = 3;
   SYNC_EVENT_TYPE_DP_ALLREDUCE = 4;
+  SYNC_EVENT_TYPE_TP_ALLGATHER = 5;
+  SYNC_EVENT_TYPE_DP_ALLGATHER = 6;
+  SYNC_EVENT_TYPE_REDUCE_SCATTER = 7;
 }
 
 // Phase of computation
@@ -122,6 +125,8 @@ enum TransferType {
   TRANSFER_TYPE_ACTIVATION = 1;    // Forward pass activation
   TRANSFER_TYPE_GRADIENT = 2;      // Backward pass gradient
   TRANSFER_TYPE_ALLREDUCE = 3;     // AllReduce chunk
+  TRANSFER_TYPE_ALLGATHER = 4;     // AllGather chunk
+  TRANSFER_TYPE_REDUCE_SCATTER = 5; // ReduceScatter chunk
 }
 
 // P2P transfer acknowledgment

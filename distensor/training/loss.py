@@ -28,9 +28,10 @@ Example:
     ...     def __init__(self, gamma=2.0, **kwargs):
     ...         super().__init__()
     ...         self.gamma = gamma
+    ...
     ...     def forward(self, output, target):
     ...         # Focal loss implementation
-    ...         ce = F.cross_entropy(output, target, reduction='none')
+    ...         ce = F.cross_entropy(output, target, reduction="none")
     ...         pt = torch.exp(-ce)
     ...         return ((1 - pt) ** self.gamma * ce).mean()
     >>>
@@ -84,7 +85,7 @@ def register_loss(
         ...         self.reduction = reduction
         ...
         ...     def forward(self, output, target):
-        ...         ce = F.cross_entropy(output, target, reduction='none')
+        ...         ce = F.cross_entropy(output, target, reduction="none")
         ...         pt = torch.exp(-ce)
         ...         focal = (1 - pt) ** self.gamma * ce
         ...         if self.reduction == "mean":
@@ -207,8 +208,8 @@ class LossConfig:
         ...     def __init__(self, gamma=2.0, **kwargs):
         ...         super().__init__()
         ...         self.gamma = gamma
-        ...     def forward(self, output, target):
-        ...         ...
+        ...
+        ...     def forward(self, output, target): ...
         >>> config = LossConfig(loss_type="focal", custom_params={"gamma": 3.0})
     """
 
@@ -249,9 +250,7 @@ class LossConfig:
             )
 
         if self.label_smoothing < 0.0 or self.label_smoothing > 1.0:
-            raise ValueError(
-                f"label_smoothing must be in [0.0, 1.0], got {self.label_smoothing}"
-            )
+            raise ValueError(f"label_smoothing must be in [0.0, 1.0], got {self.label_smoothing}")
 
         if self.loss_type == "custom" and self.custom_fn is None:
             raise ValueError("custom_fn is required when loss_type='custom'")
@@ -408,9 +407,7 @@ def create_loss_fn(
 class _CustomLossWrapper(nn.Module):
     """Wrapper to make a callable behave like nn.Module."""
 
-    def __init__(
-        self, fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
-    ) -> None:
+    def __init__(self, fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor]) -> None:
         super().__init__()
         self._fn = fn
 
@@ -470,4 +467,3 @@ def compute_loss(
         labels = labels.float()
 
     return loss_fn(output, labels)
-

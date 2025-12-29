@@ -132,9 +132,7 @@ class PipelineScheduler:
         self._client_managers = client_managers
         self._job_id = job_id
         self._schedule_type = (
-            ScheduleType(schedule_type)
-            if isinstance(schedule_type, str)
-            else schedule_type
+            ScheduleType(schedule_type) if isinstance(schedule_type, str) else schedule_type
         )
         self._stats = SchedulerStats()
 
@@ -195,60 +193,66 @@ class PipelineScheduler:
         source_stage = stage - 1 if stage > 0 else -1
         is_last_stage = stage == self._num_stages - 1
 
-        # Execute on first worker (TP replicas produce equivalent outputs)
-        worker_id = workers[0]
-        manager = self._client_managers.get(worker_id)
+        # Convert LossConfig to proto if provided (last stage only)
+        loss_config_proto = None
+        if loss_config is not None and is_last_stage:
+            import json
 
-        if manager is None:
-            return {"success": False, "error": f"No client for worker {worker_id}"}
+            from distensor.proto import LossConfigProto
 
-        try:
-            start = time.time()
-
-            # Convert LossConfig to proto if provided
-            loss_config_proto = None
-            if loss_config is not None and is_last_stage:
-                import json
-
-                from distensor.proto import LossConfigProto
-
-                loss_config_proto = LossConfigProto(
-                    loss_type=loss_config.loss_type,
-                    label_smoothing=loss_config.label_smoothing,
-                    reduction=loss_config.reduction,
-                    ignore_index=loss_config.ignore_index,
-                )
-                if loss_config.class_weights:
-                    loss_config_proto.class_weights.extend(loss_config.class_weights)
-                if loss_config.custom_params:
-                    loss_config_proto.custom_params_json = json.dumps(
-                        loss_config.custom_params
-                    )
-
-            result: ForwardResult = manager.worker.execute_forward(
-                activations=activations,
-                micro_batch_id=micro_batch_id,
-                source_stage=source_stage,
-                target_stage=stage,
-                job_id=self._job_id,
-                labels=labels if is_last_stage else None,
-                loss_config=loss_config_proto,
+            loss_config_proto = LossConfigProto(
+                loss_type=loss_config.loss_type,
+                label_smoothing=loss_config.label_smoothing,
+                reduction=loss_config.reduction,
+                ignore_index=loss_config.ignore_index,
             )
-            elapsed_ms = (time.time() - start) * 1000
+            if loss_config.class_weights:
+                loss_config_proto.class_weights.extend(loss_config.class_weights)
+            if loss_config.custom_params:
+                loss_config_proto.custom_params_json = json.dumps(loss_config.custom_params)
 
-            if result.success:
-                return {
-                    "success": True,
-                    "output_data": result.output_data,
-                    "loss": result.loss,
-                    "time_ms": elapsed_ms,
-                }
-            else:
-                return {"success": False, "error": result.error}
+        # Execute on all workers at this stage (DP/TP replicas)
+        # Use the first successful output for pipeline transfer (replicas should be equivalent).
+        first_output: bytes | None = None
+        first_loss: float = 0.0
+        max_elapsed_ms = 0.0
 
-        except CommunicationError as e:
-            logger.error(f"Forward error on {worker_id}: {e}")
-            return {"success": False, "error": str(e)}
+        for worker_id in workers:
+            manager = self._client_managers.get(worker_id)
+            if manager is None:
+                return {"success": False, "error": f"No client for worker {worker_id}"}
+
+            try:
+                start = time.time()
+                result: ForwardResult = manager.worker.execute_forward(
+                    activations=activations,
+                    micro_batch_id=micro_batch_id,
+                    source_stage=source_stage,
+                    target_stage=stage,
+                    job_id=self._job_id,
+                    labels=labels if is_last_stage else None,
+                    loss_config=loss_config_proto,
+                )
+                elapsed_ms = (time.time() - start) * 1000
+                max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
+
+                if not result.success:
+                    return {"success": False, "error": result.error}
+
+                if first_output is None:
+                    first_output = result.output_data
+                    first_loss = result.loss
+
+            except CommunicationError as e:
+                logger.error(f"Forward error on {worker_id}: {e}")
+                return {"success": False, "error": str(e)}
+
+        return {
+            "success": True,
+            "output_data": first_output or b"",
+            "loss": first_loss,
+            "time_ms": max_elapsed_ms,
+        }
 
     def _execute_backward_on_stage(
         self,
@@ -272,36 +276,37 @@ class PipelineScheduler:
 
         source_stage = stage + 1 if stage < self._num_stages - 1 else -1
 
-        # Execute on first worker
-        worker_id = workers[0]
-        manager = self._client_managers.get(worker_id)
+        first_output: bytes | None = None
+        max_elapsed_ms = 0.0
 
-        if manager is None:
-            return {"success": False, "error": f"No client for worker {worker_id}"}
+        for worker_id in workers:
+            manager = self._client_managers.get(worker_id)
+            if manager is None:
+                return {"success": False, "error": f"No client for worker {worker_id}"}
 
-        try:
-            start = time.time()
-            result: BackwardResult = manager.worker.execute_backward(
-                gradients=gradients,
-                micro_batch_id=micro_batch_id,
-                source_stage=source_stage,
-                target_stage=stage,
-                job_id=self._job_id,
-            )
-            elapsed_ms = (time.time() - start) * 1000
+            try:
+                start = time.time()
+                result: BackwardResult = manager.worker.execute_backward(
+                    gradients=gradients,
+                    micro_batch_id=micro_batch_id,
+                    source_stage=source_stage,
+                    target_stage=stage,
+                    job_id=self._job_id,
+                )
+                elapsed_ms = (time.time() - start) * 1000
+                max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
 
-            if result.success:
-                return {
-                    "success": True,
-                    "output_data": result.output_data,
-                    "time_ms": elapsed_ms,
-                }
-            else:
-                return {"success": False, "error": result.error}
+                if not result.success:
+                    return {"success": False, "error": result.error}
 
-        except CommunicationError as e:
-            logger.error(f"Backward error on {worker_id}: {e}")
-            return {"success": False, "error": str(e)}
+                if first_output is None:
+                    first_output = result.output_data
+
+            except CommunicationError as e:
+                logger.error(f"Backward error on {worker_id}: {e}")
+                return {"success": False, "error": str(e)}
+
+        return {"success": True, "output_data": first_output or b"", "time_ms": max_elapsed_ms}
 
     def execute_forward_backward(
         self,
@@ -432,9 +437,7 @@ class PipelineScheduler:
                     break
 
                 if stage in results[mb_id].stage_times:
-                    results[mb_id].stage_times[stage]["backward_ms"] = result.get(
-                        "time_ms", 0.0
-                    )
+                    results[mb_id].stage_times[stage]["backward_ms"] = result.get("time_ms", 0.0)
 
                 gradients = result.get("output_data", b"")
                 results[mb_id].grad_norm = max(
@@ -682,4 +685,3 @@ class PipelineScheduler:
             sync_point_patterns=sync_patterns,
             peer_endpoints=peer_endpoints,
         )
-

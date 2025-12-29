@@ -110,6 +110,7 @@ def write_sync_events_trace(
     checkpoint_dir: Path,
     scenario_name: str,
     limit: int = 5000,
+    since: float | None = None,
 ) -> None:
     """Fetch sync events from the hub and write a consolidated trace file.
 
@@ -121,16 +122,23 @@ def write_sync_events_trace(
         checkpoint_dir: Base directory for checkpoints.
         scenario_name: Name of the scenario for subdirectory.
         limit: Maximum number of events to fetch.
+        since: Only fetch events after this Unix timestamp (filters stale events).
     """
     logger.info("=" * 50)
     logger.info("SYNC EVENT TRACE")
     logger.info("=" * 50)
 
     try:
+        from distensor.proto import Timestamp
+
         config = ClientConfig(endpoint=hub_endpoint, insecure=True)
         manager = ClientManager(config=config)
 
         request = GetSyncEventsRequest(limit=limit)
+        if since is not None:
+            request.since.CopyFrom(
+                Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9))
+            )
         response = manager.sync.get_sync_events(request)
         events = list(response.events)
 
@@ -147,41 +155,37 @@ def write_sync_events_trace(
         event_type_counts: Counter[str] = Counter()
 
         for event in events:
-            # Extract event type from the oneof field
-            event_type = event.WhichOneof("event")
-            event_type_counts[event_type or "unknown"] += 1
+            # Get event type name from enum
+            from distensor.proto import SyncEventType
 
-            # Calculate duration if present
+            try:
+                event_type_name = SyncEventType.Name(event.event_type)
+            except (ValueError, TypeError):
+                event_type_name = f"type_{event.event_type}"
+            event_type_counts[event_type_name] += 1
+
+            # Calculate duration from Duration proto (seconds + nanos)
             duration_ms = 0.0
-            if event.duration_ns > 0:
-                duration_ms = event.duration_ns / 1e6
+            if event.duration.seconds > 0 or event.duration.nanos > 0:
+                duration_ms = event.duration.seconds * 1000 + event.duration.nanos / 1e6
                 durations_ms.append(duration_ms)
 
             # Track bytes transferred
-            if hasattr(event, "bytes_transferred"):
-                total_bytes += event.bytes_transferred
+            total_bytes += event.tensor_size_bytes
 
             timestamp = event.timestamp.seconds + event.timestamp.nanos / 1e9
 
             event_dict = {
                 "timestamp": timestamp,
-                "event_type": event_type,
+                "event_type": event_type_name,
+                "worker_id": event.worker_id,
                 "source_worker": event.source_worker,
                 "target_worker": event.target_worker,
-                "duration_ns": event.duration_ns,
+                "bytes": event.tensor_size_bytes,
                 "duration_ms": duration_ms,
+                "sync_id": event.sync_id,
+                "participants": list(event.participants),
             }
-
-            # Add event-specific data
-            if event_type == "allreduce":
-                event_dict["bytes"] = event.allreduce.bytes_transferred
-                total_bytes += event.allreduce.bytes_transferred
-            elif event_type == "pp_send":
-                event_dict["bytes"] = event.pp_send.bytes_transferred
-                total_bytes += event.pp_send.bytes_transferred
-            elif event_type == "pp_recv":
-                event_dict["bytes"] = event.pp_recv.bytes_transferred
-                total_bytes += event.pp_recv.bytes_transferred
 
             event_dicts.append(event_dict)
 
@@ -362,7 +366,10 @@ class SandboxOrchestrator:
             gradient_accumulation_steps=1,
         )
 
-        # 8. Run training
+        # 8. Run training - record start time for event filtering
+        import time
+
+        training_start_time = time.time()
         result = trainer.fit(loader, epochs=epochs)
 
         logger.info(
@@ -377,11 +384,12 @@ class SandboxOrchestrator:
             num_shards = len(manifest.shard_files) if manifest.shard_files else 0
             logger.info(f"Saved checkpoint to {ckpt_path}: {num_shards} shards")
 
-        # 10. Write sync events trace for observability
+        # 10. Write sync events trace for observability (only events from this run)
         write_sync_events_trace(
             hub_endpoint=self.hub_endpoint,
             checkpoint_dir=self.checkpoint_dir,
             scenario_name=scenario_name,
+            since=training_start_time,
         )
 
         return result
