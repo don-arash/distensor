@@ -4,6 +4,10 @@ alwaysApply: true
 
 # disTensor Python Guidelines
 
+## Implementation Guardrails
+**ALL CODE MUST BE PRODUCTION-READY: NO SIMULATIONS, PLACEHOLDERS, OR ASSUMPTIONS PERMITTED.**
+All implementations must reflect the actual requirements and behaviors encountered in real-world deployment. Avoid shortcuts, stubs, mocks, or simulated logic. Write only robust, realistic, and thoroughly validated code suitable for mission-critical environments.
+
 ## Build & Environment
 0. Use `make` targets to run/check/format/test. See `Makefile` for available commands.
 1. Development is inside `.venv`. Use `uv` for package management and running tests.
@@ -43,5 +47,5 @@ alwaysApply: true
 
 ## Testing
 23. Tests live in `tests/` mirroring the source structure.
-24. Use `make test` to run the full suite, `make test-fast` for quick checks.
+24. Use `make test` to run the full suite.
 25. Test names should clearly describe the behavior being tested.

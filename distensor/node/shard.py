@@ -105,7 +105,8 @@ class ModelShard:
             metadata=metadata,
             device="cuda:0",
             tp_executor=executor,
-            sync_point_patterns=["layers.*.self_attn.o_proj"],
+            sync_point_patterns=["layers.*.self_attn.o_proj"],  # Row-parallel (AllReduce)
+            allgather_point_patterns=["layers.*.mlp.fc1"],       # Column-parallel (AllGather)
         )
     """
 
@@ -115,6 +116,7 @@ class ModelShard:
         device: str = "cpu",
         tp_executor: TPSyncExecutor | None = None,
         sync_point_patterns: list[str] | None = None,
+        allgather_point_patterns: list[str] | None = None,
         optimizer_spec: OptimizerSpec | None = None,
         dp_sync_config: DPSyncConfig | None = None,
     ) -> None:
@@ -123,8 +125,9 @@ class ModelShard:
         Args:
             metadata: Shard metadata.
             device: Device to place the shard on.
-            tp_executor: Optional TPSyncExecutor for TP AllReduce during forward.
-            sync_point_patterns: Layer name patterns requiring TP sync.
+            tp_executor: Optional TPSyncExecutor for TP AllReduce/AllGather during forward.
+            sync_point_patterns: Layer name patterns requiring TP AllReduce.
+            allgather_point_patterns: Layer name patterns requiring TP AllGather.
             optimizer_spec: Optimizer configuration for local updates.
             dp_sync_config: DP sync configuration for gradient averaging.
         """
@@ -144,6 +147,7 @@ class ModelShard:
         # TP sync configuration
         self._tp_executor = tp_executor
         self._sync_patterns = sync_point_patterns or []
+        self._allgather_patterns = allgather_point_patterns or []
 
         # Activation storage for backward pass
         self._saved_activations: dict[int, Tensor] = {}  # micro_batch_id -> input
@@ -456,7 +460,7 @@ class ModelShard:
         return buffer.getvalue()
 
     def _matches_sync_pattern(self, layer_name: str) -> bool:
-        """Check if a layer matches any TP sync point pattern.
+        """Check if a layer matches any TP sync point pattern (AllReduce).
 
         Uses glob-style pattern matching from tp_sync module.
 
@@ -472,11 +476,29 @@ class ModelShard:
 
         return any(_matches_layer(layer_name, p) for p in self._sync_patterns)
 
+    def _matches_allgather_pattern(self, layer_name: str) -> bool:
+        """Check if a layer matches any TP AllGather point pattern.
+
+        Used for column-parallel layers (Shard dim=0) that produce sharded outputs.
+
+        Args:
+            layer_name: Name of the layer to check.
+
+        Returns:
+            True if the layer requires TP AllGather.
+        """
+        if not self._allgather_patterns:
+            return False
+        from distensor.sync.tp_sync import _matches_layer
+
+        return any(_matches_layer(layer_name, p) for p in self._allgather_patterns)
+
     def _forward_with_tp_sync(self, x: Tensor, micro_batch_id: int) -> Tensor:
         """Execute forward pass with TP sync at detected sync points.
 
-        Iterates through child modules, executing each layer and performing
-        TP AllReduce after layers that match sync point patterns.
+        Iterates through child modules, executing each layer and performing:
+        - TP AllReduce after row-parallel layers (Shard dim=1)
+        - TP AllGather after column-parallel layers (Shard dim=0)
 
         Args:
             x: Input tensor.
@@ -491,19 +513,28 @@ class ModelShard:
         # For non-container modules, execute directly with sync after
         if not isinstance(self._module, (nn.Sequential, nn.ModuleList)):
             output = self._module(x)
-            # Check if the module itself is a sync point
-            if self._tp_executor and self._matches_sync_pattern(self._module.__class__.__name__):
-                sync_id = f"tp_mb{micro_batch_id}_root"
-                output = self._tp_executor.allreduce(output, sync_id=sync_id)
+            layer_name = self._module.__class__.__name__
+            if self._tp_executor:
+                if self._matches_sync_pattern(layer_name):
+                    sync_id = f"tp_mb{micro_batch_id}_root"
+                    output = self._tp_executor.allreduce(output, sync_id=sync_id)
+                elif self._matches_allgather_pattern(layer_name):
+                    sync_id = f"tp_ag_mb{micro_batch_id}_root"
+                    output = self._tp_executor.allgather(output, gather_dim=-1, sync_id=sync_id)
             return output
 
         # For Sequential/ModuleList, iterate through layers
         for name, layer in self._module.named_children():
             x = layer(x)
-            if self._tp_executor and self._matches_sync_pattern(name):
-                sync_id = f"tp_mb{micro_batch_id}_{name}"
-                logger.debug(f"TP sync at layer {name}, sync_id={sync_id}")
-                x = self._tp_executor.allreduce(x, sync_id=sync_id)
+            if self._tp_executor:
+                if self._matches_sync_pattern(name):
+                    sync_id = f"tp_mb{micro_batch_id}_{name}"
+                    logger.debug(f"TP AllReduce at layer {name}, sync_id={sync_id}")
+                    x = self._tp_executor.allreduce(x, sync_id=sync_id)
+                elif self._matches_allgather_pattern(name):
+                    sync_id = f"tp_ag_mb{micro_batch_id}_{name}"
+                    logger.debug(f"TP AllGather at layer {name}, sync_id={sync_id}")
+                    x = self._tp_executor.allgather(x, gather_dim=-1, sync_id=sync_id)
 
         return x
 
@@ -546,7 +577,7 @@ class ModelShard:
         self._saved_activations[micro_batch_id] = input_tensor
 
         # Forward pass - with TP sync if configured
-        if self._tp_executor and self._sync_patterns:
+        if self._tp_executor and (self._sync_patterns or self._allgather_patterns):
             output = self._forward_with_tp_sync(input_tensor, micro_batch_id)
         else:
             output = self._module(input_tensor)

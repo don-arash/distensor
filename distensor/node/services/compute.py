@@ -172,9 +172,11 @@ class ComputeServiceImpl(WorkerServiceServicer):
             # Parse TP sync config and create executor if enabled
             tp_executor = None
             sync_patterns: list[str] = []
+            allgather_patterns: list[str] = []
             if request.HasField("tp_sync_config") and request.tp_sync_config.enabled:
                 tp_config = request.tp_sync_config
                 sync_patterns = list(tp_config.sync_point_patterns)
+                allgather_patterns = list(tp_config.allgather_point_patterns)
 
                 # Create P2P managers for TP peers
                 p2p_managers: dict[int, ClientManager] = {}
@@ -217,7 +219,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 )
                 logger.info(
                     f"TP sync enabled: rank={tp_config.tp_rank}/{tp_config.tp_degree}, "
-                    f"peers={list(p2p_managers.keys())}, patterns={sync_patterns}"
+                    f"peers={list(p2p_managers.keys())}, allreduce={sync_patterns}, "
+                    f"allgather={allgather_patterns}"
                 )
 
             shard = ModelShard(
@@ -227,6 +230,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 dp_sync_config=dp_sync_config,
                 tp_executor=tp_executor,
                 sync_point_patterns=sync_patterns,
+                allgather_point_patterns=allgather_patterns,
             )
 
             if request.model_state:

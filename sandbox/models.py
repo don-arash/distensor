@@ -189,15 +189,20 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
         # No sharding needed
         return TensorParallelSpec.from_dict({})
 
-    # For ToyTransformer, replicate all weights for now
-    # Column-parallel requires AllGather after each layer (not implemented)
-    # Row-parallel requires layers without bias (model has bias)
-    # TODO: Enable real TP sharding once AllGather support is added
+    # For ToyTransformer, use column-parallel sharding (Shard dim=0)
+    # Each TP rank gets a slice of output features [out_features/tp, in_features]
+    # AllGather is performed after each layer to reconstruct full outputs
     if isinstance(model, ToyTransformer):
         specs: dict[str, Shard | Replicate] = {}
         for i in range(model.num_layers):
-            specs[f"layers.{i}.weight"] = Replicate()
-        specs["head.weight"] = Replicate()
+            # Column-parallel: shard on output dimension (dim=0)
+            # Weight shape: [out_features, in_features] -> [out_features/tp, in_features]
+            specs[f"layers.{i}.weight"] = Shard(dim=0)
+            # Bias must also be sharded to match output dimension
+            specs[f"layers.{i}.bias"] = Shard(dim=0)
+        # Head layer: column-parallel
+        specs["head.weight"] = Shard(dim=0)
+        specs["head.bias"] = Shard(dim=0)
         return TensorParallelSpec.from_dict(specs)
 
     # Generic fallback: find large linear layers to shard

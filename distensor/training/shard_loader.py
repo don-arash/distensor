@@ -160,12 +160,19 @@ class ShardLoader:
 
         # Get sync point patterns from TP spec
         sync_patterns: list[str] = []
+        allgather_patterns: list[str] = []
         if self._tp_spec:
-            from distensor.sync.tp_sync import detect_tp_sync_points
+            from distensor.sync.tp_sync import (
+                detect_tp_allgather_points,
+                detect_tp_sync_points,
+            )
 
             sync_points = detect_tp_sync_points(self._tp_spec)
             # Sanitize patterns to match module names (dots replaced with underscores)
             sync_patterns = [sp.layer_name.replace(".", "_") for sp in sync_points]
+
+            allgather_points = detect_tp_allgather_points(self._tp_spec)
+            allgather_patterns = [ap.layer_name.replace(".", "_") for ap in allgather_points]
 
         return TPSyncConfig(
             enabled=True,
@@ -174,6 +181,7 @@ class ShardLoader:
             dp_rank=pos.dp_rank,
             pp_stage=pos.pp_stage,
             sync_point_patterns=sync_patterns,
+            allgather_point_patterns=allgather_patterns,
             peer_endpoints=peer_endpoints,
         )
 
