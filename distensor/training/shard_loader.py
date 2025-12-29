@@ -3,13 +3,14 @@
 Provides utilities for distributing model subgraphs to workers with:
 - State dict serialization (not full module pickling)
 - Arbitrary model subgraph support
-- TP sharding integration
+- TP sharding integration (real weight sharding for nn.Linear)
 - Checksum validation
 - Streaming support for large models
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import logging
@@ -20,6 +21,7 @@ import torch
 import torch.nn as nn
 
 from distensor.core.exceptions import ConfigurationError
+from distensor.nn.sharding import Replicate, Shard
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -218,12 +220,200 @@ class ShardLoader:
             peer_endpoints=peer_endpoints,
         )
 
+    def _shard_module_for_tp_rank(
+        self,
+        module: nn.Module,
+        tp_rank: int,
+        tp_degree: int,
+    ) -> nn.Module:
+        """Create a TP-sharded copy of a module for a specific tp_rank.
+
+        Applies TensorParallelSpec to shard nn.Linear layers:
+        - Shard(dim=0) → column-parallel: split out_features, bias split if present
+        - Shard(dim=1) → row-parallel: split in_features, bias must be absent
+
+        Args:
+            module: The module to shard (typically nn.Sequential of stage layers).
+            tp_rank: This worker's TP rank (0 to tp_degree-1).
+            tp_degree: Total TP degree.
+
+        Returns:
+            A new module with sharded nn.Linear layers.
+
+        Raises:
+            ConfigurationError: If sharding constraints are violated.
+        """
+        if self._tp_spec is None or tp_degree <= 1:
+            return module
+
+        # Deep copy so we don't mutate the original
+        sharded_module = copy.deepcopy(module)
+
+        # Walk through all named modules and shard nn.Linear where TensorParallelSpec applies
+        for name, submodule in list(sharded_module.named_modules()):
+            if not isinstance(submodule, nn.Linear):
+                continue
+
+            # Try to find matching spec for this layer's weight
+            # The module name in Sequential uses underscores, but spec uses dots
+            # Try both the raw name and with dots restored
+            weight_name_underscore = f"{name}.weight" if name else "weight"
+            weight_name_dot = weight_name_underscore.replace("_", ".")
+
+            spec = self._tp_spec.get_spec_for_param(weight_name_dot)
+            if spec is None:
+                spec = self._tp_spec.get_spec_for_param(weight_name_underscore)
+            if spec is None:
+                # No sharding spec for this layer - leave as replicated
+                continue
+
+            if isinstance(spec, Replicate):
+                # Explicitly replicated - no sharding needed
+                continue
+
+            if isinstance(spec, Shard):
+                sharded_linear = self._shard_linear(
+                    submodule, spec.dim, tp_rank, tp_degree, weight_name_dot
+                )
+                # Replace the submodule in the parent
+                self._replace_submodule(sharded_module, name, sharded_linear)
+
+        return sharded_module
+
+    def _shard_linear(
+        self,
+        linear: nn.Linear,
+        shard_dim: int,
+        tp_rank: int,
+        tp_degree: int,
+        param_name: str,
+    ) -> nn.Linear:
+        """Shard a single nn.Linear layer.
+
+        Args:
+            linear: The linear layer to shard.
+            shard_dim: Dimension to shard (0=column-parallel, 1=row-parallel).
+            tp_rank: This worker's TP rank.
+            tp_degree: Total TP degree.
+            param_name: Parameter name for error messages.
+
+        Returns:
+            New nn.Linear with sharded weights.
+
+        Raises:
+            ConfigurationError: If sharding constraints are violated.
+        """
+        weight = linear.weight  # shape: [out_features, in_features]
+        has_bias = linear.bias is not None
+
+        if shard_dim == 0:
+            # Column-parallel: shard along out_features (dim 0 of weight)
+            out_features = weight.size(0)
+            if out_features % tp_degree != 0:
+                raise ConfigurationError(
+                    f"Column-parallel sharding: out_features ({out_features}) must be "
+                    f"divisible by tp_degree ({tp_degree}) for {param_name}",
+                    {"out_features": out_features, "tp_degree": tp_degree},
+                )
+            shard_size = out_features // tp_degree
+            start = tp_rank * shard_size
+            end = start + shard_size
+
+            # Create new Linear with reduced out_features
+            new_linear = nn.Linear(
+                linear.in_features,
+                shard_size,
+                bias=has_bias,
+                device=weight.device,
+                dtype=weight.dtype,
+            )
+            # Copy sharded weight
+            with torch.no_grad():
+                new_linear.weight.copy_(weight[start:end, :])
+                if has_bias:
+                    new_linear.bias.copy_(linear.bias[start:end])
+
+            return new_linear
+
+        elif shard_dim == 1:
+            # Row-parallel: shard along in_features (dim 1 of weight)
+            if has_bias:
+                raise ConfigurationError(
+                    f"Row-parallel sharding (Shard(dim=1)) requires bias=False for {param_name}. "
+                    "Row-parallel layers produce partial sums that are allreduced, so bias must "
+                    "be added only after allreduce (typically in the next layer or explicitly).",
+                    {"param_name": param_name},
+                )
+
+            in_features = weight.size(1)
+            if in_features % tp_degree != 0:
+                raise ConfigurationError(
+                    f"Row-parallel sharding: in_features ({in_features}) must be "
+                    f"divisible by tp_degree ({tp_degree}) for {param_name}",
+                    {"in_features": in_features, "tp_degree": tp_degree},
+                )
+            shard_size = in_features // tp_degree
+            start = tp_rank * shard_size
+            end = start + shard_size
+
+            # Create new Linear with reduced in_features
+            new_linear = nn.Linear(
+                shard_size,
+                linear.out_features,
+                bias=False,
+                device=weight.device,
+                dtype=weight.dtype,
+            )
+            # Copy sharded weight
+            with torch.no_grad():
+                new_linear.weight.copy_(weight[:, start:end])
+
+            return new_linear
+
+        else:
+            raise ConfigurationError(
+                f"Invalid shard dimension {shard_dim} for nn.Linear (must be 0 or 1)",
+                {"shard_dim": shard_dim, "param_name": param_name},
+            )
+
+    def _replace_submodule(
+        self,
+        root: nn.Module,
+        name: str,
+        new_module: nn.Module,
+    ) -> None:
+        """Replace a named submodule in a module tree.
+
+        Args:
+            root: Root module to modify.
+            name: Dotted/underscored name of submodule to replace.
+            new_module: New module to insert.
+        """
+        if not name:
+            # Edge case: replacing root itself (not supported here)
+            return
+
+        parts = name.split("_") if "_" in name else name.split(".")
+        parent = root
+        for part in parts[:-1]:
+            parent = parent[int(part)] if part.isdigit() else getattr(parent, part)
+
+        final_name = parts[-1]
+        if final_name.isdigit():
+            parent[int(final_name)] = new_module
+        else:
+            setattr(parent, final_name, new_module)
+
     def load_shards(
         self,
         stage_mapping: dict[int, Sequence[str]],
         optimizer_config: OptimizerConfig | None = None,
     ) -> ShardLoadResult:
         """Load model shards onto workers.
+
+        When tp_degree > 1 and a TensorParallelSpec is provided, each TP rank
+        receives a different sharded version of nn.Linear layers according to
+        the spec.
 
         Args:
             stage_mapping: Dict mapping stage_id to list of module names.
@@ -235,34 +425,86 @@ class ShardLoader:
         from distensor.proto import JobId, LoadShardRequest
 
         result = ShardLoadResult()
+        tp_degree = self._topology.tp_degree
 
         for stage_id in sorted(stage_mapping.keys()):
             module_names = list(stage_mapping[stage_id])
 
-            # Extract and serialize stage module
+            # Extract base stage module (unsharded)
             try:
                 stage_module, leaf_names = self._extract_stage_module(module_names)
-                blob, checksum = self._serialize_module(stage_module)
             except Exception as e:
                 result.success = False
-                result.errors.append(f"Stage {stage_id}: Failed to extract/serialize: {e}")
+                result.errors.append(f"Stage {stage_id}: Failed to extract: {e}")
                 continue
 
-            # Build metadata
+            # Build metadata (using unsharded module for counts)
             param_count = sum(1 for _ in stage_module.parameters())
+            is_first = stage_id == 0
+            is_last = stage_id == (self._topology.pp_degree - 1)
+
+            # Build per-tp_rank sharded modules when TP is enabled
+            # Cache (stage_id, tp_rank) -> (blob, checksum) to avoid re-serializing
+            tp_blobs: dict[int, tuple[bytes, str]] = {}
+
+            if tp_degree > 1 and self._tp_spec is not None:
+                # Validate TP sharding constraints for this stage
+                param_shapes = {
+                    name: tuple(p.shape)
+                    for name, p in stage_module.named_parameters()
+                }
+                errors = self._tp_spec.validate_against_params(param_shapes, tp_degree)
+                if errors:
+                    result.success = False
+                    result.errors.extend(
+                        [f"Stage {stage_id} TP validation: {e}" for e in errors]
+                    )
+                    continue
+
+                # Build sharded module for each tp_rank
+                for tp_rank in range(tp_degree):
+                    try:
+                        sharded = self._shard_module_for_tp_rank(
+                            stage_module, tp_rank, tp_degree
+                        )
+                        blob, checksum = self._serialize_module(sharded)
+                        tp_blobs[tp_rank] = (blob, checksum)
+                    except ConfigurationError:
+                        raise
+                    except Exception as e:
+                        result.success = False
+                        result.errors.append(
+                            f"Stage {stage_id} tp_rank {tp_rank}: Failed to shard: {e}"
+                        )
+                        break
+                if not result.success:
+                    continue
+            else:
+                # No TP sharding - all workers get the same blob
+                try:
+                    blob, checksum = self._serialize_module(stage_module)
+                    for tp_rank in range(tp_degree):
+                        tp_blobs[tp_rank] = (blob, checksum)
+                except Exception as e:
+                    result.success = False
+                    result.errors.append(f"Stage {stage_id}: Failed to serialize: {e}")
+                    continue
+
+            # Record metadata (use first blob size for metadata)
+            first_blob, first_checksum = tp_blobs[0]
             metadata = ShardMetadata(
                 job_id=self._job_id,
                 stage_id=stage_id,
                 module_names=leaf_names,
                 param_count=param_count,
-                size_bytes=len(blob),
-                checksum=checksum,
-                is_first_stage=stage_id == 0,
-                is_last_stage=stage_id == (self._topology.pp_degree - 1),
+                size_bytes=len(first_blob),
+                checksum=first_checksum,
+                is_first_stage=is_first,
+                is_last_stage=is_last,
             )
             result.metadata.append(metadata)
 
-            # Send to workers at this stage
+            # Send to workers at this stage (each tp_rank gets its own blob)
             for pos in self._topology.positions:
                 if pos.pp_stage != stage_id:
                     continue
@@ -272,18 +514,20 @@ class ShardLoader:
                     result.errors.append(f"No client for worker {pos.node_id}")
                     continue
 
+                blob, checksum = tp_blobs[pos.tp_rank]
+
                 try:
                     request = LoadShardRequest(
                         job_id=JobId(uuid=self._job_id),
                         stage_id=stage_id,
                         layer_names=leaf_names,
                         model_state=blob,
-                        is_first_stage=metadata.is_first_stage,
-                        is_last_stage=metadata.is_last_stage,
+                        is_first_stage=is_first,
+                        is_last_stage=is_last,
                         dp_rank=pos.dp_rank,
                         dp_degree=self._topology.dp_degree,
                         tp_rank=pos.tp_rank,
-                        tp_degree=self._topology.tp_degree,
+                        tp_degree=tp_degree,
                     )
                     if optimizer_config is not None:
                         request.optimizer_config.CopyFrom(optimizer_config)
@@ -304,7 +548,8 @@ class ShardLoader:
 
                     logger.debug(
                         f"Loaded shard to {pos.node_id}: stage={stage_id}, "
-                        f"size={len(blob)/1024:.1f}KB, checksum={checksum[:8]}"
+                        f"tp_rank={pos.tp_rank}, size={len(blob)/1024:.1f}KB, "
+                        f"checksum={checksum[:8]}"
                     )
 
                 except Exception as e:
@@ -312,9 +557,10 @@ class ShardLoader:
                     result.errors.append(f"Worker {pos.node_id}: {e}")
 
         if result.success and result.shards_loaded > 0:
+            tp_info = f" (TP degree={tp_degree})" if tp_degree > 1 else ""
             logger.info(
                 f"Loaded {result.shards_loaded} shards, "
-                f"{result.total_bytes/1024:.1f}KB total"
+                f"{result.total_bytes/1024:.1f}KB total{tp_info}"
             )
 
         return result

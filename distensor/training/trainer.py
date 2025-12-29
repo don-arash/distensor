@@ -365,16 +365,18 @@ class Trainer:
                 )
             )
 
-        # Create pipeline scheduler
+        # Create pipeline scheduler for dp_rank=0
+        # The scheduler is scoped to a single dp_rank to avoid mixing DP/TP workers
         self._scheduler = PipelineScheduler(
             topology=self._topology,
             client_managers=self._client_managers,
             job_id=self._job_id,
+            dp_rank=0,  # TODO: support multiple dp_rank schedulers for true DP
         )
 
         logger.info(
             f"Trainer setup complete: workers={len(self._client_managers)}, "
-            f"stages={self._scheduler.num_stages}"
+            f"stages={self._scheduler.num_stages}, dp_rank={self._scheduler.dp_rank}"
         )
 
     def _load_model_shards(self) -> None:

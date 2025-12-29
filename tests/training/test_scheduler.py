@@ -136,29 +136,32 @@ class TestPipelineScheduler(absltest.TestCase):
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            dp_rank=0,
             schedule_type="1f1b",
         )
 
         self.assertEqual(scheduler.num_stages, 2)
         self.assertEqual(scheduler._schedule_type, ScheduleType.ONE_F_ONE_B)
+        self.assertEqual(scheduler.dp_rank, 0)
+        self.assertEqual(scheduler.tp_degree, 1)
 
-    def test_get_workers_at_stage(self):
-        """Test getting workers at a specific stage."""
-        topology = MockTopology(pp=2, dp=2)
+    def test_get_worker(self):
+        """Test getting worker for (pp_stage, tp_rank)."""
+        topology = MockTopology(pp=2, dp=1, tp=2)
         client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
 
         scheduler = PipelineScheduler(
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            dp_rank=0,
         )
 
-        # Each stage should have dp workers
-        stage_0_workers = scheduler._get_workers_at_stage(0)
-        stage_1_workers = scheduler._get_workers_at_stage(1)
-
-        self.assertEqual(len(stage_0_workers), 2)  # dp=2
-        self.assertEqual(len(stage_1_workers), 2)
+        # Check we can get workers by (pp_stage, tp_rank)
+        self.assertEqual(scheduler._get_worker(0, 0), "worker_0")
+        self.assertEqual(scheduler._get_worker(0, 1), "worker_1")
+        self.assertEqual(scheduler._get_worker(1, 0), "worker_2")
+        self.assertEqual(scheduler._get_worker(1, 1), "worker_3")
 
     def test_reset_stats(self):
         """Test resetting scheduler stats."""
@@ -169,6 +172,7 @@ class TestPipelineScheduler(absltest.TestCase):
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            dp_rank=0,
         )
 
         # Modify stats
@@ -190,6 +194,7 @@ class TestPipelineScheduler(absltest.TestCase):
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            dp_rank=0,
         )
 
         micro_batches = [torch.randn(4, 10), torch.randn(4, 10)]

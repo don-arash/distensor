@@ -2,6 +2,9 @@
 
 Implements pipeline parallel schedules (1F1B, GPipe) that coordinate
 forward and backward passes across workers at different pipeline stages.
+
+The scheduler is scoped to a single dp_rank and routes activations/gradients
+per tp_rank across PP stage boundaries for TP-sharded models.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from distensor.core.exceptions import CommunicationError
+from distensor.core.exceptions import CommunicationError, ConfigurationError
 from distensor.data.streaming import serialize_tensor
 from distensor.training.loss import LossConfig  # noqa: TC001
 
@@ -21,8 +24,6 @@ if TYPE_CHECKING:
 
     from distensor.comm import BackwardResult, ClientManager, ForwardResult
     from distensor.hub.registry.topology import TopologyAssignment
-    from distensor.nn.sharding import TensorParallelSpec
-    from distensor.node.config import TPSyncConfig
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +103,17 @@ class PipelineScheduler:
     handling activation transfers between stages and loss computation
     at the final stage.
 
+    The scheduler is scoped to a single dp_rank. For TP-sharded models,
+    activations/gradients are routed per tp_rank across PP stage boundaries:
+    - Stage 0: input is replicated to all TP ranks
+    - Stage >0: each tp_rank receives its corresponding activation shard
+    - Last stage: requires replicated outputs across TP ranks for loss
+
     Args:
         topology: Topology assignment with worker positions.
         client_managers: Dict mapping worker_id to ClientManager.
         job_id: Job ID for requests.
+        dp_rank: Data parallel rank this scheduler operates for.
         schedule_type: Pipeline schedule type (default: 1F1B).
 
     Example:
@@ -113,6 +121,7 @@ class PipelineScheduler:
         ...     topology=topology,
         ...     client_managers=worker_clients,
         ...     job_id="job-123",
+        ...     dp_rank=0,
         ...     schedule_type="1f1b",
         ... )
         >>> results = scheduler.execute_forward_backward(
@@ -126,30 +135,41 @@ class PipelineScheduler:
         topology: TopologyAssignment,
         client_managers: dict[str, ClientManager],
         job_id: str,
+        dp_rank: int = 0,
         schedule_type: str | ScheduleType = ScheduleType.ONE_F_ONE_B,
     ) -> None:
         self._topology = topology
         self._client_managers = client_managers
         self._job_id = job_id
+        self._dp_rank = dp_rank
         self._schedule_type = (
             ScheduleType(schedule_type) if isinstance(schedule_type, str) else schedule_type
         )
         self._stats = SchedulerStats()
 
-        # Build stage-to-workers mapping
-        self._workers_by_stage: dict[int, list[str]] = {}
-        for pos in topology.positions:
-            stage = pos.pp_stage
-            if stage not in self._workers_by_stage:
-                self._workers_by_stage[stage] = []
-            self._workers_by_stage[stage].append(pos.node_id)
-
         self._num_stages = topology.pp_degree
+        self._tp_degree = topology.tp_degree
+
+        # Build worker lookup keyed by (pp_stage, tp_rank) for this dp_rank only
+        # This ensures we never accidentally mix workers from different dp_ranks
+        self._workers: dict[tuple[int, int], str] = {}  # (pp_stage, tp_rank) -> worker_id
+        for pos in topology.positions:
+            if pos.dp_rank == dp_rank:
+                key = (pos.pp_stage, pos.tp_rank)
+                self._workers[key] = pos.node_id
+
+        # Validate we have all expected workers
+        for stage in range(self._num_stages):
+            for tp_rank in range(self._tp_degree):
+                if (stage, tp_rank) not in self._workers:
+                    raise ConfigurationError(
+                        f"Missing worker for dp_rank={dp_rank}, pp_stage={stage}, tp_rank={tp_rank}",
+                        {"dp_rank": dp_rank, "pp_stage": stage, "tp_rank": tp_rank},
+                    )
 
         logger.info(
-            f"PipelineScheduler initialized: stages={self._num_stages}, "
-            f"schedule={self._schedule_type.value}, "
-            f"workers_per_stage={[len(self._workers_by_stage.get(s, [])) for s in range(self._num_stages)]}"
+            f"PipelineScheduler initialized: dp_rank={dp_rank}, stages={self._num_stages}, "
+            f"tp_degree={self._tp_degree}, schedule={self._schedule_type.value}"
         )
 
     @property
@@ -162,34 +182,56 @@ class PipelineScheduler:
         """Get number of pipeline stages."""
         return self._num_stages
 
-    def _get_workers_at_stage(self, stage: int) -> list[str]:
-        """Get worker IDs at a specific stage."""
-        return self._workers_by_stage.get(stage, [])
+    @property
+    def tp_degree(self) -> int:
+        """Get tensor parallel degree."""
+        return self._tp_degree
+
+    @property
+    def dp_rank(self) -> int:
+        """Get the data parallel rank this scheduler operates for."""
+        return self._dp_rank
+
+    def _get_worker(self, pp_stage: int, tp_rank: int) -> str:
+        """Get worker ID for a specific (pp_stage, tp_rank) in this dp_rank."""
+        return self._workers[(pp_stage, tp_rank)]
+
+    def _get_manager(self, pp_stage: int, tp_rank: int) -> ClientManager:
+        """Get ClientManager for a specific (pp_stage, tp_rank)."""
+        worker_id = self._get_worker(pp_stage, tp_rank)
+        manager = self._client_managers.get(worker_id)
+        if manager is None:
+            raise ConfigurationError(
+                f"No client manager for worker {worker_id}",
+                {"worker_id": worker_id, "pp_stage": pp_stage, "tp_rank": tp_rank},
+            )
+        return manager
 
     def _execute_forward_on_stage(
         self,
         stage: int,
-        activations: bytes,
+        activations_by_tp: dict[int, bytes],
         labels: bytes | None,
         micro_batch_id: int,
         loss_config: LossConfig | None = None,
     ) -> dict[str, Any]:
-        """Execute forward pass on all workers at a stage.
+        """Execute forward pass on all TP workers at a stage.
+
+        For TP-sharded models:
+        - Stage 0: input is replicated (activations_by_tp may have same data for all)
+        - Stage >0: each tp_rank gets its corresponding activation shard
+        - Last stage: validates replicated outputs across TP ranks
 
         Args:
             stage: Pipeline stage.
-            activations: Serialized input activations.
+            activations_by_tp: Dict mapping tp_rank -> serialized activations.
             labels: Serialized labels (only for last stage).
             micro_batch_id: Micro-batch identifier.
             loss_config: Loss configuration (only for last stage).
 
         Returns:
-            Dict with output_data, loss, success, and timing.
+            Dict with outputs_by_tp (dict[int, bytes]), loss, success, and timing.
         """
-        workers = self._get_workers_at_stage(stage)
-        if not workers:
-            return {"success": False, "error": f"No workers at stage {stage}"}
-
         source_stage = stage - 1 if stage > 0 else -1
         is_last_stage = stage == self._num_stages - 1
 
@@ -211,16 +253,15 @@ class PipelineScheduler:
             if loss_config.custom_params:
                 loss_config_proto.custom_params_json = json.dumps(loss_config.custom_params)
 
-        # Execute on all workers at this stage (DP/TP replicas)
-        # Use the first successful output for pipeline transfer (replicas should be equivalent).
-        first_output: bytes | None = None
-        first_loss: float = 0.0
+        # Execute on each TP worker at this stage
+        outputs_by_tp: dict[int, bytes] = {}
+        losses_by_tp: dict[int, float] = {}
         max_elapsed_ms = 0.0
 
-        for worker_id in workers:
-            manager = self._client_managers.get(worker_id)
-            if manager is None:
-                return {"success": False, "error": f"No client for worker {worker_id}"}
+        for tp_rank in range(self._tp_degree):
+            activations = activations_by_tp.get(tp_rank, b"")
+            manager = self._get_manager(stage, tp_rank)
+            worker_id = self._get_worker(stage, tp_rank)
 
             try:
                 start = time.time()
@@ -237,52 +278,71 @@ class PipelineScheduler:
                 max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
 
                 if not result.success:
-                    return {"success": False, "error": result.error}
+                    return {"success": False, "error": f"{worker_id}: {result.error}"}
 
-                if first_output is None:
-                    first_output = result.output_data
-                    first_loss = result.loss
+                outputs_by_tp[tp_rank] = result.output_data
+                if is_last_stage:
+                    losses_by_tp[tp_rank] = result.loss
 
             except CommunicationError as e:
                 logger.error(f"Forward error on {worker_id}: {e}")
                 return {"success": False, "error": str(e)}
 
+        # For last stage with TP > 1, validate replicated loss invariant
+        final_loss = 0.0
+        if is_last_stage and self._tp_degree > 1:
+            loss_values = list(losses_by_tp.values())
+            # Allow small numerical differences (1e-5 relative tolerance)
+            ref_loss = loss_values[0]
+            for tp_rank, loss_val in losses_by_tp.items():
+                if abs(loss_val - ref_loss) > 1e-5 * max(abs(ref_loss), 1.0):
+                    raise ConfigurationError(
+                        f"Last stage loss differs across TP ranks: tp_rank={tp_rank} "
+                        f"has loss={loss_val:.6f} vs tp_rank=0 loss={ref_loss:.6f}. "
+                        "This indicates the last stage output is not replicated. "
+                        "Ensure the last layer triggers a TP AllReduce sync (row-parallel "
+                        "with Shard(dim=1)) before loss computation.",
+                        {"losses_by_tp": losses_by_tp},
+                    )
+            final_loss = ref_loss
+        elif is_last_stage:
+            final_loss = losses_by_tp.get(0, 0.0)
+
         return {
             "success": True,
-            "output_data": first_output or b"",
-            "loss": first_loss,
+            "outputs_by_tp": outputs_by_tp,
+            "loss": final_loss,
             "time_ms": max_elapsed_ms,
         }
 
     def _execute_backward_on_stage(
         self,
         stage: int,
-        gradients: bytes,
+        gradients_by_tp: dict[int, bytes],
         micro_batch_id: int,
     ) -> dict[str, Any]:
-        """Execute backward pass on all workers at a stage.
+        """Execute backward pass on all TP workers at a stage.
+
+        For TP-sharded models, each tp_rank receives its corresponding gradient shard.
 
         Args:
             stage: Pipeline stage.
-            gradients: Serialized gradient tensor.
+            gradients_by_tp: Dict mapping tp_rank -> serialized gradients.
             micro_batch_id: Micro-batch identifier.
 
         Returns:
-            Dict with output_data, success, and timing.
+            Dict with outputs_by_tp (dict[int, bytes]), success, and timing.
         """
-        workers = self._get_workers_at_stage(stage)
-        if not workers:
-            return {"success": False, "error": f"No workers at stage {stage}"}
-
         source_stage = stage + 1 if stage < self._num_stages - 1 else -1
 
-        first_output: bytes | None = None
+        outputs_by_tp: dict[int, bytes] = {}
         max_elapsed_ms = 0.0
+        total_grad_norm = 0.0
 
-        for worker_id in workers:
-            manager = self._client_managers.get(worker_id)
-            if manager is None:
-                return {"success": False, "error": f"No client for worker {worker_id}"}
+        for tp_rank in range(self._tp_degree):
+            gradients = gradients_by_tp.get(tp_rank, b"")
+            manager = self._get_manager(stage, tp_rank)
+            worker_id = self._get_worker(stage, tp_rank)
 
             try:
                 start = time.time()
@@ -297,16 +357,22 @@ class PipelineScheduler:
                 max_elapsed_ms = max(max_elapsed_ms, elapsed_ms)
 
                 if not result.success:
-                    return {"success": False, "error": result.error}
+                    return {"success": False, "error": f"{worker_id}: {result.error}"}
 
-                if first_output is None:
-                    first_output = result.output_data
+                outputs_by_tp[tp_rank] = result.output_data
+                # Track max grad norm across TP ranks
+                total_grad_norm = max(total_grad_norm, getattr(result, "grad_norm", 0.0))
 
             except CommunicationError as e:
                 logger.error(f"Backward error on {worker_id}: {e}")
                 return {"success": False, "error": str(e)}
 
-        return {"success": True, "output_data": first_output or b"", "time_ms": max_elapsed_ms}
+        return {
+            "success": True,
+            "outputs_by_tp": outputs_by_tp,
+            "grad_norm": total_grad_norm,
+            "time_ms": max_elapsed_ms,
+        }
 
     def execute_forward_backward(
         self,
@@ -346,6 +412,10 @@ class PipelineScheduler:
     ) -> list[MicroBatchResult]:
         """Execute GPipe schedule: all forwards, then all backwards.
 
+        For TP-sharded models:
+        - Stage 0: replicate input to all TP ranks
+        - Stage >0: route outputs_by_tp from previous stage to matching tp_rank
+
         Args:
             micro_batches: Input tensors.
             labels: Label tensors.
@@ -357,8 +427,9 @@ class PipelineScheduler:
         num_micro_batches = len(micro_batches)
         results: list[MicroBatchResult] = []
 
-        # Storage for intermediate activations
-        stage_outputs: dict[int, dict[int, bytes]] = {}  # stage -> {mb_id -> data}
+        # Storage for intermediate activations per stage, mb, tp_rank
+        # stage_outputs[stage][mb_id] = dict[tp_rank, bytes]
+        stage_outputs: dict[int, dict[int, dict[int, bytes]]] = {}
         losses: dict[int, float] = {}
 
         # Forward pass: all micro-batches through all stages
@@ -367,15 +438,18 @@ class PipelineScheduler:
             stage_times: dict[int, dict[str, float]] = {}
 
             # Serialize input
-            activations = serialize_tensor(micro_batches[mb_id])
+            input_bytes = serialize_tensor(micro_batches[mb_id])
             label_bytes = serialize_tensor(labels[mb_id])
+
+            # Stage 0: replicate input to all TP ranks
+            activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
 
             for stage in range(self._num_stages):
                 is_last = stage == self._num_stages - 1
 
                 result = self._execute_forward_on_stage(
                     stage=stage,
-                    activations=activations,
+                    activations_by_tp=activations_by_tp,
                     labels=label_bytes if is_last else None,
                     micro_batch_id=mb_id,
                     loss_config=loss_config if is_last else None,
@@ -393,41 +467,43 @@ class PipelineScheduler:
 
                 stage_times[stage] = {"forward_ms": result.get("time_ms", 0.0)}
 
-                # Save output for backward pass
+                # Save outputs for backward pass
                 if stage not in stage_outputs:
                     stage_outputs[stage] = {}
-                stage_outputs[stage][mb_id] = result.get("output_data", b"")
+                stage_outputs[stage][mb_id] = result.get("outputs_by_tp", {})
 
-                # Use output as next stage input
-                activations = result.get("output_data", b"")
+                # Use outputs as next stage inputs (routed per tp_rank)
+                activations_by_tp = result.get("outputs_by_tp", {})
 
                 if is_last:
                     losses[mb_id] = result.get("loss", 0.0)
-
-            forward_time_ms = (time.time() - forward_start) * 1000
-
-            # Create partial result (backward times added later)
-            results.append(
-                MicroBatchResult(
-                    micro_batch_id=mb_id,
-                    loss=losses.get(mb_id, 0.0),
-                    forward_time_ms=forward_time_ms,
-                    success=True,
-                    stage_times=stage_times,
+            else:
+                # Only add success result if we didn't break
+                forward_time_ms = (time.time() - forward_start) * 1000
+                results.append(
+                    MicroBatchResult(
+                        micro_batch_id=mb_id,
+                        loss=losses.get(mb_id, 0.0),
+                        forward_time_ms=forward_time_ms,
+                        success=True,
+                        stage_times=stage_times,
+                    )
                 )
-            )
 
         # Backward pass: all micro-batches through all stages (reverse)
         for mb_id in range(num_micro_batches):
+            if not results[mb_id].success:
+                continue
+
             backward_start = time.time()
 
             # Start with empty gradients (loss.backward() already called on last stage)
-            gradients = b""
+            gradients_by_tp = dict.fromkeys(range(self._tp_degree), b"")
 
             for stage in range(self._num_stages - 1, -1, -1):
                 result = self._execute_backward_on_stage(
                     stage=stage,
-                    gradients=gradients,
+                    gradients_by_tp=gradients_by_tp,
                     micro_batch_id=mb_id,
                 )
 
@@ -439,7 +515,7 @@ class PipelineScheduler:
                 if stage in results[mb_id].stage_times:
                     results[mb_id].stage_times[stage]["backward_ms"] = result.get("time_ms", 0.0)
 
-                gradients = result.get("output_data", b"")
+                gradients_by_tp = result.get("outputs_by_tp", {})
                 results[mb_id].grad_norm = max(
                     results[mb_id].grad_norm, result.get("grad_norm", 0.0)
                 )
@@ -467,6 +543,7 @@ class PipelineScheduler:
         """Execute 1F1B schedule: interleaved forward/backward.
 
         More memory-efficient than GPipe as activations are freed earlier.
+        Supports TP-sharded models with per-tp_rank activation routing.
 
         Args:
             micro_batches: Input tensors.
@@ -488,23 +565,27 @@ class PipelineScheduler:
             MicroBatchResult(micro_batch_id=i) for i in range(num_micro_batches)
         ]
 
-        # Track activations per stage per micro-batch
-        activations: dict[int, dict[int, bytes]] = {}  # stage -> {mb_id -> data}
+        # Track activations per stage per micro-batch (TP-sharded)
+        # activations[stage][mb_id] = dict[tp_rank, bytes]
+        activations: dict[int, dict[int, dict[int, bytes]]] = {}
         losses: dict[int, float] = {}
 
         # Warmup phase: fill the pipeline
         warmup_batches = min(num_stages, num_micro_batches)
 
         for mb_id in range(warmup_batches):
-            input_data = serialize_tensor(micro_batches[mb_id])
+            input_bytes = serialize_tensor(micro_batches[mb_id])
             label_bytes = serialize_tensor(labels[mb_id])
+
+            # Stage 0: replicate input to all TP ranks
+            activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
 
             for stage in range(num_stages):
                 is_last = stage == num_stages - 1
 
                 result = self._execute_forward_on_stage(
                     stage=stage,
-                    activations=input_data,
+                    activations_by_tp=activations_by_tp,
                     labels=label_bytes if is_last else None,
                     micro_batch_id=mb_id,
                     loss_config=loss_config if is_last else None,
@@ -518,9 +599,9 @@ class PipelineScheduler:
                 # Save activations
                 if stage not in activations:
                     activations[stage] = {}
-                activations[stage][mb_id] = result.get("output_data", b"")
+                activations[stage][mb_id] = result.get("outputs_by_tp", {})
 
-                input_data = result.get("output_data", b"")
+                activations_by_tp = result.get("outputs_by_tp", {})
 
                 if is_last:
                     losses[mb_id] = result.get("loss", 0.0)
@@ -533,15 +614,18 @@ class PipelineScheduler:
         while backward_mb < num_micro_batches:
             # Forward one micro-batch if we have more
             if forward_mb < num_micro_batches:
-                input_data = serialize_tensor(micro_batches[forward_mb])
+                input_bytes = serialize_tensor(micro_batches[forward_mb])
                 label_bytes = serialize_tensor(labels[forward_mb])
+
+                # Stage 0: replicate input to all TP ranks
+                activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
 
                 for stage in range(num_stages):
                     is_last = stage == num_stages - 1
 
                     result = self._execute_forward_on_stage(
                         stage=stage,
-                        activations=input_data,
+                        activations_by_tp=activations_by_tp,
                         labels=label_bytes if is_last else None,
                         micro_batch_id=forward_mb,
                         loss_config=loss_config if is_last else None,
@@ -553,8 +637,8 @@ class PipelineScheduler:
 
                     if stage not in activations:
                         activations[stage] = {}
-                    activations[stage][forward_mb] = result.get("output_data", b"")
-                    input_data = result.get("output_data", b"")
+                    activations[stage][forward_mb] = result.get("outputs_by_tp", {})
+                    activations_by_tp = result.get("outputs_by_tp", {})
 
                     if is_last:
                         losses[forward_mb] = result.get("loss", 0.0)
@@ -563,11 +647,11 @@ class PipelineScheduler:
                 forward_mb += 1
 
             # Backward one micro-batch
-            gradients = b""
+            gradients_by_tp = dict.fromkeys(range(self._tp_degree), b"")
             for stage in range(num_stages - 1, -1, -1):
                 result = self._execute_backward_on_stage(
                     stage=stage,
-                    gradients=gradients,
+                    gradients_by_tp=gradients_by_tp,
                     micro_batch_id=backward_mb,
                 )
 
@@ -575,7 +659,7 @@ class PipelineScheduler:
                     results[backward_mb].success = False
                     break
 
-                gradients = result.get("output_data", b"")
+                gradients_by_tp = result.get("outputs_by_tp", {})
                 results[backward_mb].grad_norm = max(
                     results[backward_mb].grad_norm, result.get("grad_norm", 0.0)
                 )
@@ -601,87 +685,3 @@ class PipelineScheduler:
     def reset_stats(self) -> None:
         """Reset scheduler statistics."""
         self._stats = SchedulerStats()
-
-    def get_tp_sync_patterns(
-        self,
-        tensor_parallel_spec: TensorParallelSpec | None,
-    ) -> list[str]:
-        """Extract sync point patterns from TensorParallelSpec.
-
-        Uses detect_tp_sync_points() to find layer patterns that require
-        TP AllReduce (row-parallel layers with Shard dim=1).
-
-        Args:
-            tensor_parallel_spec: TensorParallelSpec from DistributedModel.
-
-        Returns:
-            List of layer name patterns requiring TP sync.
-        """
-        if tensor_parallel_spec is None:
-            return []
-
-        from distensor.sync.tp_sync import detect_tp_sync_points
-
-        sync_points = detect_tp_sync_points(tensor_parallel_spec)
-        return [point.layer_name for point in sync_points]
-
-    def build_tp_sync_config_for_worker(
-        self,
-        worker_id: str,
-        tensor_parallel_spec: TensorParallelSpec | None,
-    ) -> TPSyncConfig | None:
-        """Build TPSyncConfig for a specific worker.
-
-        Generates configuration with the worker's TP rank, peer endpoints,
-        and sync point patterns derived from TensorParallelSpec.
-
-        Args:
-            worker_id: ID of the worker to build config for.
-            tensor_parallel_spec: TensorParallelSpec from DistributedModel.
-
-        Returns:
-            TPSyncConfig for the worker, or None if TP is disabled.
-        """
-        from distensor.node.config import TPSyncConfig
-
-        # Find this worker's position
-        worker_position = None
-        for pos in self._topology.positions:
-            if pos.node_id == worker_id:
-                worker_position = pos
-                break
-
-        if worker_position is None:
-            logger.warning(f"Worker {worker_id} not found in topology")
-            return None
-
-        # Check if TP is enabled
-        if self._topology.tp_degree <= 1:
-            return TPSyncConfig(enabled=False)
-
-        # Get sync patterns
-        sync_patterns = self.get_tp_sync_patterns(tensor_parallel_spec)
-
-        # Build peer endpoints for all workers in the same TP group
-        # (same dp_rank and pp_stage, different tp_rank)
-        peer_endpoints: dict[int, str] = {}
-        for pos in self._topology.positions:
-            if (
-                pos.dp_rank == worker_position.dp_rank
-                and pos.pp_stage == worker_position.pp_stage
-                and pos.tp_rank != worker_position.tp_rank
-            ):
-                # Get endpoint from client manager
-                manager = self._client_managers.get(pos.node_id)
-                if manager:
-                    peer_endpoints[pos.tp_rank] = manager.config.endpoint
-
-        return TPSyncConfig(
-            enabled=True,
-            tp_rank=worker_position.tp_rank,
-            tp_degree=self._topology.tp_degree,
-            dp_rank=worker_position.dp_rank,
-            pp_stage=worker_position.pp_stage,
-            sync_point_patterns=sync_patterns,
-            peer_endpoints=peer_endpoints,
-        )
