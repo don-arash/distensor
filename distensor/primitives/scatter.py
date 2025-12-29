@@ -12,6 +12,18 @@ from distensor.primitives.base import BroadcastOp, CollectiveContext, ScatterOp
 from distensor.primitives.topology import NetworkTopology
 
 
+def _require_simulation(*, op_name: str) -> None:
+    """Fail fast for unimplemented distributed execution.
+
+    The primitives package supports single-process simulation via `all_tensors`.
+    Real distributed collectives are implemented in `distensor.sync` using P2P.
+    """
+    raise NotImplementedError(
+        f"{op_name} distributed execution is not implemented in distensor.primitives. "
+        "Provide `all_tensors` for single-process simulation, or use distensor.sync runtime collectives."
+    )
+
+
 class DirectScatter(ScatterOp):
     """Direct Scatter from root to all participants.
 
@@ -53,9 +65,17 @@ class DirectScatter(ScatterOp):
 
         my_rank = kwargs.get("my_rank", 0)
         scatter_dim = kwargs.get("scatter_dim", 0)
+        all_tensors = kwargs.get("all_tensors")
 
-        # Split tensor into n chunks along scatter_dim
-        chunks = torch.chunk(tensor, n, dim=scatter_dim)
+        if all_tensors is None:
+            _require_simulation(op_name=self.name)
+
+        if len(all_tensors) != n:
+            raise ValueError(f"all_tensors must have length {n}, got {len(all_tensors)}")
+
+        # In simulation mode, root provides the full tensor.
+        root_tensor = all_tensors[self.root]
+        chunks = torch.chunk(root_tensor, n, dim=scatter_dim)
         return chunks[my_rank].clone()
 
     def estimate_time(
@@ -103,8 +123,14 @@ class TreeScatter(ScatterOp):
 
         my_rank = kwargs.get("my_rank", 0)
         scatter_dim = kwargs.get("scatter_dim", 0)
+        all_tensors = kwargs.get("all_tensors")
 
-        chunks = torch.chunk(tensor, n, dim=scatter_dim)
+        if all_tensors is None:
+            _require_simulation(op_name=self.name)
+        if len(all_tensors) != n:
+            raise ValueError(f"all_tensors must have length {n}, got {len(all_tensors)}")
+        root_tensor = all_tensors[self.root]
+        chunks = torch.chunk(root_tensor, n, dim=scatter_dim)
         return chunks[my_rank].clone()
 
     def estimate_time(
@@ -157,8 +183,15 @@ class DirectBroadcast(BroadcastOp):
         Returns:
             Broadcast tensor (same as root's tensor)
         """
-        # In broadcast, all participants receive root's tensor
-        return tensor.clone()
+        all_tensors = kwargs.get("all_tensors")
+        n = context.world_size
+        if n == 1:
+            return tensor.clone()
+        if all_tensors is None:
+            _require_simulation(op_name=self.name)
+        if len(all_tensors) != n:
+            raise ValueError(f"all_tensors must have length {n}, got {len(all_tensors)}")
+        return all_tensors[self.root].clone()
 
     def estimate_time(
         self,
@@ -199,7 +232,15 @@ class TreeBroadcast(BroadcastOp):
         context: CollectiveContext,  # noqa: ARG002
         **kwargs: Any,  # noqa: ARG002
     ) -> torch.Tensor:
-        return tensor.clone()
+        all_tensors = kwargs.get("all_tensors")
+        n = context.world_size
+        if n == 1:
+            return tensor.clone()
+        if all_tensors is None:
+            _require_simulation(op_name=self.name)
+        if len(all_tensors) != n:
+            raise ValueError(f"all_tensors must have length {n}, got {len(all_tensors)}")
+        return all_tensors[self.root].clone()
 
     def estimate_time(
         self,
@@ -245,7 +286,15 @@ class RingBroadcast(BroadcastOp):
         context: CollectiveContext,  # noqa: ARG002
         **kwargs: Any,  # noqa: ARG002
     ) -> torch.Tensor:
-        return tensor.clone()
+        all_tensors = kwargs.get("all_tensors")
+        n = context.world_size
+        if n == 1:
+            return tensor.clone()
+        if all_tensors is None:
+            _require_simulation(op_name=self.name)
+        if len(all_tensors) != n:
+            raise ValueError(f"all_tensors must have length {n}, got {len(all_tensors)}")
+        return all_tensors[self.root].clone()
 
     def estimate_time(
         self,

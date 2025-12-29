@@ -62,9 +62,10 @@ class RingReduceScatter(ReduceScatterOp):
             chunks = torch.chunk(reduced, n, dim=scatter_dim)
             return chunks[my_rank].clone()
 
-        # Single-process: return chunk of own tensor
-        chunks = torch.chunk(tensor, n, dim=scatter_dim)
-        return chunks[my_rank].clone()
+        raise NotImplementedError(
+            f"{self.name} distributed execution is not implemented in distensor.primitives. "
+            "Provide `all_tensors` for single-process simulation, or use distensor.sync runtime collectives."
+        )
 
     def _apply_reduce_internal(self, tensors: list[torch.Tensor]) -> torch.Tensor:
         """Apply reduction operation to list of tensors."""
@@ -149,8 +150,10 @@ class DirectReduceScatter(ReduceScatterOp):
             chunks = torch.chunk(reduced, n, dim=scatter_dim)
             return chunks[my_rank].clone()
 
-        chunks = torch.chunk(tensor, n, dim=scatter_dim)
-        return chunks[my_rank].clone()
+        raise NotImplementedError(
+            f"{self.name} distributed execution is not implemented in distensor.primitives. "
+            "Provide `all_tensors` for single-process simulation, or use distensor.sync runtime collectives."
+        )
 
     def _apply_reduce_internal(self, tensors: list[torch.Tensor]) -> torch.Tensor:
         match self.reduce_op:
@@ -216,8 +219,10 @@ class RecursiveHalvingReduceScatter(ReduceScatterOp):
             chunks = torch.chunk(reduced, n, dim=scatter_dim)
             return chunks[my_rank].clone()
 
-        chunks = torch.chunk(tensor, n, dim=scatter_dim)
-        return chunks[my_rank].clone()
+        raise NotImplementedError(
+            f"{self.name} distributed execution is not implemented in distensor.primitives. "
+            "Provide `all_tensors` for single-process simulation, or use distensor.sync runtime collectives."
+        )
 
     def _apply_reduce_internal(self, tensors: list[torch.Tensor]) -> torch.Tensor:
         match self.reduce_op:

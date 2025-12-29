@@ -12,6 +12,19 @@ from distensor.primitives.base import AllGatherOp, CollectiveContext
 from distensor.primitives.topology import NetworkTopology
 
 
+def _require_simulation(*, op_name: str) -> None:
+    """Fail fast for unimplemented distributed execution.
+
+    The primitives package supports single-process simulation via `all_tensors`.
+    Real distributed collectives are implemented in `distensor.sync` using P2P.
+    """
+    raise NotImplementedError(
+        f"{op_name} distributed execution is not implemented in distensor.primitives. "
+        "Provide `all_tensors` for single-process simulation, or use distensor.sync "
+        "runtime collectives."
+    )
+
+
 class RingAllGather(AllGatherOp):
     """Ring-based AllGather implementation.
 
@@ -56,7 +69,7 @@ class RingAllGather(AllGatherOp):
         if all_tensors is not None:
             return torch.cat(all_tensors, dim=gather_dim)
 
-        return tensor.clone()
+        _require_simulation(op_name=self.name)
 
     def estimate_time(
         self,
@@ -125,7 +138,7 @@ class TreeAllGather(AllGatherOp):
         if all_tensors is not None:
             return torch.cat(all_tensors, dim=gather_dim)
 
-        return tensor.clone()
+        _require_simulation(op_name=self.name)
 
     def estimate_time(
         self,
@@ -185,7 +198,7 @@ class DirectAllGather(AllGatherOp):
         if all_tensors is not None:
             return torch.cat(all_tensors, dim=gather_dim)
 
-        return tensor.clone()
+        _require_simulation(op_name=self.name)
 
     def estimate_time(
         self,
@@ -233,7 +246,7 @@ class RecursiveHalvingAllGather(AllGatherOp):
         if all_tensors is not None:
             return torch.cat(all_tensors, dim=gather_dim)
 
-        return tensor.clone()
+        _require_simulation(op_name=self.name)
 
     def estimate_time(
         self,

@@ -429,10 +429,10 @@ class CompressedAllReduce(AllReduceOp):
             decompressed = [self.compressor.decompress(c) for c in compressed_list]
             return self._apply_reduce(decompressed)
 
-        # Single tensor: compress, (send/receive), decompress
-        compressed = self.compressor.compress(tensor)
-        # Base allreduce on compressed data would happen here
-        return self.compressor.decompress(compressed)
+        raise NotImplementedError(
+            f"{self.name} distributed execution is not implemented in distensor.primitives. "
+            "Provide `all_tensors` for single-process simulation, or use distensor.sync runtime collectives."
+        )
 
     def estimate_time(
         self,

@@ -34,6 +34,38 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _format_topology(*, job_id: str, assignment: object) -> str:
+    """Format a topology assignment for coordinator logs.
+
+    Args:
+        job_id: Job identifier.
+        assignment: Topology assignment object (TopologyRegistry output).
+
+    Returns:
+        Human-readable, multi-line summary.
+    """
+    positions = getattr(assignment, "positions", [])
+    dp_degree = int(getattr(assignment, "dp_degree", 1) or 1)
+    tp_degree = int(getattr(assignment, "tp_degree", 1) or 1)
+    pp_degree = int(getattr(assignment, "pp_degree", 1) or 1)
+
+    lines: list[str] = []
+    lines.append("Assigned topology:")
+    lines.append(f"  job_id={job_id} DP={dp_degree} TP={tp_degree} PP={pp_degree}")
+    lines.append("  workers:")
+    for pos in sorted(positions, key=lambda p: (p.dp_rank, p.pp_stage, p.tp_rank, p.node_id)):
+        lines.append(f"    - {pos.node_id}: dp={pos.dp_rank} tp={pos.tp_rank} pp={pos.pp_stage}")
+    lines.append("  dp_replicas:")
+    for dp_rank in range(dp_degree):
+        lines.append(f"    dp_rank={dp_rank}:")
+        for pp_stage in range(pp_degree):
+            workers = [p for p in positions if p.dp_rank == dp_rank and p.pp_stage == pp_stage]
+            workers.sort(key=lambda p: p.tp_rank)
+            mapping = ", ".join([f"tp{p.tp_rank}={p.node_id}" for p in workers])
+            lines.append(f"      pp_stage={pp_stage}: {mapping}")
+    return "\n".join(lines)
+
+
 class SyncServiceImpl(SyncServiceServicer):
     """gRPC service for sync topology management."""
 
@@ -133,7 +165,7 @@ class SyncServiceImpl(SyncServiceServicer):
                 for pos in assignment.positions
             ]
 
-            logger.info(f"Assigned topology for job {job_id}: {len(workers)} nodes")
+            logger.info(_format_topology(job_id=job_id, assignment=assignment))
             return AssignTopologyResponse(
                 version=make_version_header(),
                 success=True,

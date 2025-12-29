@@ -63,9 +63,12 @@ class MyNewAllReduce(AllReduceOp):
         if all_tensors is not None:
             return self._apply_reduce(all_tensors)
 
-        # Real distributed mode: implement using comm package
-        # See "Integrating with Comm Package" below
-        return tensor.clone()
+        # NOTE: Real distributed execution is NOT implemented in distensor.primitives.
+        # Use distensor.sync runtime collectives for production distributed execution.
+        raise NotImplementedError(
+            "Distributed execution is not implemented in distensor.primitives. "
+            "Provide `all_tensors` for simulation or use distensor.sync runtime collectives."
+        )
 
     def estimate_time(
         self,

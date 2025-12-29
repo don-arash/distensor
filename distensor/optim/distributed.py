@@ -6,6 +6,7 @@ manages optimizer state in a distributed setting.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import torch.optim as optim  # noqa: TC002 - used at runtime
@@ -27,6 +28,9 @@ from distensor.primitives import CollectiveContext, Participant
 
 if TYPE_CHECKING:
     from distensor.nn import DistributedModel
+
+
+logger = logging.getLogger(__name__)
 
 
 class DistributedOptimizer:
@@ -77,6 +81,7 @@ class DistributedOptimizer:
         skip_on_nan: bool = False,
         allreduce_algorithm: str | None = None,
         bucket_size_mb: float = 25.0,
+        dp_context: CollectiveContext | None = None,
     ) -> None:
         """Initialize DistributedOptimizer.
 
@@ -92,6 +97,8 @@ class DistributedOptimizer:
                 instead of raising error
             allreduce_algorithm: AllReduce algorithm (defaults to config)
             bucket_size_mb: Size of gradient buckets in MB
+            dp_context: Optional DP collective context. If not provided, DP gradient
+                synchronization is disabled in single-process/local mode.
 
         Raises:
             ConfigurationError: If grad_clip_type is invalid
@@ -127,6 +134,8 @@ class DistributedOptimizer:
         self._dp_context: CollectiveContext | None = None
         self._last_sync_stats: SyncStats | None = None
         self._last_grad_norm: float | None = None
+        self._dp_context = dp_context
+        self._warned_dp_no_context = False
 
     @property
     def base_optimizer(self) -> optim.Optimizer:
@@ -275,18 +284,17 @@ class DistributedOptimizer:
 
     def _get_dp_context(self) -> CollectiveContext | None:
         """Get or create the DP collective context."""
-        if self._dp_context is not None:
-            return self._dp_context
-
         dp = self._model.parallel_config.data_parallel
         if dp <= 1:
             return None
-
-        # Create participants for DP group
-        # In real distributed mode, this would come from WorkerTopology
-        # For now, create simulated participants
-        participants = [Participant(worker_id=f"worker_{i}", rank=i) for i in range(dp)]
-        self._dp_context = CollectiveContext(participants=participants)
+        if self._dp_context is None and not self._warned_dp_no_context:
+            # In single-process/local execution there are no true DP replicas to sync.
+            # Require an explicit context from a distributed runtime instead of fabricating one.
+            logger.info(
+                "DP=%d configured but no dp_context provided; skipping DP gradient sync in local mode.",
+                dp,
+            )
+            self._warned_dp_no_context = True
         return self._dp_context
 
     def state_dict(self) -> dict[str, Any]:

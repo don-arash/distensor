@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
-from distensor.comm.p2p import P2PManager, PeerConnection
 from distensor.core.exceptions import CommunicationError
-from distensor.sync.groups import PPStage, WorkerTopology
+
+if TYPE_CHECKING:
+    from distensor.comm.p2p import P2PManager, PeerConnection
+    from distensor.sync.groups import PPStage, WorkerTopology
 
 
 @dataclass(frozen=True)
@@ -269,16 +271,14 @@ class PPTransferExecutor:
         # Store locally for backward pass
         self.buffer.store_activation(micro_batch_id, activation)
 
-        # In simulation mode without P2P manager, just store
         if self.p2p_manager is None:
+            # Simulation mode: just buffer locally.
             return
 
-        # Serialize and send
-        data = serialize_tensor(activation)
-        conn = self._get_or_create_connection(target_worker)
-        # Note: Actual send would go through the connection
-        # For now we just track the metadata
-        _ = (conn, data)  # Placeholder for actual P2P send
+        raise NotImplementedError(
+            "PPTransferExecutor distributed send is not implemented in distensor.sync.pp_transfer. "
+            "Use the worker P2P gRPC service (distensor.node.services.p2p) or distensor.sync.comm_backend."
+        )
 
     def recv_activation(
         self,
@@ -310,14 +310,13 @@ class PPTransferExecutor:
                 {"stage_id": self.stage_id, "prev_stage": self.stage.prev_stage},
             )
 
-        # In simulation mode, return from buffer
         if self.p2p_manager is None:
             return self.buffer.get_activation(micro_batch_id)
 
-        # Actual receive would go through P2P connection
-        conn = self._get_or_create_connection(source_worker)
-        _ = conn  # Placeholder for actual P2P receive
-        return None
+        raise NotImplementedError(
+            "PPTransferExecutor distributed recv is not implemented in distensor.sync.pp_transfer. "
+            "Use the worker P2P gRPC service (distensor.node.services.p2p) or distensor.sync.comm_backend."
+        )
 
     def send_gradient(
         self,
@@ -348,15 +347,14 @@ class PPTransferExecutor:
                 {"stage_id": self.stage_id, "prev_stage": self.stage.prev_stage},
             )
 
-        # In simulation mode without P2P manager, just store
         if self.p2p_manager is None:
             self.buffer.store_gradient(micro_batch_id, gradient)
             return
 
-        # Serialize and send
-        data = serialize_tensor(gradient)
-        conn = self._get_or_create_connection(target_worker)
-        _ = (conn, data)  # Placeholder for actual P2P send
+        raise NotImplementedError(
+            "PPTransferExecutor distributed send is not implemented in distensor.sync.pp_transfer. "
+            "Use the worker P2P gRPC service (distensor.node.services.p2p) or distensor.sync.comm_backend."
+        )
 
     def recv_gradient(
         self,
@@ -388,14 +386,13 @@ class PPTransferExecutor:
                 {"stage_id": self.stage_id, "next_stage": self.stage.next_stage},
             )
 
-        # In simulation mode, return from buffer
         if self.p2p_manager is None:
             return self.buffer.pop_gradient(micro_batch_id)
 
-        # Actual receive would go through P2P connection
-        conn = self._get_or_create_connection(source_worker)
-        _ = conn  # Placeholder for actual P2P receive
-        return None
+        raise NotImplementedError(
+            "PPTransferExecutor distributed recv is not implemented in distensor.sync.pp_transfer. "
+            "Use the worker P2P gRPC service (distensor.node.services.p2p) or distensor.sync.comm_backend."
+        )
 
     def _get_or_create_connection(self, worker_id: str) -> PeerConnection | None:
         """Get or create connection to a worker."""

@@ -37,12 +37,13 @@ class TestDirectScatter(absltest.TestCase):
 
         # Full tensor to scatter
         tensor = torch.arange(12).float()
+        all_tensors = [tensor, torch.empty(0), torch.empty(0), torch.empty(0)]
 
         # Each rank gets its chunk
-        result0 = op.execute(tensor, context, my_rank=0)
-        result1 = op.execute(tensor, context, my_rank=1)
-        result2 = op.execute(tensor, context, my_rank=2)
-        result3 = op.execute(tensor, context, my_rank=3)
+        result0 = op.execute(tensor, context, my_rank=0, all_tensors=all_tensors)
+        result1 = op.execute(tensor, context, my_rank=1, all_tensors=all_tensors)
+        result2 = op.execute(tensor, context, my_rank=2, all_tensors=all_tensors)
+        result3 = op.execute(tensor, context, my_rank=3, all_tensors=all_tensors)
 
         torch.testing.assert_close(result0, torch.tensor([0.0, 1.0, 2.0]))
         torch.testing.assert_close(result1, torch.tensor([3.0, 4.0, 5.0]))
@@ -56,7 +57,8 @@ class TestDirectScatter(absltest.TestCase):
 
         # 2D tensor, scatter along dim 1
         tensor = torch.arange(8).float().reshape(2, 4)
-        result = op.execute(tensor, context, my_rank=0, scatter_dim=1)
+        all_tensors = [tensor, torch.empty(0)]
+        result = op.execute(tensor, context, my_rank=0, scatter_dim=1, all_tensors=all_tensors)
 
         self.assertEqual(result.shape, (2, 2))
 
@@ -83,7 +85,8 @@ class TestDirectBroadcast(absltest.TestCase):
             participants=[Participant(worker_id=f"w{i}", rank=i) for i in range(4)]
         )
 
-        result = op.execute(tensor, context)
+        all_tensors = [tensor, torch.empty(0), torch.empty(0), torch.empty(0)]
+        result = op.execute(tensor, context, all_tensors=all_tensors)
         torch.testing.assert_close(result, tensor)
 
 

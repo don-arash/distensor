@@ -9,6 +9,7 @@ and executes synchronization within TP groups.
 
 from __future__ import annotations
 
+import io
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -272,13 +273,14 @@ class TPSyncExecutor:
             allreduce = create_allreduce(self.algorithm, reduce_op)
             return allreduce.execute(tensor, self._context, all_tensors=all_tensors)
 
-        # Distributed mode: use P2P managers
-        if self.p2p_managers:
+        # Distributed mode: use P2P managers (explicitly configured)
+        if self.p2p_managers is not None:
             return self._distributed_allreduce(tensor, reduce_op, sync_id)
 
-        # Fallback to local execution (primitives handle distributed if configured)
-        allreduce = create_allreduce(self.algorithm, reduce_op)
-        return allreduce.execute(tensor, self._context)
+        raise RuntimeError(
+            "TPSyncExecutor.allreduce requires either simulation inputs (all_tensors) "
+            "or distributed configuration (p2p_managers + tensor_buffer) when tp_degree > 1."
+        )
 
     def _distributed_allreduce(
         self,
@@ -305,18 +307,25 @@ class TPSyncExecutor:
         from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
         from distensor.sync.ring_allreduce import ring_allreduce
 
-        if not self.p2p_managers:
+        if self.p2p_managers is None:
             raise RuntimeError("p2p_managers required for distributed allreduce")
         if self.tensor_buffer is None:
             raise RuntimeError("tensor_buffer required for distributed allreduce")
 
         tp_degree = self.tp_degree
         my_rank = self.my_rank
+        expected_peer_ranks = [r for r in range(tp_degree) if r != my_rank]
 
         logger.debug(
             f"TP AllReduce start: sync_id={sync_id} rank={my_rank}/{tp_degree} "
             f"tensor_shape={tuple(tensor.shape)}"
         )
+
+        missing_peers = [r for r in expected_peer_ranks if r not in self.p2p_managers]
+        if missing_peers:
+            raise RuntimeError(
+                f"Missing p2p managers for tp_ranks={missing_peers} in allreduce (sync_id={sync_id})"
+            )
 
         def send_chunk(
             target_rank: int, chunk_sync_id: str, payload: bytes, micro_batch_id: int
@@ -363,6 +372,7 @@ class TPSyncExecutor:
         gather_dim: int = -1,
         all_tensors: list[torch.Tensor] | None = None,
         sync_id: str = "",
+        timeout_seconds: float = 30.0,
     ) -> torch.Tensor:
         """Execute AllGather within this TP group.
 
@@ -374,6 +384,7 @@ class TPSyncExecutor:
             gather_dim: Dimension to concatenate along (default: -1 for features).
             all_tensors: For simulation mode, all tensors from each rank.
             sync_id: Unique identifier for this sync operation (distributed mode).
+            timeout_seconds: Timeout for waiting on peer shards in distributed mode.
 
         Returns:
             Concatenated tensor with shards from all workers.
@@ -392,19 +403,23 @@ class TPSyncExecutor:
                 tensor, self._context, all_tensors=all_tensors, gather_dim=gather_dim
             )
 
-        # Distributed mode: use P2P managers
-        if self.p2p_managers:
-            return self._distributed_allgather(tensor, gather_dim, sync_id)
+        # Distributed mode: use P2P managers (explicitly configured)
+        if self.p2p_managers is not None:
+            return self._distributed_allgather(
+                tensor, gather_dim=gather_dim, sync_id=sync_id, timeout_seconds=timeout_seconds
+            )
 
-        # Fallback to local execution
-        allgather = create_allgather("ring")
-        return allgather.execute(tensor, self._context, gather_dim=gather_dim)
+        raise RuntimeError(
+            "TPSyncExecutor.allgather requires either simulation inputs (all_tensors) "
+            "or distributed configuration (p2p_managers + tensor_buffer) when tp_degree > 1."
+        )
 
     def _distributed_allgather(
         self,
         tensor: torch.Tensor,
         gather_dim: int,
         sync_id: str,
+        timeout_seconds: float,
     ) -> torch.Tensor:
         """Execute AllGather via P2P communication with peer nodes.
 
@@ -416,6 +431,7 @@ class TPSyncExecutor:
             tensor: Local tensor shard to gather.
             gather_dim: Dimension to concatenate along.
             sync_id: Unique identifier for correlating sync operations.
+            timeout_seconds: Timeout for waiting on peer shards.
 
         Returns:
             Concatenated tensor with all shards in rank order.
@@ -423,24 +439,33 @@ class TPSyncExecutor:
         import torch
 
         from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
-        from distensor.sync.pp_transfer import deserialize_tensor, serialize_tensor
 
-        if not self.p2p_managers:
+        if self.p2p_managers is None:
             raise RuntimeError("p2p_managers required for distributed allgather")
+        if self.tensor_buffer is None:
+            raise RuntimeError("tensor_buffer required for distributed allgather")
 
         tp_degree = self.tp_degree
         my_rank = self.my_rank
+        expected_peer_ranks = [r for r in range(tp_degree) if r != my_rank]
 
         logger.debug(
             f"TP AllGather start: sync_id={sync_id} rank={my_rank}/{tp_degree} "
             f"tensor_shape={tuple(tensor.shape)} gather_dim={gather_dim}"
         )
 
-        # Serialize local tensor
-        tensor_bytes = serialize_tensor(tensor)
+        # Serialize local tensor.
+        buf = io.BytesIO()
+        torch.save(tensor, buf)
+        tensor_bytes = buf.getvalue()
 
-        # Phase 1: Send my shard to all other ranks
-        for target_rank, manager in self.p2p_managers.items():
+        # Phase 1: Send my shard to all other ranks.
+        for target_rank in expected_peer_ranks:
+            manager = self.p2p_managers.get(target_rank)
+            if manager is None:
+                raise RuntimeError(
+                    f"Missing p2p manager for tp_rank={target_rank} in allgather (sync_id={sync_id})"
+                )
             request = P2PTensorTransfer(
                 version=make_version_header(),
                 sync_id=sync_id,
@@ -450,37 +475,46 @@ class TPSyncExecutor:
                 transfer_type=TransferType.TRANSFER_TYPE_ALLGATHER,
                 micro_batch_id=my_rank,  # Use micro_batch_id to carry source rank
             )
-            try:
-                ack = manager.p2p.transfer_tensor(request)
-                if not ack.success:
-                    logger.warning(f"AllGather send to rank {target_rank} failed")
-            except Exception as e:
-                logger.error(f"AllGather send error to rank {target_rank}: {e}")
+            ack = manager.p2p.transfer_tensor(request)
+            if not ack.success:
+                raise RuntimeError(
+                    f"AllGather send failed: sync_id={sync_id} source_rank={my_rank} target_rank={target_rank}"
+                )
 
-        # Phase 2: Wait for shards from all other ranks via TensorBuffer
-        # The TensorBuffer is accessed through the node's buffer (passed via p2p_managers)
-        # For now, we need a reference to the buffer - get it from the first manager's node
+        # Phase 2: Wait for shards from all other ranks via TensorBuffer.
         shards: dict[int, torch.Tensor] = {my_rank: tensor}
-        expected_ranks = tp_degree - 1
-
-        # Access the tensor buffer - it's the local node's buffer for receiving data
-        if self.tensor_buffer is not None:
-            received = self.tensor_buffer.get_allgather_chunks(
-                sync_id, expected_ranks, timeout=30.0
+        received = self.tensor_buffer.get_allgather_chunks(
+            sync_id, expected_ranks=tp_degree - 1, timeout=timeout_seconds
+        )
+        if received is None:
+            raise TimeoutError(
+                f"Timed out waiting for allgather shards: sync_id={sync_id} "
+                f"rank={my_rank}/{tp_degree} expected_peers={expected_peer_ranks}"
             )
-            if received:
-                for rank, data in received.items():
-                    shards[rank] = deserialize_tensor(data)
+        missing = [r for r in expected_peer_ranks if r not in received]
+        if missing:
+            raise TimeoutError(
+                f"Missing allgather shards: sync_id={sync_id} rank={my_rank}/{tp_degree} missing={missing}"
+            )
+        for rank, data in received.items():
+            if rank == my_rank:
+                continue
+            if rank not in expected_peer_ranks:
+                raise RuntimeError(
+                    f"Unexpected allgather shard rank={rank} for sync_id={sync_id} rank={my_rank}/{tp_degree}"
+                )
+            buf = io.BytesIO(data)
+            shards[rank] = torch.load(buf, map_location=tensor.device, weights_only=True)
 
         # Phase 3: Concatenate in rank order
         ordered_shards = []
         for rank in range(tp_degree):
-            if rank in shards:
-                ordered_shards.append(shards[rank])
-            else:
-                # Fallback: repeat local tensor (should not happen in correct operation)
-                logger.warning(f"AllGather missing shard from rank {rank}, using local")
-                ordered_shards.append(tensor)
+            if rank not in shards:
+                raise RuntimeError(
+                    f"AllGather missing shard after receive: sync_id={sync_id} missing_rank={rank} "
+                    f"rank={my_rank}/{tp_degree}"
+                )
+            ordered_shards.append(shards[rank])
 
         result = torch.cat(ordered_shards, dim=gather_dim)
 
