@@ -42,10 +42,10 @@ Compute execution layer for disTensor. Each node connects to the hub, receives m
 ```
 distensor/node/
 ├── __init__.py           # Public API exports
-├── config.py             # NodeConfig, ShardMetadata
+├── config.py             # NodeConfig, ShardMetadata, OptimizerSpec, DPSyncConfig
 ├── daemon.py             # NodeDaemon (long-running with reconnect)
 ├── server.py             # Node, TensorBuffer, main()
-├── shard.py              # ModelShard, ForwardResult, BackwardResult
+├── shard.py              # ModelShard, ForwardResult, BackwardResult, OptimizerStepResult
 ├── compute/
 │   ├── __init__.py       # detect_backend()
 │   ├── base.py           # ComputeBackend ABC, DeviceCapabilities
@@ -198,10 +198,24 @@ Backend priority: CUDA > MPS > CPU
 
 ### ModelShard
 
-Holds a portion of a distributed model:
+Holds a portion of a distributed model with local optimizer support:
 
 ```python
-shard = ModelShard(metadata=ShardMetadata(job_id="job_1", stage_id=0))
+from distensor.node import ModelShard, ShardMetadata, OptimizerSpec, DPSyncConfig
+
+# Configure optimizer and DP sync
+optimizer_spec = OptimizerSpec(
+    optimizer_type="adamw",
+    learning_rate=1e-4,
+    weight_decay=0.01,
+)
+dp_config = DPSyncConfig(dp_rank=0, dp_degree=4)
+
+shard = ModelShard(
+    metadata=ShardMetadata(job_id="job_1", stage_id=0),
+    optimizer_spec=optimizer_spec,
+    dp_sync_config=dp_config,
+)
 shard.load_module(my_module)
 
 # Forward pass
@@ -210,8 +224,47 @@ result = shard.forward(input_tensor, micro_batch_id=0)
 # Backward pass  
 grad_result = shard.backward(grad_output, micro_batch_id=0)
 
-# Get gradients for sync
-gradients = shard.get_gradients()
+# Scale gradients for DP (divide by dp_degree)
+shard.scale_gradients()
+
+# Apply local optimizer update
+opt_result = shard.optimizer_step(grad_clip_norm=1.0, zero_grad_after=True)
+print(f"Grad norm: {opt_result.grad_norm_before_clip:.4f}")
+```
+
+### OptimizerSpec
+
+Configuration for node-local optimizer:
+
+```python
+@dataclass
+class OptimizerSpec:
+    optimizer_type: str = "adam"      # adam, adamw, sgd
+    learning_rate: float = 1e-4
+    weight_decay: float = 0.0
+    betas: tuple[float, float] = (0.9, 0.999)  # For Adam
+    eps: float = 1e-8                  # For Adam
+    momentum: float = 0.0              # For SGD
+    nesterov: bool = False             # For SGD
+    
+    @classmethod
+    def from_proto(cls, config: OptimizerConfig) -> "OptimizerSpec":
+        """Create from proto message sent by trainer."""
+```
+
+### DPSyncConfig
+
+Configuration for data-parallel gradient scaling:
+
+```python
+@dataclass
+class DPSyncConfig:
+    dp_rank: int = 0                   # This node's DP rank
+    dp_degree: int = 1                 # Total DP replicas
+    
+    @property
+    def requires_sync(self) -> bool:
+        """True if dp_degree > 1 (gradients need averaging)."""
 ```
 
 ### TensorBuffer
@@ -234,10 +287,38 @@ data = buffer.get_activation("sync_123", timeout=30.0)
 
 Implements the gRPC WorkerService:
 
-- `LoadModelShard` - Load model weights
-- `ExecuteCommand` - Forward/backward/sync streaming
+- `LoadModelShard` - Load model weights with optimizer config
+- `ExecuteCommand` - Forward/backward/sync/optimizer_step streaming
 - `Heartbeat` / `StreamHeartbeat` - Health checks
 - `SaveCheckpointShard` / `LoadCheckpointShard` - Distributed checkpoints
+
+#### Local Optimizer Architecture
+
+Each node creates its own optimizer instance matching the trainer's configuration:
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     Training Step Flow                           │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  1. Trainer sends LoadShardRequest with:                         │
+│     - model weights                                              │
+│     - optimizer_config (Adam, lr=1e-4, etc.)                     │
+│     - dp_rank, dp_degree (for gradient averaging)                │
+│                                                                  │
+│  2. Each node creates local optimizer matching trainer's config  │
+│                                                                  │
+│  3. Forward/Backward passes execute                              │
+│                                                                  │
+│  4. SyncGradients command → AllReduce (if dp_degree > 1)         │
+│                                                                  │
+│  5. OptimizerStepCommand → Each node runs optimizer.step()       │
+│     - Clips gradients if grad_clip_norm > 0                      │
+│     - Applies parameter updates locally                          │
+│     - Returns grad_norm for monitoring                           │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
 
 ### P2PServiceImpl
 

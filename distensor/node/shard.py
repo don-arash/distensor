@@ -9,13 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn as nn
+import torch.optim as optim
 
 if TYPE_CHECKING:
     from torch import Tensor
 
     from distensor.sync.tp_sync import TPSyncExecutor
 
-from distensor.node.config import ShardMetadata
+from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,25 @@ class BackwardResult:
     grad_norms: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass
+class OptimizerStepResult:
+    """Result of an optimizer step.
+
+    Attributes:
+        success: Whether the step completed successfully.
+        grad_norm_before_clip: Gradient L2 norm before clipping.
+        grad_norm_after_clip: Gradient L2 norm after clipping.
+        learning_rate: Current learning rate.
+        step_count: Optimizer step count after this step.
+    """
+
+    success: bool = True
+    grad_norm_before_clip: float = 0.0
+    grad_norm_after_clip: float = 0.0
+    learning_rate: float = 0.0
+    step_count: int = 0
+
+
 class ModelShard:
     """A shard of a distributed model held by a compute node.
 
@@ -56,14 +76,26 @@ class ModelShard:
     - Module storage and execution
     - Activation checkpointing for backward pass
     - Gradient accumulation
-    - Optimizer state (if applicable)
+    - Local optimizer for parameter updates
     - TP synchronization during forward/backward (optional)
+    - DP gradient sync before optimizer step (optional)
 
     Example:
         metadata = ShardMetadata(job_id="job_1", stage_id=0)
         shard = ModelShard(metadata=metadata, device="cuda:0")
         shard.load_module(my_module)
         result = shard.forward(input_tensor)
+
+    With optimizer:
+        from distensor.node.config import OptimizerSpec
+        spec = OptimizerSpec(optimizer_type="adamw", learning_rate=1e-4)
+        shard = ModelShard(
+            metadata=metadata,
+            device="cuda:0",
+            optimizer_spec=spec,
+        )
+        shard.load_module(my_module)  # Creates optimizer
+        result = shard.optimizer_step()  # Applies update
 
     With TP sync:
         from distensor.sync.tp_sync import TPSyncExecutor
@@ -82,6 +114,8 @@ class ModelShard:
         device: str = "cpu",
         tp_executor: TPSyncExecutor | None = None,
         sync_point_patterns: list[str] | None = None,
+        optimizer_spec: OptimizerSpec | None = None,
+        dp_sync_config: DPSyncConfig | None = None,
     ) -> None:
         """Initialize model shard.
 
@@ -90,11 +124,21 @@ class ModelShard:
             device: Device to place the shard on.
             tp_executor: Optional TPSyncExecutor for TP AllReduce during forward.
             sync_point_patterns: Layer name patterns requiring TP sync.
+            optimizer_spec: Optimizer configuration for local updates.
+            dp_sync_config: DP sync configuration for gradient averaging.
         """
         self.metadata = metadata or ShardMetadata()
         self._device = torch.device(device)
         self._module: nn.Module | None = None
-        self._optimizer_state: dict[str, Any] = {}
+
+        # Optimizer configuration
+        self._optimizer_spec = optimizer_spec
+        self._optimizer: optim.Optimizer | None = None
+        self._optimizer_state: dict[str, Any] = {}  # For checkpoint restore before module load
+        self._step_count = 0
+
+        # DP sync configuration
+        self._dp_sync_config = dp_sync_config or DPSyncConfig()
 
         # TP sync configuration
         self._tp_executor = tp_executor
@@ -168,6 +212,7 @@ class ModelShard:
                 logger.warning("Received state dict without module structure")
 
         self._update_metadata()
+        self._create_optimizer()
         logger.info(
             f"Loaded shard stage={self.metadata.stage_id} params={self.metadata.param_count}"
         )
@@ -180,6 +225,7 @@ class ModelShard:
         """
         self._module = module.to(self._device)
         self._update_metadata()
+        self._create_optimizer()
 
     def _update_metadata(self) -> None:
         """Update metadata from current module."""
@@ -198,6 +244,188 @@ class ModelShard:
         self.metadata.param_count = param_count
         self.metadata.param_bytes = param_bytes
         self.metadata.layer_names = layer_names
+
+    def _create_optimizer(self) -> None:
+        """Create local optimizer for this shard's parameters.
+
+        Uses the optimizer_spec to create a matching PyTorch optimizer.
+        Restores optimizer state if previously set via set_optimizer_state.
+        """
+        if self._module is None or self._optimizer_spec is None:
+            return
+
+        spec = self._optimizer_spec
+        params = list(self._module.parameters())
+
+        if not params:
+            logger.warning("No parameters to optimize in this shard")
+            return
+
+        opt_type = spec.optimizer_type.lower()
+
+        if opt_type == "adam":
+            self._optimizer = optim.Adam(
+                params,
+                lr=spec.learning_rate,
+                betas=spec.betas,
+                eps=spec.eps,
+                weight_decay=spec.weight_decay,
+            )
+        elif opt_type == "adamw":
+            self._optimizer = optim.AdamW(
+                params,
+                lr=spec.learning_rate,
+                betas=spec.betas,
+                eps=spec.eps,
+                weight_decay=spec.weight_decay,
+            )
+        elif opt_type == "sgd":
+            self._optimizer = optim.SGD(
+                params,
+                lr=spec.learning_rate,
+                momentum=spec.momentum,
+                weight_decay=spec.weight_decay,
+                nesterov=spec.nesterov,
+            )
+        else:
+            raise ValueError(f"Unsupported optimizer type: {spec.optimizer_type}")
+
+        # Restore state if we had one from checkpoint
+        if self._optimizer_state:
+            try:
+                self._optimizer.load_state_dict(self._optimizer_state)
+                logger.info(f"Restored optimizer state for {opt_type}")
+            except Exception as e:
+                logger.warning(f"Failed to restore optimizer state: {e}")
+            self._optimizer_state = {}
+
+        logger.info(
+            f"Created {opt_type} optimizer: lr={spec.learning_rate}, "
+            f"params={len(params)}, device={self._device}"
+        )
+
+    def configure_optimizer(self, spec: OptimizerSpec) -> None:
+        """Configure or reconfigure the optimizer.
+
+        Args:
+            spec: New optimizer specification.
+        """
+        self._optimizer_spec = spec
+        if self._module is not None:
+            self._create_optimizer()
+
+    def configure_dp_sync(self, config: DPSyncConfig) -> None:
+        """Configure DP gradient synchronization.
+
+        Args:
+            config: DP sync configuration.
+        """
+        self._dp_sync_config = config
+
+    @property
+    def has_optimizer(self) -> bool:
+        """Check if optimizer is configured."""
+        return self._optimizer is not None
+
+    @property
+    def step_count(self) -> int:
+        """Get optimizer step count."""
+        return self._step_count
+
+    def optimizer_step(
+        self,
+        grad_clip_norm: float | None = None,
+        zero_grad_after: bool = False,
+    ) -> OptimizerStepResult:
+        """Apply optimizer update to parameters.
+
+        This method:
+        1. Computes gradient norm (for monitoring)
+        2. Applies gradient clipping (if configured)
+        3. Calls optimizer.step() to update param.data
+        4. Optionally zeros gradients
+
+        Note: DP gradient sync should happen BEFORE calling this method.
+        The SyncGradients command handles DP AllReduce.
+
+        Args:
+            grad_clip_norm: Maximum gradient norm for clipping (None = no clipping).
+            zero_grad_after: Zero gradients after step.
+
+        Returns:
+            OptimizerStepResult with metrics.
+
+        Raises:
+            RuntimeError: If no optimizer is configured.
+        """
+        if self._optimizer is None:
+            raise RuntimeError(
+                "No optimizer configured. Set optimizer_spec when creating ModelShard."
+            )
+
+        if self._module is None:
+            raise RuntimeError("No module loaded")
+
+        # Compute gradient norm before clipping
+        grad_norm_before = self._compute_grad_norm()
+
+        # Gradient clipping
+        grad_norm_after = grad_norm_before
+        if grad_clip_norm is not None and grad_clip_norm > 0:
+            torch.nn.utils.clip_grad_norm_(self._module.parameters(), grad_clip_norm)
+            grad_norm_after = self._compute_grad_norm()
+
+        # Apply optimizer update
+        self._optimizer.step()
+        self._step_count += 1
+
+        # Get current learning rate
+        lr = self._optimizer.param_groups[0].get("lr", 0.0)
+
+        # Zero gradients if requested
+        if zero_grad_after:
+            self._optimizer.zero_grad()
+
+        logger.debug(
+            f"[OPTIMIZER_STEP] step={self._step_count} "
+            f"grad_norm={grad_norm_before:.4f}->{grad_norm_after:.4f} lr={lr}"
+        )
+
+        return OptimizerStepResult(
+            success=True,
+            grad_norm_before_clip=grad_norm_before,
+            grad_norm_after_clip=grad_norm_after,
+            learning_rate=lr,
+            step_count=self._step_count,
+        )
+
+    def _compute_grad_norm(self) -> float:
+        """Compute L2 norm of all gradients."""
+        if self._module is None:
+            return 0.0
+
+        total_norm_sq = 0.0
+        for param in self._module.parameters():
+            if param.grad is not None:
+                total_norm_sq += param.grad.norm().pow(2).item()
+
+        return total_norm_sq**0.5
+
+    def scale_gradients(self, scale: float) -> None:
+        """Scale all gradients by a factor.
+
+        Used for gradient accumulation (scale = 1/accum_steps)
+        or after DP gradient sync (scale = 1/dp_degree).
+
+        Args:
+            scale: Scaling factor to apply to all gradients.
+        """
+        if self._module is None:
+            return
+
+        for param in self._module.parameters():
+            if param.grad is not None:
+                param.grad.mul_(scale)
 
     def to_bytes(self) -> bytes:
         """Serialize shard to bytes.
@@ -463,12 +691,37 @@ class ModelShard:
             self._module.load_state_dict(state_dict)
 
     def get_optimizer_state(self) -> dict[str, Any]:
-        """Get optimizer state."""
+        """Get optimizer state for checkpointing.
+
+        Returns:
+            Optimizer state dict, or empty dict if no optimizer.
+        """
+        if self._optimizer is not None:
+            return {
+                "optimizer_state_dict": self._optimizer.state_dict(),
+                "step_count": self._step_count,
+                "optimizer_spec": self._optimizer_spec.to_dict() if self._optimizer_spec else {},
+            }
         return self._optimizer_state
 
     def set_optimizer_state(self, state: dict[str, Any]) -> None:
-        """Set optimizer state."""
-        self._optimizer_state = state
+        """Set optimizer state from checkpoint.
+
+        Args:
+            state: Optimizer state dict from checkpoint.
+        """
+        if self._optimizer is not None:
+            # Restore directly to optimizer
+            if "optimizer_state_dict" in state:
+                self._optimizer.load_state_dict(state["optimizer_state_dict"])
+            else:
+                # Legacy format: state is the state_dict itself
+                self._optimizer.load_state_dict(state)
+            self._step_count = state.get("step_count", 0)
+        else:
+            # Store for later when optimizer is created
+            self._optimizer_state = state
+            self._step_count = state.get("step_count", 0)
 
 
 def _extract_module_config(module: nn.Module) -> dict[str, Any]:

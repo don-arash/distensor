@@ -36,6 +36,12 @@ The `distensor.optim` module provides distributed training optimization that int
 │ - DP AllReduce│    │ - Norm clipping │    │ - Save/Load    │
 │ - Bucketing   │    │ - Value clipping│    │ - Versioning   │
 └───────────────┘    └─────────────────┘    └────────────────┘
+                               │
+                               ▼
+              ┌────────────────────────────────┐
+              │     Node-Local Optimizers      │
+              │  (each node runs its own copy) │
+              └────────────────────────────────┘
 ```
 
 ## How It Works with Sharded Models
@@ -53,26 +59,44 @@ Worker 3 (PP=1, TP=1): [Layer2_shard1, Layer3_shard1]  ← Stage 1
 
 ### Training Step Flow
 
+There are two execution modes:
+
+**Mode 1: Local Training (single-node or testing)**
+
 ```python
-# Each worker runs this independently on its shard
+# Trainer runs optimizer locally
 optimizer = DistributedOptimizer(
-    Adam(local_shard.parameters()),
+    Adam(dist_model.parameters()),
     dist_model,
-    sync_gradients=True,  # Enable DP sync
+    sync_gradients=True,
 )
 
-# 1. Forward pass (local shard only)
-loss = local_shard(input_activations)
-
-# 2. Backward pass (computes local gradients)
 loss.backward()
-
-# 3. Optimizer step (handles sync + update)
-optimizer.step()
-#   ├── Clip gradients (optional)
-#   ├── AllReduce gradients across DP replicas
-#   └── Apply optimizer update to local shard
+optimizer.step()  # Sync + update happens locally
 ```
+
+**Mode 2: Distributed Training (multi-node)**
+
+```python
+# Trainer extracts config and sends to each node
+┌─────────────┐                    ┌─────────────┐
+│   Trainer   │   LoadShardReq     │    Node     │
+│             │ ──────────────────►│             │
+│ Optimizer   │  (optimizer_config)│  ModelShard │
+│ (AdamW,     │                    │             │
+│  lr=1e-4)   │                    │  Creates    │
+│             │                    │  local AdamW│
+└─────────────┘                    └─────────────┘
+       │                                  │
+       │ 1. Forward/Backward              │
+       │ 2. SyncGradients (DP AllReduce)  │
+       │ 3. OptimizerStepCommand ─────────┼────► optimizer.step()
+       │                                  │      (local update)
+       ▼                                  ▼
+```
+
+Each node creates a matching optimizer and applies updates locally after
+gradients are synchronized across DP replicas.
 
 ### Gradient Synchronization
 
@@ -237,6 +261,48 @@ distensor/optim/
 ├── state_dict.py        # Checkpoint save/load
 └── schedulers.py        # LR scheduler wrappers
 ```
+
+## Node-Local Optimizer Integration
+
+When using distributed training with the `Trainer`, each node receives optimizer
+configuration and creates its own optimizer instance:
+
+```python
+# On the trainer side (distensor/training/trainer.py)
+trainer = Trainer(
+    model=dist_model,
+    optimizer=DistributedOptimizer(
+        torch.optim.AdamW(dist_model.parameters(), lr=1e-4, weight_decay=0.01),
+        dist_model,
+        grad_clip=1.0,
+    ),
+    hub_endpoint="localhost:50051",
+)
+
+# Trainer automatically:
+# 1. Extracts optimizer config from DistributedOptimizer
+# 2. Sends OptimizerConfig proto to each node with LoadShardRequest
+# 3. Sends OptimizerStepCommand after gradient sync
+```
+
+```python
+# On the node side (distensor/node/shard.py)
+# ModelShard creates local optimizer from received config:
+spec = OptimizerSpec.from_proto(load_request.optimizer_config)
+shard = ModelShard(optimizer_spec=spec, dp_sync_config=dp_config)
+
+# After backward and gradient sync:
+result = shard.optimizer_step(grad_clip_norm=1.0)
+# result.grad_norm_before_clip, result.grad_norm_after_clip, result.step_count
+```
+
+### Parallelism Handling
+
+| Parallelism | Gradient Handling | Optimizer Step |
+|-------------|-------------------|----------------|
+| **DP** | AllReduce across replicas, then scale by `1/dp_degree` | Each replica updates its full copy |
+| **TP** | No extra sync (handled during forward/backward) | Each shard updates its parameters |
+| **PP** | No cross-stage sync (stages independent) | Each stage updates its layers |
 
 ## Configuration Options
 

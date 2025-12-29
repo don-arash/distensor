@@ -101,6 +101,49 @@ The sandbox directly uses these production `distensor` modules:
 | `distensor.hub` | Coordinator server (MeshService, SyncService) |
 | `distensor.node` | Worker daemon with compute backends |
 
+## Local Optimizer Architecture
+
+Each worker node has its own optimizer that applies parameter updates locally:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         TRAINING STEP FLOW                                   │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  1. SHARD LOADING (once per job):                                            │
+│     ┌──────────────┐  LoadShardRequest  ┌──────────────┐                     │
+│     │   Trainer    │ ─────────────────► │   Worker     │                     │
+│     │              │  optimizer_config: │              │                     │
+│     │ AdamW(lr=1e-4)  • type: "adamw"   │ Creates local│                     │
+│     │              │  • lr: 1e-4        │ AdamW optimizer                    │
+│     │              │  • dp_rank/degree  │              │                     │
+│     └──────────────┘                    └──────────────┘                     │
+│                                                                              │
+│  2. FORWARD/BACKWARD:                                                        │
+│     Each worker computes gradients on its shard                              │
+│                                                                              │
+│  3. GRADIENT SYNC (DP only):                                                 │
+│     SyncGradients → AllReduce across DP replicas                             │
+│     Each worker scales gradients by 1/dp_degree                              │
+│                                                                              │
+│  4. OPTIMIZER STEP:                                                          │
+│     ┌──────────────┐  OptimizerStepCmd  ┌──────────────┐                     │
+│     │   Trainer    │ ─────────────────► │   Worker     │                     │
+│     │              │  grad_clip: 1.0    │              │                     │
+│     │              │  zero_grad: True   │ optimizer.step()                   │
+│     └──────────────┘                    │ (local update) │                   │
+│                                         └──────────────┘                     │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Why Local Optimizers?
+
+1. **Reduced Communication**: Only gradients are synchronized, not optimizer states
+2. **Stateful Optimizers**: Adam/AdamW maintain per-parameter momentum buffers locally
+3. **Consistent Updates**: After DP gradient sync, all replicas have identical gradients
+4. **Checkpointing**: Each node saves its optimizer state for resumable training
+
 ## Orchestrator
 
 The `SandboxOrchestrator` wires together production modules:

@@ -41,7 +41,7 @@ from distensor.node.compute import (
     list_available_backends,
     mps_available,
 )
-from distensor.node.config import NodeConfig, ShardMetadata, TPSyncConfig
+from distensor.node.config import DPSyncConfig, NodeConfig, OptimizerSpec, ShardMetadata, TPSyncConfig
 from distensor.node.daemon import NodeDaemon
 from distensor.node.server import Node, TensorBuffer, main
 from distensor.node.services import ComputeServiceImpl, P2PServiceImpl
@@ -50,6 +50,7 @@ from distensor.node.shard import (
     BackwardResult,
     ForwardResult,
     ModelShard,
+    OptimizerStepResult,
     deserialize_tensor,
     serialize_tensor,
 )
@@ -62,12 +63,15 @@ __all__ = [
     "ComputeBackend",
     "ComputeServiceImpl",
     "DeviceCapabilities",
+    "DPSyncConfig",
     "ForwardResult",
     "MPSBackend",
     "ModelShard",
     "Node",
     "NodeConfig",
     "NodeDaemon",
+    "OptimizerSpec",
+    "OptimizerStepResult",
     "P2PServiceImpl",
     "ShardMetadata",
     "SyncEventLogger",

@@ -23,7 +23,12 @@ from distensor.proto import (
     AssignTopologyRequest,
     JobId,
     ListNodesRequest,
+    OptimizerConfig,
+    OptimizerStepCommand,
     ParallelismConfig,
+    PipelineCommand,
+    ReductionOp,
+    SyncGradients,
 )
 from distensor.training.hooks import TrainingCallback, TrainingState
 from distensor.training.scheduler import PipelineScheduler
@@ -373,11 +378,43 @@ class Trainer:
             f"stages={self._scheduler.num_stages}"
         )
 
+    def _extract_optimizer_config(self) -> OptimizerConfig:
+        """Extract optimizer configuration from DistributedOptimizer.
+
+        Reads the base optimizer's type and hyperparameters to create
+        a matching OptimizerConfig proto for worker nodes.
+
+        Returns:
+            OptimizerConfig proto message.
+        """
+        base_opt = self._optimizer.base_optimizer
+        param_group = base_opt.param_groups[0]
+
+        # Determine optimizer type from class name
+        opt_class = base_opt.__class__.__name__.lower()
+
+        # Extract betas (for Adam variants)
+        betas = param_group.get("betas", (0.9, 0.999))
+
+        return OptimizerConfig(
+            optimizer_type=opt_class,
+            learning_rate=param_group.get("lr", 1e-4),
+            weight_decay=param_group.get("weight_decay", 0.0),
+            beta1=betas[0] if isinstance(betas, (tuple, list)) else 0.9,
+            beta2=betas[1] if isinstance(betas, (tuple, list)) else 0.999,
+            eps=param_group.get("eps", 1e-8),
+            momentum=param_group.get("momentum", 0.0),
+            nesterov=param_group.get("nesterov", False),
+        )
+
     def _load_model_shards(self) -> None:
         """Load pipeline stage shards onto workers.
 
         This is a minimal implementation used by the sandbox scenarios. It supports
         `nn.Sequential` toy models where stage mapping entries are integer indices.
+
+        Sends optimizer_config to each node so they can create matching local
+        optimizers for their shards.
         """
         if self._topology is None or self._job_id is None:
             raise ConfigurationError("Topology/job_id must be set before loading shards", {})
@@ -396,6 +433,13 @@ class Trainer:
         import io
 
         from distensor.proto import LoadShardRequest
+
+        # Extract optimizer config to send to workers
+        optimizer_config = self._extract_optimizer_config()
+        logger.info(
+            f"Sending optimizer config to workers: {optimizer_config.optimizer_type} "
+            f"lr={optimizer_config.learning_rate}"
+        )
 
         for stage_id in sorted(stage_mapping.stages.keys()):
             module_names: Sequence[str] = stage_mapping.stages[stage_id]
@@ -421,6 +465,8 @@ class Trainer:
                 manager = self._client_managers.get(pos.node_id)
                 if manager is None:
                     continue
+
+                # Send LoadShardRequest with optimizer config and parallelism info
                 manager.worker.load_model_shard(
                     LoadShardRequest(
                         job_id=JobId(uuid=self._job_id),
@@ -429,6 +475,11 @@ class Trainer:
                         model_state=blob,
                         is_first_stage=stage_id == 0,
                         is_last_stage=stage_id == (self._topology.pp_degree - 1),
+                        optimizer_config=optimizer_config,
+                        dp_rank=pos.dp_rank,
+                        dp_degree=self._topology.dp_degree,
+                        tp_rank=pos.tp_rank,
+                        tp_degree=self._topology.tp_degree,
                     )
                 )
 
@@ -529,20 +580,10 @@ class Trainer:
         step_start = time.time()
         if (self._current_step + 1) % self._grad_accum_steps == 0:
             if self._scheduler is not None:
-                from distensor.proto import PipelineCommand, ReductionOp, SyncGradients
-
-                # Trigger a toy optimizer step on workers (handled by WorkerService sync command).
-                sync_id = f"opt_step_{self._current_step + 1}"
-                for manager in self._client_managers.values():
-                    cmd = PipelineCommand(
-                        sync=SyncGradients(
-                            sync_id=sync_id,
-                            reduction_op=ReductionOp.REDUCTION_OP_MEAN,
-                            param_names=[],
-                            job_id=JobId(uuid=self._job_id or "default"),
-                        )
-                    )
-                    list(manager.worker.execute_command(iter([cmd])))
+                # Distributed optimizer step:
+                # 1. Send SyncGradients to trigger DP AllReduce (if dp_degree > 1)
+                # 2. Send OptimizerStepCommand to apply local updates on each node
+                grad_norm = self._distributed_optimizer_step()
             else:
                 self._optimizer.step()
                 grad_norm = self._optimizer.last_grad_norm or grad_norm
@@ -578,6 +619,65 @@ class Trainer:
         )
 
         return step_result
+
+    def _distributed_optimizer_step(self) -> float:
+        """Execute distributed optimizer step on all worker nodes.
+
+        This method:
+        1. Sends SyncGradients command to trigger DP gradient AllReduce
+        2. Sends OptimizerStepCommand to apply local optimizer updates
+
+        Each node has a local optimizer matching the user's DistributedOptimizer
+        configuration. After gradient sync across DP replicas, each node
+        independently applies the parameter update.
+
+        Returns:
+            Maximum gradient norm across all workers.
+        """
+        job_id = self._job_id or "default"
+        sync_id = f"grad_sync_{self._current_step + 1}"
+        max_grad_norm = 0.0
+
+        # Step 1: Sync gradients across DP replicas
+        # This triggers AllReduce and scales gradients by 1/dp_degree
+        for manager in self._client_managers.values():
+            sync_cmd = PipelineCommand(
+                sync=SyncGradients(
+                    sync_id=sync_id,
+                    reduction_op=ReductionOp.REDUCTION_OP_MEAN,
+                    param_names=[],
+                    job_id=JobId(uuid=job_id),
+                )
+            )
+            results = list(manager.worker.execute_command(iter([sync_cmd])))
+            for result in results:
+                if result.grad_norm > max_grad_norm:
+                    max_grad_norm = result.grad_norm
+
+        # Step 2: Apply optimizer step on each node
+        # Each node has a local optimizer that applies param updates
+        grad_clip = self._optimizer.grad_clip if self._optimizer.grad_clip else 0.0
+
+        for manager in self._client_managers.values():
+            opt_cmd = PipelineCommand(
+                optimizer_step=OptimizerStepCommand(
+                    job_id=JobId(uuid=job_id),
+                    step=self._current_step + 1,
+                    gradient_clip_norm=grad_clip,
+                    zero_grad_after=True,
+                )
+            )
+            results = list(manager.worker.execute_command(iter([opt_cmd])))
+            for result in results:
+                if result.grad_norm > max_grad_norm:
+                    max_grad_norm = result.grad_norm
+
+        logger.debug(
+            f"[DISTRIBUTED_OPT_STEP] step={self._current_step + 1} "
+            f"grad_norm={max_grad_norm:.4f} workers={len(self._client_managers)}"
+        )
+
+        return max_grad_norm
 
     def fit(
         self,

@@ -132,3 +132,94 @@ class TPSyncConfig:
     pp_stage: int = 0
     sync_point_patterns: list[str] = field(default_factory=list)
     peer_endpoints: dict[int, str] = field(default_factory=dict)
+
+
+@dataclass
+class OptimizerSpec:
+    """Optimizer specification for a model shard.
+
+    Allows each node to create a matching local optimizer for its shard,
+    using the same algorithm and hyperparameters as specified by the user.
+
+    Supported optimizer types:
+        - "adam": torch.optim.Adam
+        - "adamw": torch.optim.AdamW
+        - "sgd": torch.optim.SGD
+        - "lamb": Custom LAMB optimizer (if available)
+
+    Attributes:
+        optimizer_type: Type of optimizer ("adam", "adamw", "sgd").
+        learning_rate: Base learning rate.
+        weight_decay: Weight decay (L2 regularization).
+        betas: Tuple of (beta1, beta2) for Adam variants.
+        eps: Epsilon for numerical stability.
+        momentum: Momentum for SGD.
+        nesterov: Whether to use Nesterov momentum for SGD.
+        extra_params: Additional optimizer-specific parameters.
+    """
+
+    optimizer_type: str = "adamw"
+    learning_rate: float = 1e-4
+    weight_decay: float = 0.01
+    betas: tuple[float, float] = (0.9, 0.999)
+    eps: float = 1e-8
+    momentum: float = 0.0
+    nesterov: bool = False
+    extra_params: dict[str, float] = field(default_factory=dict)
+
+    @classmethod
+    def from_proto(cls, config) -> "OptimizerSpec":
+        """Create from OptimizerConfig proto message.
+
+        Args:
+            config: OptimizerConfig proto message.
+
+        Returns:
+            OptimizerSpec instance.
+        """
+        return cls(
+            optimizer_type=config.optimizer_type or "adamw",
+            learning_rate=config.learning_rate or 1e-4,
+            weight_decay=config.weight_decay,
+            betas=(config.beta1 or 0.9, config.beta2 or 0.999),
+            eps=config.eps or 1e-8,
+            momentum=config.momentum,
+            nesterov=config.nesterov,
+            extra_params=dict(config.extra_params) if config.extra_params else {},
+        )
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "optimizer_type": self.optimizer_type,
+            "learning_rate": self.learning_rate,
+            "weight_decay": self.weight_decay,
+            "betas": list(self.betas),
+            "eps": self.eps,
+            "momentum": self.momentum,
+            "nesterov": self.nesterov,
+            "extra_params": self.extra_params,
+        }
+
+
+@dataclass
+class DPSyncConfig:
+    """Configuration for data parallel gradient synchronization.
+
+    Each node with the same (tp_rank, pp_stage) but different dp_rank
+    must sync gradients before applying optimizer updates.
+
+    Attributes:
+        dp_rank: This node's data parallel rank.
+        dp_degree: Total number of DP replicas.
+        peer_endpoints: Mapping of dp_rank to P2P endpoint for gradient sync.
+    """
+
+    dp_rank: int = 0
+    dp_degree: int = 1
+    peer_endpoints: dict[int, str] = field(default_factory=dict)
+
+    @property
+    def requires_sync(self) -> bool:
+        """Check if gradient sync is required (dp_degree > 1)."""
+        return self.dp_degree > 1

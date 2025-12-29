@@ -16,6 +16,7 @@ message PipelineCommand {
     SyncGradients sync = 4;
     LoadActivations load = 5;
     SaveActivations save = 6;
+    OptimizerStepCommand optimizer_step = 7;  // Apply optimizer update
   }
 }
 
@@ -177,6 +178,11 @@ message LoadShardRequest {
   bytes model_state = 7;  // Serialized model state dict
   bool is_first_stage = 8;  // Whether this is the first pipeline stage
   bool is_last_stage = 9;  // Whether this is the last pipeline stage
+  OptimizerConfig optimizer_config = 10;  // Optimizer config for local updates
+  int32 dp_rank = 11;     // Data parallel rank for gradient sync
+  int32 dp_degree = 12;   // Total DP replicas for gradient averaging
+  int32 tp_rank = 13;     // Tensor parallel rank (for TP-sharded params)
+  int32 tp_degree = 14;   // Total TP degree
 }
 
 // Response from loading a model shard
@@ -199,4 +205,27 @@ message TPSyncConfig {
   int32 pp_stage = 5;                        // Pipeline parallel stage
   repeated string sync_point_patterns = 6;  // Layer patterns requiring AllReduce
   map<int32, string> peer_endpoints = 7;    // TP peer rank -> endpoint
+}
+
+// Optimizer configuration sent from coordinator to workers.
+// Allows each node to create a matching local optimizer for its shard.
+message OptimizerConfig {
+  string optimizer_type = 1;       // "adam", "adamw", "sgd", "lamb", etc.
+  float learning_rate = 2;         // Base learning rate
+  float weight_decay = 3;          // Weight decay (L2 regularization)
+  float beta1 = 4;                 // Beta1 for Adam variants (default: 0.9)
+  float beta2 = 5;                 // Beta2 for Adam variants (default: 0.999)
+  float eps = 6;                   // Epsilon for numerical stability (default: 1e-8)
+  float momentum = 7;              // Momentum for SGD
+  bool nesterov = 8;               // Use Nesterov momentum for SGD
+  map<string, float> extra_params = 9;  // Extensible for other optimizer params
+}
+
+// Command to execute optimizer step on the node's local shard.
+// Sent after gradient sync to apply parameter updates.
+message OptimizerStepCommand {
+  JobId job_id = 1;                // Job this step belongs to
+  int64 step = 2;                  // Training step number
+  float gradient_clip_norm = 3;   // Gradient clipping norm (0 = no clipping)
+  bool zero_grad_after = 4;        // Zero gradients after step
 }

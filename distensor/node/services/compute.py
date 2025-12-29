@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
-import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from distensor.comm import make_version_header
-from distensor.node.config import ShardMetadata
+from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
 from distensor.node.shard import ModelShard, deserialize_tensor, serialize_tensor
 from distensor.proto import Duration, Error, ErrorCode, TensorMetadata
 from distensor.proto.checkpoint_pb2 import (
@@ -36,6 +35,7 @@ from distensor.proto.worker_pb2 import (
     HeartbeatResponse,
     LoadShardRequest,
     LoadShardResponse,
+    OptimizerStepCommand,
     PipelineCommand,
     SyncGradients,
 )
@@ -79,7 +79,6 @@ class ComputeServiceImpl(WorkerServiceServicer):
         self._buffer = buffer
         self._shards = shards
         self._device = device
-        self._learning_rate = float(os.environ.get("DISTENSOR_LR", "0.01"))
 
         # Labels for loss computation (set externally)
         self._current_labels: dict[int, torch.Tensor] = {}
@@ -110,7 +109,11 @@ class ComputeServiceImpl(WorkerServiceServicer):
         request: LoadShardRequest,
         context: grpc.ServicerContext,
     ) -> LoadShardResponse:
-        """Load a model shard onto this node."""
+        """Load a model shard onto this node.
+
+        If optimizer_config is provided, creates a local optimizer for this shard.
+        If dp_degree > 1, configures DP gradient sync.
+        """
         del context
         start = time.time()
 
@@ -126,7 +129,31 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 is_last_stage=getattr(request, "is_last_stage", False),
             )
 
-            shard = ModelShard(metadata=metadata, device=self._device)
+            # Parse optimizer config if provided
+            optimizer_spec = None
+            if request.HasField("optimizer_config"):
+                optimizer_spec = OptimizerSpec.from_proto(request.optimizer_config)
+                logger.info(
+                    f"Optimizer config: {optimizer_spec.optimizer_type} "
+                    f"lr={optimizer_spec.learning_rate}"
+                )
+
+            # Parse DP sync config
+            dp_sync_config = DPSyncConfig(
+                dp_rank=request.dp_rank,
+                dp_degree=request.dp_degree if request.dp_degree > 0 else 1,
+            )
+            if dp_sync_config.requires_sync:
+                logger.info(
+                    f"DP sync enabled: rank={dp_sync_config.dp_rank}/{dp_sync_config.dp_degree}"
+                )
+
+            shard = ModelShard(
+                metadata=metadata,
+                device=self._device,
+                optimizer_spec=optimizer_spec,
+                dp_sync_config=dp_sync_config,
+            )
 
             if request.model_state:
                 shard.load_from_bytes(request.model_state)
@@ -134,8 +161,10 @@ class ComputeServiceImpl(WorkerServiceServicer):
             self._shards[job_id] = shard
 
             elapsed = time.time() - start
+            has_optimizer = "with optimizer" if shard.has_optimizer else "no optimizer"
             logger.info(
-                f"Loaded shard job={job_id} stage={stage_id} params={shard.metadata.param_count}"
+                f"Loaded shard job={job_id} stage={stage_id} "
+                f"params={shard.metadata.param_count} ({has_optimizer})"
             )
 
             # Build loaded params info
@@ -209,6 +238,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
             return self._process_backward(cmd.backward)
         elif cmd.HasField("sync"):
             return self._process_sync(cmd.sync)
+        elif cmd.HasField("optimizer_step"):
+            return self._process_optimizer_step(cmd.optimizer_step)
         elif cmd.HasField("load") or cmd.HasField("save"):
             return {"success": True}
         return {"success": True}
@@ -313,20 +344,84 @@ class ComputeServiceImpl(WorkerServiceServicer):
         }
 
     def _process_sync(self, sync: SyncGradients) -> dict[str, Any]:
-        """Process gradient sync."""
+        """Process gradient sync.
+
+        For DP sync, this would trigger AllReduce of gradients across DP replicas.
+        Currently computes gradient statistics for monitoring.
+        """
         job_id = sync.job_id.uuid if sync.HasField("job_id") else "default"
         shard = self._shards.get(job_id)
 
         total_grad_bytes = 0
+        grad_norm = 0.0
+
         if shard is not None and shard.module is not None:
             gradients = shard.get_gradients()
             for grad in gradients.values():
                 total_grad_bytes += grad.numel() * grad.element_size()
+                grad_norm += grad.norm().pow(2).item()
+            grad_norm = grad_norm**0.5
+
+            # Scale gradients by DP degree if DP sync is enabled
+            if shard._dp_sync_config.requires_sync:
+                dp_degree = shard._dp_sync_config.dp_degree
+                shard.scale_gradients(1.0 / dp_degree)
+                logger.debug(f"[SYNC] Scaled gradients by 1/{dp_degree}")
 
         return {
             "success": True,
             "grad_bytes": total_grad_bytes,
+            "grad_norm": grad_norm,
         }
+
+    def _process_optimizer_step(self, opt_cmd: OptimizerStepCommand) -> dict[str, Any]:
+        """Process optimizer step command.
+
+        Applies parameter updates using the shard's local optimizer.
+        Should be called AFTER gradient sync for DP correctness.
+
+        Args:
+            opt_cmd: OptimizerStepCommand with job_id, step, and clip settings.
+
+        Returns:
+            Dict with success, grad_norm, and learning_rate.
+        """
+        job_id = opt_cmd.job_id.uuid if opt_cmd.HasField("job_id") else "default"
+        shard = self._shards.get(job_id)
+
+        if shard is None:
+            return {"success": False, "error": f"No shard found for job {job_id}"}
+
+        if not shard.has_optimizer:
+            return {
+                "success": False,
+                "error": "No optimizer configured for this shard. "
+                "Send optimizer_config with LoadShardRequest.",
+            }
+
+        try:
+            # Apply optimizer step
+            result = shard.optimizer_step(
+                grad_clip_norm=opt_cmd.gradient_clip_norm if opt_cmd.gradient_clip_norm > 0 else None,
+                zero_grad_after=opt_cmd.zero_grad_after,
+            )
+
+            logger.info(
+                f"[OPTIMIZER_STEP] job={job_id} step={opt_cmd.step} "
+                f"grad_norm={result.grad_norm_before_clip:.4f} lr={result.learning_rate:.2e}"
+            )
+
+            return {
+                "success": True,
+                "grad_norm": result.grad_norm_before_clip,
+                "grad_norm_after_clip": result.grad_norm_after_clip,
+                "learning_rate": result.learning_rate,
+                "step_count": result.step_count,
+            }
+
+        except Exception as e:
+            logger.error(f"Optimizer step failed: {e}")
+            return {"success": False, "error": str(e)}
 
     def Heartbeat(
         self,

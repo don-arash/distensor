@@ -141,7 +141,8 @@ DP groups (vertical):   {w0,w2,w4,w6}, {w1,w3,w5,w7}
 
 3. **Optimizer Step**
    - DP sync (AllReduce) aggregates gradients across all DP replicas
-   - Each worker updates its parameter shard
+   - Gradients scaled by `1/dp_degree` (configured via `DPSyncConfig`)
+   - Each worker applies local optimizer update to its parameter shard
 
 ### Communication Algorithms
 
@@ -505,9 +506,39 @@ result = backend.tp_allreduce(tensor, tp_group)
 |-----------|------|-----|
 | `DistributedModel.forward_backward()` | TP sync, PP transfer | Activation sync during compute |
 | `DistributedOptimizer.step()` | DP sync | Gradient aggregation |
+| `ModelShard.optimizer_step()` | DPSyncConfig | Local optimizer with gradient scaling |
 | `primitives/` | AllReduce algorithms | Underlying collective ops |
 | `comm/p2p.py` | P2PManager | Network transport |
 | `proto/worker.proto` | Message definitions | Wire format |
+
+### DPSyncConfig (Node-Local Gradient Scaling)
+
+When using distributed training, each `ModelShard` is configured with `DPSyncConfig`
+to handle gradient scaling for data parallelism:
+
+```python
+from distensor.node import ModelShard, DPSyncConfig, OptimizerSpec
+
+# Configure DP synchronization
+dp_config = DPSyncConfig(
+    dp_rank=0,      # This node's rank in DP group
+    dp_degree=4,    # Total DP replicas
+)
+
+shard = ModelShard(
+    optimizer_spec=OptimizerSpec(optimizer_type="adamw", learning_rate=1e-4),
+    dp_sync_config=dp_config,
+)
+
+# After backward pass and AllReduce:
+shard.scale_gradients()  # Divides all grads by dp_degree
+shard.optimizer_step()   # Applies local optimizer update
+```
+
+This design allows each node to:
+1. Receive AllReduced gradients (sum across DP replicas)
+2. Scale by `1/dp_degree` to get the average
+3. Apply local optimizer update with consistent gradients
 
 ---
 
