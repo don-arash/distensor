@@ -227,7 +227,9 @@ class P2PServiceImpl(P2PServiceServicer):
             event_type = SyncEventType.SYNC_EVENT_TYPE_TP_ALLREDUCE
             phase = SyncPhase.SYNC_PHASE_FORWARD
         elif transfer_type == TransferType.TRANSFER_TYPE_ALLGATHER:
-            self._buffer.add_allreduce_chunk(sync_id, tensor_data)  # Reuse buffer
+            # For AllGather, micro_batch_id carries the source rank
+            source_rank = request.micro_batch_id
+            self._buffer.store_allgather_chunk(sync_id, source_rank, tensor_data)
             event_type = SyncEventType.SYNC_EVENT_TYPE_TP_ALLGATHER
             phase = SyncPhase.SYNC_PHASE_FORWARD
         elif transfer_type == TransferType.TRANSFER_TYPE_REDUCE_SCATTER:

@@ -216,6 +216,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     tp_group=tp_group,
                     p2p_managers=p2p_managers,
                     my_rank=tp_config.tp_rank,
+                    tensor_buffer=self._buffer,
                 )
                 logger.info(
                     f"TP sync enabled: rank={tp_config.tp_rank}/{tp_config.tp_degree}, "

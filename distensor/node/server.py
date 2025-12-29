@@ -7,6 +7,7 @@ import logging
 import os
 import signal
 import threading
+import time
 import uuid
 from concurrent import futures
 from typing import TYPE_CHECKING
@@ -56,6 +57,7 @@ class TensorBuffer:
         self._activations: dict[str, bytes] = {}
         self._gradients: dict[str, bytes] = {}
         self._allreduce_chunks: dict[str, list[bytes]] = {}
+        self._allgather_chunks: dict[str, dict[int, bytes]] = {}  # sync_id -> {rank: data}
         self._conditions: dict[str, threading.Condition] = {}
 
     def _get_condition(self, key: str) -> threading.Condition:
@@ -151,6 +153,49 @@ class TensorBuffer:
         """
         with self._lock:
             return self._allreduce_chunks.pop(sync_id, [])
+
+    def store_allgather_chunk(self, sync_id: str, rank: int, data: bytes) -> None:
+        """Store a chunk for AllGather with rank information.
+
+        Args:
+            sync_id: Sync operation ID.
+            rank: Source rank of the chunk.
+            data: Tensor chunk bytes.
+        """
+        cond = self._get_condition(f"ag_{sync_id}")
+        with cond:
+            if sync_id not in self._allgather_chunks:
+                self._allgather_chunks[sync_id] = {}
+            self._allgather_chunks[sync_id][rank] = data
+            cond.notify_all()
+
+    def get_allgather_chunks(
+        self,
+        sync_id: str,
+        expected_ranks: int,
+        timeout: float = 30.0,
+    ) -> dict[int, bytes] | None:
+        """Get AllGather chunks, waiting for all ranks.
+
+        Args:
+            sync_id: Sync operation ID.
+            expected_ranks: Number of ranks to wait for (excluding self).
+            timeout: Maximum time to wait in seconds.
+
+        Returns:
+            Dict mapping rank to tensor bytes, or None if timeout.
+        """
+        cond = self._get_condition(f"ag_{sync_id}")
+        deadline = time.time() + timeout
+        with cond:
+            while True:
+                chunks = self._allgather_chunks.get(sync_id, {})
+                if len(chunks) >= expected_ranks:
+                    return self._allgather_chunks.pop(sync_id, {})
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    return None
+                cond.wait(remaining)
 
 
 class Node:

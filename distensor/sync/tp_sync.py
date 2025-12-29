@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     import torch
 
     from distensor.comm import ClientManager
+    from distensor.node.server import TensorBuffer
     from distensor.sync.groups import TPGroup
 
 logger = logging.getLogger(__name__)
@@ -165,7 +166,7 @@ def _param_to_layer_name(param_name: str) -> str:
 
 @dataclass
 class TPSyncExecutor:
-    """Executes TP AllReduce operations within a TP group.
+    """Executes TP AllReduce/AllGather operations within a TP group.
 
     Supports two execution modes:
     1. Simulation mode: Provide `all_tensors` from all ranks for local reduction
@@ -177,12 +178,14 @@ class TPSyncExecutor:
         p2p_managers: Mapping of tp_rank to ClientManager for distributed execution.
             When provided, enables real distributed AllReduce via P2PClient.
         my_rank: This node's rank in the TP group (required for distributed mode).
+        tensor_buffer: TensorBuffer for receiving AllGather chunks from peers.
     """
 
     tp_group: TPGroup
     algorithm: str = "ring"
     p2p_managers: dict[int, ClientManager] | None = None
     my_rank: int = 0
+    tensor_buffer: TensorBuffer | None = None
     _context: CollectiveContext | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
@@ -431,8 +434,9 @@ class TPSyncExecutor:
     ) -> torch.Tensor:
         """Execute AllGather via P2P communication with peer nodes.
 
-        Uses ring AllGather algorithm: each rank sends its shard around the ring
-        until all ranks have all shards, then concatenates in rank order.
+        All-to-all pattern: each rank sends its shard to all other ranks,
+        then waits to receive shards from all other ranks. Finally,
+        concatenates all shards in rank order.
 
         Args:
             tensor: Local tensor shard to gather.
@@ -440,12 +444,12 @@ class TPSyncExecutor:
             sync_id: Unique identifier for correlating sync operations.
 
         Returns:
-            Concatenated tensor.
+            Concatenated tensor with all shards in rank order.
         """
         import torch
 
         from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
-        from distensor.sync.pp_transfer import serialize_tensor
+        from distensor.sync.pp_transfer import deserialize_tensor, serialize_tensor
 
         if not self.p2p_managers:
             raise RuntimeError("p2p_managers required for distributed allgather")
@@ -458,50 +462,53 @@ class TPSyncExecutor:
             f"tensor_shape={tuple(tensor.shape)} gather_dim={gather_dim}"
         )
 
-        # Collect all shards (start with our own at our rank position)
-        shards: list[torch.Tensor | None] = [None] * tp_degree
-        shards[my_rank] = tensor
+        # Serialize local tensor
+        tensor_bytes = serialize_tensor(tensor)
 
-        # Ring neighbors
-        send_to_rank = (my_rank + 1) % tp_degree
-        recv_from_rank = (my_rank - 1 + tp_degree) % tp_degree
+        # Phase 1: Send my shard to all other ranks
+        for target_rank, manager in self.p2p_managers.items():
+            request = P2PTensorTransfer(
+                version=make_version_header(),
+                sync_id=sync_id,
+                source_worker=str(my_rank),
+                target_worker=str(target_rank),
+                tensor_data=tensor_bytes,
+                transfer_type=TransferType.TRANSFER_TYPE_ALLGATHER,
+                micro_batch_id=my_rank,  # Use micro_batch_id to carry source rank
+            )
+            try:
+                ack = manager.p2p.transfer_tensor(request)
+                if not ack.success:
+                    logger.warning(f"AllGather send to rank {target_rank} failed")
+            except Exception as e:
+                logger.error(f"AllGather send error to rank {target_rank}: {e}")
 
-        send_manager = self.p2p_managers.get(send_to_rank)
-        _ = recv_from_rank  # Used by P2PService
+        # Phase 2: Wait for shards from all other ranks via TensorBuffer
+        # The TensorBuffer is accessed through the node's buffer (passed via p2p_managers)
+        # For now, we need a reference to the buffer - get it from the first manager's node
+        shards: dict[int, torch.Tensor] = {my_rank: tensor}
+        expected_ranks = tp_degree - 1
 
-        # Ring AllGather: n-1 iterations
-        # Each iteration, send current shard, receive from prev rank
-        current_shard = tensor
-        for step in range(tp_degree - 1):
-            if send_manager:
-                shard_bytes = serialize_tensor(current_shard)
-                request = P2PTensorTransfer(
-                    version=make_version_header(),
-                    sync_id=f"{sync_id}_ag_{step}_{my_rank}_to_{send_to_rank}",
-                    source_worker=str(my_rank),
-                    target_worker=str(send_to_rank),
-                    tensor_data=shard_bytes,
-                    transfer_type=TransferType.TRANSFER_TYPE_ALLGATHER,
-                    micro_batch_id=step,
-                )
-                try:
-                    ack = send_manager.p2p.transfer_tensor(request)
-                    if not ack.success:
-                        logger.warning(f"AllGather step {step} failed to rank {send_to_rank}")
-                except Exception as e:
-                    logger.error(f"AllGather error step {step}: {e}")
-                    break
+        # Access the tensor buffer - it's the local node's buffer for receiving data
+        if self.tensor_buffer is not None:
+            received = self.tensor_buffer.get_allgather_chunks(
+                sync_id, expected_ranks, timeout=30.0
+            )
+            if received:
+                for rank, data in received.items():
+                    shards[rank] = deserialize_tensor(data)
 
-            # In distributed mode, received tensors are placed in TensorBuffer by P2PService
-            # For now, we rely on the simulation path or synchronous handling
+        # Phase 3: Concatenate in rank order
+        ordered_shards = []
+        for rank in range(tp_degree):
+            if rank in shards:
+                ordered_shards.append(shards[rank])
+            else:
+                # Fallback: repeat local tensor (should not happen in correct operation)
+                logger.warning(f"AllGather missing shard from rank {rank}, using local")
+                ordered_shards.append(tensor)
 
-        # Concatenate shards in rank order
-        # Fill any missing shards with the local tensor (fallback)
-        for i in range(tp_degree):
-            if shards[i] is None:
-                shards[i] = tensor  # Fallback - in practice, TensorBuffer provides these
-
-        result = torch.cat([s for s in shards if s is not None], dim=gather_dim)
+        result = torch.cat(ordered_shards, dim=gather_dim)
 
         logger.debug(
             f"TP AllGather complete: sync_id={sync_id} rank={my_rank}/{tp_degree} "
