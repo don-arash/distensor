@@ -185,21 +185,18 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
         # No sharding needed
         return TensorParallelSpec.from_dict({})
 
-    # For ToyTransformer, use alternating column/row parallel pattern
-    # - Column-parallel (dim=0): outputs partitioned, no AllReduce needed
-    # - Row-parallel (dim=1): outputs are partial sums, AllReduce needed after
+    # For ToyTransformer, use column-parallel pattern for all layers
+    # - Column-parallel (dim=0): outputs partitioned, bias handled automatically
+    # Note: Row-parallel (dim=1) requires layers with no bias, which our default
+    # ToyTransformer doesn't have. For simplicity, we use column-parallel only.
+    # Bias is not specified - it's automatically handled when sharding weights.
     if isinstance(model, ToyTransformer):
-        specs: dict[str, Shard | Replicate] = {
-            # First layer: column-parallel (shard output dimension)
-            "layers.0.weight": Shard(dim=0),
-            "layers.0.bias": Replicate(),
-            # Second layer: row-parallel (shard input dimension) -> needs AllReduce
-            "layers.1.weight": Shard(dim=1),
-            "layers.1.bias": Replicate(),
-            # Head: column-parallel
-                "head.weight": Shard(dim=0),
-                "head.bias": Replicate(),
-            }
+        specs: dict[str, Shard | Replicate] = {}
+        # Shard all linear layers column-parallel (bias handled automatically)
+        for i in range(model.num_layers):
+            specs[f"layers.{i}.weight"] = Shard(dim=0)
+        # Head: column-parallel
+        specs["head.weight"] = Shard(dim=0)
         return TensorParallelSpec.from_dict(specs)
 
     # Generic fallback: find large linear layers to shard
