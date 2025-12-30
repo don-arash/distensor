@@ -4,6 +4,7 @@ import gc
 import logging
 import os
 import platform
+from pathlib import Path
 
 import torch
 
@@ -54,7 +55,7 @@ class CPUBackend(ComputeBackend):
 
         # Fallback: Linux
         try:
-            with open("/proc/meminfo") as f:
+            with Path("/proc/meminfo").open() as f:
                 for line in f:
                     if line.startswith("MemTotal:"):
                         return int(line.split()[1]) * 1024

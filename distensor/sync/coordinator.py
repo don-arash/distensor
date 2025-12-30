@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import ConfigurationError
 from distensor.sync.dp_sync import DPSyncExecutor
 from distensor.sync.groups import WorkerTopology
@@ -22,6 +21,7 @@ from distensor.sync.tp_sync import TPSyncExecutor, TPSyncPoint, detect_tp_sync_p
 
 if TYPE_CHECKING:
     from distensor.comm.p2p import P2PManager
+    from distensor.core.config import ParallelConfig
     from distensor.nn.sharding import TensorParallelSpec
 
 

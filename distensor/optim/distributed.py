@@ -24,10 +24,10 @@ from distensor.optim.state_dict import (
     extract_state_dict,
     restore_state_dict,
 )
-from distensor.primitives import CollectiveContext, Participant
 
 if TYPE_CHECKING:
     from distensor.nn import DistributedModel
+    from distensor.primitives import CollectiveContext
 
 
 logger = logging.getLogger(__name__)

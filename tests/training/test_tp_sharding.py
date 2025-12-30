@@ -55,10 +55,12 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         from distensor.training.shard_loader import ShardLoader
 
         model = SimpleModel(in_features=16, hidden=32, out_features=16)
-        tp_spec = TensorParallelSpec({
-            "layer1.weight": Shard(dim=0),  # Column-parallel
-            "layer2.weight": Shard(dim=1),  # Row-parallel
-        })
+        tp_spec = TensorParallelSpec(
+            {
+                "layer1.weight": Shard(dim=0),  # Column-parallel
+                "layer2.weight": Shard(dim=1),  # Row-parallel
+            }
+        )
 
         topology = MockTopology(pp=1, dp=1, tp=2)
         client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
@@ -88,9 +90,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         self.assertEqual(sharded_1.layer1.in_features, 16)
 
         # Weights should be different slices
-        self.assertFalse(
-            torch.equal(sharded_0.layer1.weight, sharded_1.layer1.weight)
-        )
+        self.assertFalse(torch.equal(sharded_0.layer1.weight, sharded_1.layer1.weight))
 
         # Check layer2 is row-parallel sharded (in_features halved)
         self.assertEqual(sharded_0.layer2.in_features, 16)  # 32 / 2
@@ -106,9 +106,11 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         model = nn.Sequential()
         model.add_module("layer1", nn.Linear(16, 32, bias=True))  # Row-parallel with bias
 
-        tp_spec = TensorParallelSpec({
-            "layer1.weight": Shard(dim=1),  # Row-parallel - requires no bias
-        })
+        tp_spec = TensorParallelSpec(
+            {
+                "layer1.weight": Shard(dim=1),  # Row-parallel - requires no bias
+            }
+        )
 
         topology = MockTopology(pp=1, dp=1, tp=2)
         client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
@@ -134,9 +136,11 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         model = nn.Sequential()
         model.add_module("layer1", nn.Linear(16, 32, bias=True))
 
-        tp_spec = TensorParallelSpec({
-            "layer1.weight": Replicate(),
-        })
+        tp_spec = TensorParallelSpec(
+            {
+                "layer1.weight": Replicate(),
+            }
+        )
 
         topology = MockTopology(pp=1, dp=1, tp=2)
         client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
@@ -377,4 +381,3 @@ class TestSchedulerReplicatedLossInvariant(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-

@@ -62,7 +62,9 @@ class TPAllGatherTest(absltest.TestCase):
                 if peer != rank
             }
             executors.append(
-                TPSyncExecutor(tp_group=group, p2p_managers=managers, my_rank=rank, tensor_buffer=buffers[rank])
+                TPSyncExecutor(
+                    tp_group=group, p2p_managers=managers, my_rank=rank, tensor_buffer=buffers[rank]
+                )
             )
 
         results: list[torch.Tensor | None] = [None] * world_size
@@ -78,7 +80,9 @@ class TPAllGatherTest(absltest.TestCase):
             except Exception as e:  # pragma: no cover
                 errors[rank] = e
 
-        threads = [threading.Thread(target=run_rank, args=(r,), daemon=True) for r in range(world_size)]
+        threads = [
+            threading.Thread(target=run_rank, args=(r,), daemon=True) for r in range(world_size)
+        ]
         for t in threads:
             t.start()
         for t in threads:
@@ -109,7 +113,9 @@ class TPAllGatherTest(absltest.TestCase):
             tensor_buffer=buffers[0],
         )
         with self.assertRaisesRegex(RuntimeError, "Missing p2p manager"):
-            executor.allgather(torch.ones((1, 2)), gather_dim=0, sync_id="missing_manager", timeout_seconds=0.1)
+            executor.allgather(
+                torch.ones((1, 2)), gather_dim=0, sync_id="missing_manager", timeout_seconds=0.1
+            )
 
     def test_distributed_allgather_timeout_raises(self) -> None:
         world_size = 2
@@ -135,5 +141,3 @@ class TPAllGatherTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-
-

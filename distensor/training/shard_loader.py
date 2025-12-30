@@ -473,9 +473,7 @@ class ShardLoader:
                 # by trying both dot and underscore variants when matching patterns.
                 for tp_rank in range(tp_degree):
                     try:
-                        sharded = self._shard_module_for_tp_rank(
-                            stage_module, tp_rank, tp_degree
-                        )
+                        sharded = self._shard_module_for_tp_rank(stage_module, tp_rank, tp_degree)
                         blob, checksum = self._serialize_module(sharded)
                         tp_blobs[tp_rank] = (blob, checksum)
                     except ConfigurationError:
@@ -557,7 +555,7 @@ class ShardLoader:
 
                     logger.debug(
                         f"Loaded shard to {pos.node_id}: stage={stage_id}, "
-                        f"tp_rank={pos.tp_rank}, size={len(blob)/1024:.1f}KB, "
+                        f"tp_rank={pos.tp_rank}, size={len(blob) / 1024:.1f}KB, "
                         f"checksum={checksum[:8]}"
                     )
 
@@ -569,7 +567,7 @@ class ShardLoader:
             tp_info = f" (TP degree={tp_degree})" if tp_degree > 1 else ""
             logger.info(
                 f"Loaded {result.shards_loaded} shards, "
-                f"{result.total_bytes/1024:.1f}KB total{tp_info}"
+                f"{result.total_bytes / 1024:.1f}KB total{tp_info}"
             )
 
         return result
@@ -666,9 +664,7 @@ class ShardLoader:
 
         for name in module_names:
             # Check if any other name starts with name + "."
-            is_container = any(
-                other.startswith(name + ".") for other in names_set if other != name
-            )
+            is_container = any(other.startswith(name + ".") for other in names_set if other != name)
             if not is_container:
                 result.append(name)
 
@@ -727,4 +723,3 @@ def extract_optimizer_config(optimizer: torch.optim.Optimizer) -> OptimizerConfi
         momentum=param_group.get("momentum", 0.0),
         nesterov=param_group.get("nesterov", False),
     )
-

@@ -134,5 +134,3 @@ def _serialize_tensor(tensor: torch.Tensor) -> bytes:
 def _deserialize_tensor(data: bytes, *, device: torch.device) -> torch.Tensor:
     buffer = io.BytesIO(data)
     return torch.load(buffer, map_location=device, weights_only=True)
-
-

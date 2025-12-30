@@ -43,6 +43,7 @@ class TestRegisterCollective(absltest.TestCase):
                 context: CollectiveContext,
                 **kwargs: Any,
             ) -> torch.Tensor:
+                del context, kwargs
                 return tensor.clone()
 
             def estimate_time(
@@ -50,6 +51,7 @@ class TestRegisterCollective(absltest.TestCase):
                 tensor_size_bytes: int,
                 context: CollectiveContext,
             ) -> float:
+                del tensor_size_bytes, context
                 return 0.1
 
         # Should be in registry
@@ -67,9 +69,11 @@ class TestRegisterCollective(absltest.TestCase):
                 return "first"
 
             def execute(self, t: torch.Tensor, c: CollectiveContext, **k: Any) -> torch.Tensor:
+                del c, k
                 return t
 
             def estimate_time(self, s: int, c: CollectiveContext) -> float:
+                del s, c
                 return 0.0
 
         with self.assertRaises(CollectiveRegistrationError):
@@ -81,9 +85,11 @@ class TestRegisterCollective(absltest.TestCase):
                     return "second"
 
                 def execute(self, t: torch.Tensor, c: CollectiveContext, **k: Any) -> torch.Tensor:
+                    del c, k
                     return t
 
                 def estimate_time(self, s: int, c: CollectiveContext) -> float:
+                    del s, c
                     return 0.0
 
 
@@ -103,9 +109,11 @@ class TestRegisterAllreduce(absltest.TestCase):
                 return "my_ar"
 
             def execute(self, t: torch.Tensor, c: CollectiveContext, **k: Any) -> torch.Tensor:
+                del c, k
                 return t
 
             def estimate_time(self, s: int, c: CollectiveContext) -> float:
+                del s, c
                 return 0.0
 
         register_allreduce("my_ar", MyAllReduce)

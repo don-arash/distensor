@@ -52,7 +52,7 @@ class ToyTransformer(nn.Module):
         for i in range(num_layers):
             # Even layers: column-parallel (with bias) → AllGather
             # Odd layers: row-parallel (no bias) → AllReduce
-            has_bias = (i % 2 == 0)
+            has_bias = i % 2 == 0
             layers.append(nn.Linear(hidden_size, hidden_size, bias=has_bias))
         self.layers = nn.ModuleList(layers)
         # Head: row-parallel (no bias) → AllReduce ensures replicated output for loss

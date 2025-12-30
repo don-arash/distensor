@@ -149,15 +149,15 @@ class MeshServiceImpl(MeshServiceServicer):
         from distensor.hub.config import NodeInfo
 
         node_info = NodeInfo(
-                node_id=node.node_id,
-                endpoint=node.endpoint,
-                p2p_endpoint=node.p2p_endpoint,
-                gpu_type=node.gpu_type or "unknown",
-                gpu_memory_gb=float(node.gpu_memory_gb or 0.0),
-                compute_backend=node.compute_backend or "cpu",
-                region=node.region or "unknown",
-                status=node.status or "idle",
-                capabilities=dict(node.capabilities),
+            node_id=node.node_id,
+            endpoint=node.endpoint,
+            p2p_endpoint=node.p2p_endpoint,
+            gpu_type=node.gpu_type or "unknown",
+            gpu_memory_gb=float(node.gpu_memory_gb or 0.0),
+            compute_backend=node.compute_backend or "cpu",
+            region=node.region or "unknown",
+            status=node.status or "idle",
+            capabilities=dict(node.capabilities),
         )
 
         # Register to both registry and connection pool

@@ -54,7 +54,7 @@ class TrainingCallback(ABC):  # noqa: B024
         """Called at the start of training."""
         pass
 
-    def on_train_end(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_train_end(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         """Called at the end of training."""
         pass
 
@@ -66,7 +66,7 @@ class TrainingCallback(ABC):  # noqa: B024
         """Called at the end of each epoch."""
         pass
 
-    def on_step_begin(self, trainer: Trainer, state: TrainingState) -> None:
+    def on_step_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
         """Called at the start of each training step."""
         pass
 
@@ -102,6 +102,7 @@ class TrainingCallback(ABC):  # noqa: B024
 
         Called after each step. If any callback returns True, training stops.
         """
+        del trainer, state
         return False
 
 
@@ -123,6 +124,7 @@ class LoggingCallback(TrainingCallback):
         self._epoch_losses: list[float] = []
 
     def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:
+        del trainer, state
         self._epoch_losses.clear()
 
     def on_step_end(
@@ -131,6 +133,7 @@ class LoggingCallback(TrainingCallback):
         state: TrainingState,
         result: StepResult,
     ) -> None:
+        del trainer
         self._epoch_losses.append(result.loss)
 
         if state.step % self._log_every == 0:
@@ -144,6 +147,7 @@ class LoggingCallback(TrainingCallback):
             )
 
     def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:
+        del trainer
         if self._epoch_losses:
             avg_loss = sum(self._epoch_losses) / len(self._epoch_losses)
             logger.log(
@@ -175,6 +179,7 @@ class EarlyStoppingCallback(TrainingCallback):
         self._recent_losses: list[float] = []
 
     def on_train_begin(self, trainer: Trainer, state: TrainingState) -> None:
+        del trainer, state
         self._best_loss = None
         self._steps_without_improvement = 0
         self._recent_losses.clear()
@@ -185,6 +190,7 @@ class EarlyStoppingCallback(TrainingCallback):
         state: TrainingState,
         result: StepResult,
     ) -> None:
+        del trainer
         self._recent_losses.append(result.loss)
 
         if state.step % self._check_every != 0:
@@ -201,6 +207,7 @@ class EarlyStoppingCallback(TrainingCallback):
             self._steps_without_improvement += self._check_every
 
     def should_stop(self, trainer: Trainer, state: TrainingState) -> bool:
+        del trainer, state
         if self._steps_without_improvement >= self._patience:
             logger.info(f"Early stopping triggered: no improvement for {self._patience} steps")
             return True

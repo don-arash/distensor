@@ -136,9 +136,7 @@ def write_sync_events_trace(
 
         request = GetSyncEventsRequest(limit=limit)
         if since is not None:
-            request.since.CopyFrom(
-                Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9))
-            )
+            request.since.CopyFrom(Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9)))
         response = manager.sync.get_sync_events(request)
         events = list(response.events)
 

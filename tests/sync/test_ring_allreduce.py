@@ -19,7 +19,11 @@ class RingAllReduceTest(absltest.TestCase):
         errors: list[Exception | None] = [None for _ in range(world_size)]
 
         def make_send(rank: int):
-            def send_chunk(target_rank: int, chunk_sync_id: str, payload: bytes, micro_batch_id: int):
+            del rank
+
+            def send_chunk(
+                target_rank: int, chunk_sync_id: str, payload: bytes, micro_batch_id: int
+            ):
                 del micro_batch_id
                 buffers[target_rank].add_allreduce_chunk(chunk_sync_id, payload)
 
@@ -47,7 +51,9 @@ class RingAllReduceTest(absltest.TestCase):
             except Exception as e:  # pragma: no cover - should not happen
                 errors[rank] = e
 
-        threads = [threading.Thread(target=run_rank, args=(r,), daemon=True) for r in range(world_size)]
+        threads = [
+            threading.Thread(target=run_rank, args=(r,), daemon=True) for r in range(world_size)
+        ]
         for t in threads:
             t.start()
         for t in threads:
@@ -78,5 +84,3 @@ class RingAllReduceTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-
-

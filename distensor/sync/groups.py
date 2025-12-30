@@ -10,10 +10,12 @@ Defines worker groupings for each parallelism dimension:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import ConfigurationError
+
+if TYPE_CHECKING:
+    from distensor.core.config import ParallelConfig
 
 
 @dataclass(frozen=True)
