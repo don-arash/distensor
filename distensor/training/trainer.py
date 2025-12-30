@@ -16,30 +16,31 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from distensor.comm import ClientConfig, ClientManager
-from distensor.core.config import (
-    InputKeyMode,
-    InputShardingPolicy,
-)
 from distensor.core.exceptions import ConfigurationError, TrainingError
 from distensor.data import BatchSplitter
 from distensor.proto import (
     AssignTopologyRequest,
     JobId,
     ListNodesRequest,
-    OptimizerStepCommand,
     ParallelismConfig,
-    PipelineCommand,
-    ReductionOp,
-    SyncGradients,
 )
 from distensor.training.hooks import TrainingCallback, TrainingState
+from distensor.training.inputs import (
+    _validate_dict_batch as _inputs_validate_dict_batch,
+)
+from distensor.training.inputs import (
+    split_batch_across_dp,
+    split_dict_batch_across_dp,
+)
 from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig
+from distensor.training.optimizer_step import distributed_optimizer_step
 from distensor.training.scheduler import PipelineScheduler
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from distensor.checkpoint import CheckpointManifest
+    from distensor.core.config import InputShardingPolicy
     from distensor.data import DataLoader
     from distensor.hub.registry.topology import TopologyAssignment
     from distensor.nn import DistributedModel
@@ -101,46 +102,8 @@ def _split_batch_across_dp(
     labels: torch.Tensor,
     dp_degree: int,
 ) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
-    """Split a batch across DP replicas into disjoint slices.
-
-    Args:
-        batch: Input tensor with batch dimension first.
-        labels: Label tensor with batch dimension first.
-        dp_degree: Number of DP replicas.
-
-    Returns:
-        Mapping dp_rank -> (batch_slice, labels_slice).
-
-    Raises:
-        ConfigurationError: If shapes are incompatible or dp_degree is invalid.
-    """
-    if dp_degree <= 0:
-        raise ConfigurationError("dp_degree must be positive", {"dp_degree": dp_degree})
-    if batch.size(0) != labels.size(0):
-        raise ConfigurationError(
-            "Batch and labels must have same leading dimension",
-            {"batch_size": int(batch.size(0)), "labels_size": int(labels.size(0))},
-        )
-    batch_size = int(batch.size(0))
-    if dp_degree == 1:
-        return {0: (batch, labels)}
-    if batch_size < dp_degree:
-        raise ConfigurationError(
-            "Global batch size must be >= dp_degree for DP training",
-            {"batch_size": batch_size, "dp_degree": dp_degree},
-        )
-
-    base = batch_size // dp_degree
-    remainder = batch_size % dp_degree
-    splits: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
-
-    start = 0
-    for dp_rank in range(dp_degree):
-        size = base + (1 if dp_rank < remainder else 0)
-        end = start + size
-        splits[dp_rank] = (batch[start:end], labels[start:end])
-        start = end
-    return splits
+    """Delegates to distensor.training.inputs.split_batch_across_dp."""
+    return split_batch_across_dp(batch, labels, dp_degree)
 
 
 def _validate_dict_batch(
@@ -148,63 +111,7 @@ def _validate_dict_batch(
     policy: InputShardingPolicy,
     ignore_missing: set[str] | None = None,
 ) -> None:
-    """Validate a dict batch against input sharding policy.
-
-    Args:
-        batch: Dict batch to validate.
-        policy: Input sharding policy.
-        ignore_missing: Keys to ignore when checking required keys
-            (e.g., labels when passed separately).
-
-    Raises:
-        TrainingError: If validation fails.
-    """
-    # Check required keys (excluding keys passed separately like labels)
-    ignore = ignore_missing or set()
-    missing = policy.required_keys() - set(batch.keys()) - ignore
-    if missing:
-        raise TrainingError(
-            f"Dict batch missing required keys: {sorted(missing)}",
-            {"missing": sorted(missing), "provided": sorted(batch.keys())},
-        )
-
-    # Check for unknown keys if not allowed
-    if not policy.allow_extra_keys:
-        unknown = set(batch.keys()) - set(policy.rules.keys())
-        if unknown:
-            raise TrainingError(
-                f"Dict batch has unknown keys (allow_extra_keys=False): {sorted(unknown)}",
-                {"unknown": sorted(unknown), "allowed": sorted(policy.rules.keys())},
-            )
-
-    # Validate sharded tensors have consistent batch sizes
-    shard_sizes: dict[int, list[tuple[str, int]]] = {}  # shard_dim -> [(key, size)]
-    for key, value in batch.items():
-        rule = policy.get_rule(key)
-        if rule is None:
-            continue  # Already checked above if allow_extra_keys=False
-        if rule.mode == InputKeyMode.SHARD:
-            if not isinstance(value, torch.Tensor):
-                raise TrainingError(
-                    f"Sharded key {key!r} must be a torch.Tensor, got {type(value).__name__}",
-                    {"key": key, "type": type(value).__name__},
-                )
-            if value.dim() <= rule.shard_dim:
-                raise TrainingError(
-                    f"Sharded key {key!r} has {value.dim()} dims, but shard_dim={rule.shard_dim}",
-                    {"key": key, "dims": value.dim(), "shard_dim": rule.shard_dim},
-                )
-            size = int(value.size(rule.shard_dim))
-            shard_sizes.setdefault(rule.shard_dim, []).append((key, size))
-
-    # Check consistency within each shard_dim group
-    for shard_dim, entries in shard_sizes.items():
-        sizes = {s for _, s in entries}
-        if len(sizes) > 1:
-            raise TrainingError(
-                f"Sharded keys on dim {shard_dim} have inconsistent sizes",
-                {"dim": shard_dim, "key_sizes": dict(entries)},
-            )
+    return _inputs_validate_dict_batch(batch, policy, ignore_missing)
 
 
 def _split_dict_batch_across_dp(
@@ -212,79 +119,7 @@ def _split_dict_batch_across_dp(
     policy: InputShardingPolicy,
     dp_degree: int,
 ) -> dict[int, dict[str, Any]]:
-    """Split a dict batch across DP replicas using input sharding policy.
-
-    Args:
-        batch: Dict batch with tensor/non-tensor values.
-        policy: Input sharding policy.
-        dp_degree: Number of DP replicas.
-
-    Returns:
-        Mapping dp_rank -> dict batch slice.
-
-    Raises:
-        ConfigurationError: If shapes are incompatible or dp_degree is invalid.
-    """
-    if dp_degree <= 0:
-        raise ConfigurationError("dp_degree must be positive", {"dp_degree": dp_degree})
-    if dp_degree == 1:
-        return {0: batch}
-
-    # Validate batch
-    _validate_dict_batch(batch, policy)
-
-    # Determine batch size from first sharded tensor
-    batch_size: int | None = None
-    for key, value in batch.items():
-        rule = policy.get_rule(key)
-        if rule is not None and rule.mode == InputKeyMode.SHARD and isinstance(value, torch.Tensor):
-            batch_size = int(value.size(rule.shard_dim))
-            break
-
-    if batch_size is None:
-        raise ConfigurationError(
-            "No sharded tensor found in dict batch to determine batch size",
-            {"keys": sorted(batch.keys())},
-        )
-
-    if batch_size < dp_degree:
-        raise ConfigurationError(
-            "Global batch size must be >= dp_degree for DP training",
-            {"batch_size": batch_size, "dp_degree": dp_degree},
-        )
-
-    # Compute split boundaries
-    base = batch_size // dp_degree
-    remainder = batch_size % dp_degree
-    boundaries: list[tuple[int, int]] = []
-    start = 0
-    for dp_rank in range(dp_degree):
-        size = base + (1 if dp_rank < remainder else 0)
-        boundaries.append((start, start + size))
-        start += size
-
-    # Split each key
-    splits: dict[int, dict[str, Any]] = {dp_rank: {} for dp_rank in range(dp_degree)}
-    for key, value in batch.items():
-        rule = policy.get_rule(key)
-        if rule is None:
-            # allow_extra_keys=True, use default
-            rule = policy.default_rule
-
-        if rule.mode == InputKeyMode.SHARD and isinstance(value, torch.Tensor):
-            # Shard tensor along shard_dim
-            for dp_rank, (lo, hi) in enumerate(boundaries):
-                if rule.shard_dim == 0:
-                    splits[dp_rank][key] = value[lo:hi]
-                else:
-                    # General case: use narrow
-                    splits[dp_rank][key] = value.narrow(rule.shard_dim, lo, hi - lo)
-        else:
-            # Replicate (tensor or non-tensor)
-            for dp_rank in range(dp_degree):
-                splits[dp_rank][key] = value
-
-    return splits
+    return split_dict_batch_across_dp(batch, policy, dp_degree)
 
 
 @dataclass
@@ -981,58 +816,17 @@ class Trainer:
             Maximum gradient norm across all workers.
         """
         job_id = self._job_id or "default"
-        sync_id = f"grad_sync_{self._current_step + 1}"
-        max_grad_norm = 0.0
-
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
-        # Step 1: Sync gradients across DP replicas
-        # This must be concurrent: ring allreduce requires all participants to enter together.
-        sync_cmd = PipelineCommand(
-            sync=SyncGradients(
-                sync_id=sync_id,
-                reduction_op=ReductionOp.REDUCTION_OP_MEAN,
-                param_names=[],
-                job_id=JobId(uuid=job_id),
-            )
-        )
-
-        def run_sync(manager: ClientManager) -> float:
-            results = list(manager.worker.execute_command(iter([sync_cmd])))
-            return max((r.grad_norm for r in results), default=0.0)
-
-        with ThreadPoolExecutor(max_workers=len(self._client_managers)) as executor:
-            futures = [executor.submit(run_sync, m) for m in self._client_managers.values()]
-            for fut in as_completed(futures):
-                max_grad_norm = max(max_grad_norm, fut.result())
-
-        # Step 2: Apply optimizer step on each node
-        # Each node has a local optimizer that applies param updates
         grad_clip = self._optimizer.grad_clip if self._optimizer.grad_clip else 0.0
-
-        opt_cmd = PipelineCommand(
-            optimizer_step=OptimizerStepCommand(
-                job_id=JobId(uuid=job_id),
-                step=self._current_step + 1,
-                gradient_clip_norm=grad_clip,
-                zero_grad_after=True,
-            )
+        max_grad_norm = distributed_optimizer_step(
+            self._client_managers,
+            current_step=self._current_step,
+            job_id=job_id,
+            grad_clip=grad_clip,
         )
-
-        def run_opt(manager: ClientManager) -> float:
-            results = list(manager.worker.execute_command(iter([opt_cmd])))
-            return max((r.grad_norm for r in results), default=0.0)
-
-        with ThreadPoolExecutor(max_workers=len(self._client_managers)) as executor:
-            futures = [executor.submit(run_opt, m) for m in self._client_managers.values()]
-            for fut in as_completed(futures):
-                max_grad_norm = max(max_grad_norm, fut.result())
-
         logger.debug(
             f"[DISTRIBUTED_OPT_STEP] step={self._current_step + 1} "
             f"grad_norm={max_grad_norm:.4f} workers={len(self._client_managers)}"
         )
-
         return max_grad_norm
 
     def fit(

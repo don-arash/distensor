@@ -7,18 +7,17 @@ them to model parameters with proper TP/PP partitioning.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
 
+from distensor.nn.sharding.apply import apply_tp_spec_to_state_dict, shard_tensor_for_tp_rank
+from distensor.nn.sharding.presets import build_tp_spec
+from distensor.nn.sharding.tensor_spec import Shard
 from distensor.weights.manifest import ShardConfig, ShardInfo, ShardManifest
-from distensor.weights.sharding import (
-    get_layer_pp_assignment,
-    get_shard_for_rank,
-    get_shard_spec,
-)
 
 if TYPE_CHECKING:
     from distensor.weights.sources import WeightsSource
@@ -83,6 +82,7 @@ class WeightLoader:
         self._tp_degree = tp_degree
         self._model_type = model_type
         self._config = ShardConfig(tp_degree=tp_degree, pp_degree=pp_degree)
+        self._tp_spec = build_tp_spec(model_type)
 
     def load_into_model(
         self,
@@ -120,23 +120,23 @@ class WeightLoader:
             result.load_time_seconds = time.time() - start_time
             return result
 
+        # Apply TP sharding if needed using canonical spec
+        if self._tp_degree > 1:
+            tensors = apply_tp_spec_to_state_dict(
+                tensors, self._tp_spec, tp_rank=self._tp_rank, tp_degree=self._tp_degree
+            )
+
         # Get model state dict keys
         model_state = model.state_dict()
 
         # Apply loaded tensors to model
         for name, param in model_state.items():
-            if name not in tensors:
+            tensor = tensors.get(name)
+            if tensor is None:
                 if strict:
                     result.errors.append(f"Missing parameter: {name}")
                 result.skipped_params += 1
                 continue
-
-            tensor = tensors[name]
-
-            # Apply TP sharding if needed
-            if self._tp_degree > 1:
-                spec = get_shard_spec(self._model_type, name)
-                tensor = get_shard_for_rank(tensor, spec, self._tp_rank, self._tp_degree)
 
             # Verify shape matches
             if tensor.shape != param.shape:
@@ -214,7 +214,7 @@ class WeightLoader:
     ) -> dict[str, torch.Tensor]:
         """Load tensors from S3."""
         try:
-            import boto3
+            import boto3  # type: ignore[import-not-found]
         except ImportError as e:
             raise ImportError(
                 "boto3 is required for S3 loading. Install with: pip install boto3"
@@ -252,7 +252,7 @@ class WeightLoader:
     ) -> dict[str, torch.Tensor]:
         """Load tensors from GCS."""
         try:
-            from google.cloud import storage
+            from google.cloud import storage  # type: ignore[import-not-found]
         except ImportError as e:
             raise ImportError(
                 "google-cloud-storage is required for GCS loading. "
@@ -308,6 +308,36 @@ class WeightLoader:
             return self._load_from_local(temp_path, device)
         finally:
             temp_path.unlink()
+
+
+def _get_layers_for_stage(num_layers: int, pp_degree: int, pp_rank: int) -> tuple[int, int]:
+    """Uniform layer partitioning across PP ranks."""
+    layers_per_stage = num_layers // pp_degree
+    remainder = num_layers % pp_degree
+    if pp_rank < remainder:
+        start = pp_rank * (layers_per_stage + 1)
+        end = start + layers_per_stage + 1
+    else:
+        start = pp_rank * layers_per_stage + remainder
+        end = start + layers_per_stage
+    return start, end
+
+
+def _get_layer_pp_assignment(layer_name: str, num_layers: int, pp_degree: int) -> int:
+    """Assign a parameter to a PP stage based on layer index heuristics."""
+    match = re.search(r"layers?\\.(\\d+)\\.", layer_name)
+    if not match:
+        if "embed" in layer_name.lower():
+            return 0
+        if ("lm_head" in layer_name.lower()) or layer_name.endswith(".norm.weight"):
+            return pp_degree - 1
+        return 0
+    layer_idx = int(match.group(1))
+    for pp_rank in range(pp_degree):
+        start, end = _get_layers_for_stage(num_layers, pp_degree, pp_rank)
+        if start <= layer_idx < end:
+            return pp_rank
+    return 0
 
 
 def load_sharded_model(
@@ -392,6 +422,8 @@ def create_shard_files(
     else:
         full_weights = torch.load(source_path, map_location="cpu", weights_only=True)
 
+    tp_spec = build_tp_spec(model_type)
+
     output_dir.mkdir(parents=True, exist_ok=True)
     shards = []
 
@@ -402,16 +434,20 @@ def create_shard_files(
 
             for name, tensor in full_weights.items():
                 # Check if this parameter belongs to this PP stage
-                assigned_pp = get_layer_pp_assignment(name, num_layers, pp_degree)
+                assigned_pp = _get_layer_pp_assignment(name, num_layers, pp_degree)
                 if assigned_pp != pp_rank:
                     continue
 
-                # Get TP sharding spec
-                spec = get_shard_spec(model_type, name)
-
                 # Apply TP sharding
                 if tp_degree > 1:
-                    tensor = get_shard_for_rank(tensor, spec, tp_rank, tp_degree)
+                    spec = tp_spec.get_spec_for_param(name)
+                    if isinstance(spec, Shard):
+                        tensor = shard_tensor_for_tp_rank(
+                            tensor,
+                            shard_dim=spec.dim,
+                            tp_rank=tp_rank,
+                            tp_degree=tp_degree,
+                        )
 
                 shard_tensors[name] = tensor
                 layers_in_shard.append(name)

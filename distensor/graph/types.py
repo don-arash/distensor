@@ -110,7 +110,7 @@ class TensorShardSpec:
 
 @dataclass(frozen=True)
 class TensorParallelSpec:
-    """Full tensor parallel specifications for a model.
+    """Full tensor parallel specifications for a model (graph-level planning).
 
     Attributes:
         shard_specs: List of tensor sharding specifications
@@ -121,6 +121,10 @@ class TensorParallelSpec:
     def to_dict(self) -> dict[str, Any]:
         """Serialize to JSON-compatible dict."""
         return {"shard_specs": [s.to_dict() for s in self.shard_specs]}
+
+
+# Alias to reduce confusion with runtime TP spec
+GraphTensorParallelSpec = TensorParallelSpec
 
 
 @dataclass(frozen=True)

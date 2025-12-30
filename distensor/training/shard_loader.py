@@ -22,6 +22,7 @@ import torch.nn as nn
 
 from distensor.core.exceptions import ConfigurationError
 from distensor.nn.sharding import Replicate, Shard
+from distensor.nn.sharding.apply import shard_linear_module
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -280,109 +281,16 @@ class ShardLoader:
                 continue
 
             if isinstance(spec, Shard):
-                sharded_linear = self._shard_linear(
-                    submodule, spec.dim, tp_rank, tp_degree, weight_name_dot
+                sharded_linear = shard_linear_module(
+                    submodule,
+                    shard_dim=spec.dim,
+                    tp_rank=tp_rank,
+                    tp_degree=tp_degree,
+                    param_name=weight_name_dot,
                 )
-                # Replace the submodule in the parent
                 self._replace_submodule(sharded_module, name, sharded_linear)
 
         return sharded_module
-
-    def _shard_linear(
-        self,
-        linear: nn.Linear,
-        shard_dim: int,
-        tp_rank: int,
-        tp_degree: int,
-        param_name: str,
-    ) -> nn.Linear:
-        """Shard a single nn.Linear layer.
-
-        Args:
-            linear: The linear layer to shard.
-            shard_dim: Dimension to shard (0=column-parallel, 1=row-parallel).
-            tp_rank: This worker's TP rank.
-            tp_degree: Total TP degree.
-            param_name: Parameter name for error messages.
-
-        Returns:
-            New nn.Linear with sharded weights.
-
-        Raises:
-            ConfigurationError: If sharding constraints are violated.
-        """
-        weight = linear.weight  # shape: [out_features, in_features]
-        has_bias = linear.bias is not None
-
-        if shard_dim == 0:
-            # Column-parallel: shard along out_features (dim 0 of weight)
-            out_features = weight.size(0)
-            if out_features % tp_degree != 0:
-                raise ConfigurationError(
-                    f"Column-parallel sharding: out_features ({out_features}) must be "
-                    f"divisible by tp_degree ({tp_degree}) for {param_name}",
-                    {"out_features": out_features, "tp_degree": tp_degree},
-                )
-            shard_size = out_features // tp_degree
-            start = tp_rank * shard_size
-            end = start + shard_size
-
-            # Create new Linear with reduced out_features
-            new_linear = nn.Linear(
-                linear.in_features,
-                shard_size,
-                bias=has_bias,
-                device=weight.device,
-                dtype=weight.dtype,
-            )
-            # Copy sharded weight
-            with torch.no_grad():
-                new_linear.weight.copy_(weight[start:end, :])
-                if has_bias:
-                    new_linear.bias.copy_(linear.bias[start:end])
-
-            return new_linear
-
-        elif shard_dim == 1:
-            # Row-parallel: shard along in_features (dim 1 of weight)
-            if has_bias:
-                raise ConfigurationError(
-                    f"Row-parallel sharding (Shard(dim=1)) requires bias=False for {param_name}. "
-                    "Row-parallel layers produce partial sums that are allreduced, so bias must "
-                    "be added only after allreduce (typically in the next layer or explicitly).",
-                    {"param_name": param_name},
-                )
-
-            in_features = weight.size(1)
-            if in_features % tp_degree != 0:
-                raise ConfigurationError(
-                    f"Row-parallel sharding: in_features ({in_features}) must be "
-                    f"divisible by tp_degree ({tp_degree}) for {param_name}",
-                    {"in_features": in_features, "tp_degree": tp_degree},
-                )
-            shard_size = in_features // tp_degree
-            start = tp_rank * shard_size
-            end = start + shard_size
-
-            # Create new Linear with reduced in_features
-            new_linear = nn.Linear(
-                shard_size,
-                linear.out_features,
-                bias=False,
-                device=weight.device,
-                dtype=weight.dtype,
-            )
-            # Copy sharded weight
-            with torch.no_grad():
-                new_linear.weight.copy_(weight[:, start:end])
-
-            return new_linear
-
-        else:
-            raise ConfigurationError(
-                f"Invalid shard dimension {shard_dim} for nn.Linear (must be 0 or 1)",
-                {"shard_dim": shard_dim, "param_name": param_name},
-            )
 
     def _replace_submodule(
         self,

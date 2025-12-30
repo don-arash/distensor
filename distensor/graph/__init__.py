@@ -25,6 +25,7 @@ from distensor.graph.serialization import (
 from distensor.graph.tracer import get_graph_signature, is_traceable, trace_model
 from distensor.graph.types import (
     GatherMode,
+    GraphTensorParallelSpec,
     PartitionPlan,
     ShardDimension,
     StageDefinition,
@@ -44,6 +45,7 @@ __all__ = [
     "AnalyzedGraph",
     "GatherMode",
     "GraphAnalyzer",
+    "GraphTensorParallelSpec",
     "NodeCategory",
     "NodeInfo",
     "PartitionPlan",
