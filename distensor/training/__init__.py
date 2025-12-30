@@ -43,6 +43,7 @@ Example:
     ...     print(f"Loss: {step_result.loss:.4f}")
 """
 
+from distensor.training.compiler import compile_execution_plan, topology_from_assignment
 from distensor.training.hooks import (
     EarlyStoppingCallback,
     LoggingCallback,
@@ -59,6 +60,12 @@ from distensor.training.loss import (
     register_loss,
     register_loss_fn,
 )
+from distensor.training.plan import (
+    AlgorithmSelection,
+    ExecutionPlan,
+    PlanInvariants,
+    PPBoundarySemantics,
+)
 from distensor.training.scheduler import MicroBatchResult, PipelineScheduler, ScheduleType
 from distensor.training.shard_loader import (
     ShardLoader,
@@ -70,20 +77,25 @@ from distensor.training.trainer import StepResult, Trainer, TrainingResult
 
 __all__ = [
     "DEFAULT_LOSS_CONFIG",
+    "AlgorithmSelection",
     "EarlyStoppingCallback",
+    "ExecutionPlan",
     "LabelDistributor",
     "LoggingCallback",
     "LossConfig",
     "MicroBatchResult",
+    "PPBoundarySemantics",
     "PipelineScheduler",
+    "PlanInvariants",
     "ScheduleType",
-    "ShardLoader",
     "ShardLoadResult",
+    "ShardLoader",
     "ShardMetadata",
     "StepResult",
     "Trainer",
     "TrainingCallback",
     "TrainingResult",
+    "compile_execution_plan",
     "compute_loss",
     "create_loss_fn",
     "extract_optimizer_config",
@@ -91,4 +103,5 @@ __all__ = [
     "is_loss_registered",
     "register_loss",
     "register_loss_fn",
+    "topology_from_assignment",
 ]
