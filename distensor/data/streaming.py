@@ -83,6 +83,42 @@ def deserialize_batch(data: bytes) -> dict[str, torch.Tensor]:
     return torch.load(buffer, weights_only=True, map_location="cpu")
 
 
+def serialize_tensor_dict(tensors: dict[str, torch.Tensor]) -> dict[str, bytes]:
+    """Serialize a dict of tensors to a dict of bytes.
+
+    Each tensor is serialized independently for efficient transport
+    and incremental deserialization.
+
+    Args:
+        tensors: Dict of tensors to serialize.
+
+    Returns:
+        Dict mapping key names to serialized tensor bytes.
+    """
+    return {key: serialize_tensor(tensor) for key, tensor in tensors.items()}
+
+
+def deserialize_tensor_dict(
+    data: dict[str, bytes],
+    device: str = "cpu",
+) -> dict[str, torch.Tensor]:
+    """Deserialize a dict of bytes to a dict of tensors.
+
+    Args:
+        data: Dict of serialized tensor bytes.
+        device: Target device for tensors.
+
+    Returns:
+        Dict of deserialized tensors.
+    """
+    result = {}
+    for key, tensor_bytes in data.items():
+        buffer = io.BytesIO(tensor_bytes)
+        tensor = torch.load(buffer, weights_only=True, map_location=device)
+        result[key] = tensor
+    return result
+
+
 @dataclass
 class StreamResult:
     """Result of streaming a batch to workers.

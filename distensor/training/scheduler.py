@@ -215,6 +215,7 @@ class PipelineScheduler:
         labels: bytes | None,
         micro_batch_id: int,
         loss_config: LossConfig | None = None,
+        named_inputs_by_tp: dict[int, dict[str, bytes]] | None = None,
     ) -> dict[str, Any]:
         """Execute forward pass on all TP workers at a stage.
 
@@ -229,6 +230,8 @@ class PipelineScheduler:
             labels: Serialized labels (only for last stage).
             micro_batch_id: Micro-batch identifier.
             loss_config: Loss configuration (only for last stage).
+            named_inputs_by_tp: Optional dict mapping tp_rank -> dict[key, bytes].
+                For Phase 2 dict input transport. Takes precedence over activations_by_tp.
 
         Returns:
             Dict with outputs_by_tp (dict[int, bytes]), loss, success, and timing.
@@ -264,6 +267,9 @@ class PipelineScheduler:
         def execute_on_tp_rank(tp_rank: int) -> tuple[int, ForwardResult | None, float, str]:
             """Execute forward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error)."""
             activations = activations_by_tp.get(tp_rank, b"")
+            named_inputs = (
+                named_inputs_by_tp.get(tp_rank) if named_inputs_by_tp is not None else None
+            )
             manager = self._get_manager(stage, tp_rank)
             worker_id = self._get_worker(stage, tp_rank)
             try:
@@ -276,6 +282,7 @@ class PipelineScheduler:
                     job_id=self._job_id,
                     labels=labels if is_last_stage else None,
                     loss_config=loss_config_proto,
+                    named_inputs=named_inputs,
                 )
                 elapsed_ms = (time.time() - start) * 1000
                 if not result.success:
@@ -407,7 +414,7 @@ class PipelineScheduler:
 
     def execute_forward_backward(
         self,
-        micro_batches: list[torch.Tensor],
+        micro_batches: list[torch.Tensor] | list[dict[str, torch.Tensor]],
         labels: list[torch.Tensor],
         loss_config: LossConfig | None = None,
     ) -> list[MicroBatchResult]:
@@ -417,7 +424,8 @@ class PipelineScheduler:
         all pipeline stages.
 
         Args:
-            micro_batches: List of input tensors (one per micro-batch).
+            micro_batches: List of input tensors or dicts (one per micro-batch).
+                For dict inputs (Phase 2), each dict is serialized as named_inputs.
             labels: List of label tensors (one per micro-batch).
             loss_config: Loss function configuration for the last stage.
 
@@ -437,7 +445,7 @@ class PipelineScheduler:
 
     def _execute_gpipe(
         self,
-        micro_batches: list[torch.Tensor],
+        micro_batches: list[torch.Tensor] | list[dict[str, torch.Tensor]],
         labels: list[torch.Tensor],
         loss_config: LossConfig | None = None,
     ) -> list[MicroBatchResult]:
@@ -448,13 +456,15 @@ class PipelineScheduler:
         - Stage >0: route outputs_by_tp from previous stage to matching tp_rank
 
         Args:
-            micro_batches: Input tensors.
+            micro_batches: Input tensors or dicts (Phase 2 dict transport).
             labels: Label tensors.
             loss_config: Loss function configuration.
 
         Returns:
             Results for each micro-batch.
         """
+        from distensor.data.streaming import serialize_tensor_dict
+
         num_micro_batches = len(micro_batches)
         results: list[MicroBatchResult] = []
 
@@ -468,15 +478,30 @@ class PipelineScheduler:
             forward_start = time.time()
             stage_times: dict[int, dict[str, float]] = {}
 
-            # Serialize input
-            input_bytes = serialize_tensor(micro_batches[mb_id])
+            mb_input = micro_batches[mb_id]
             label_bytes = serialize_tensor(labels[mb_id])
 
-            # Stage 0: replicate input to all TP ranks
-            activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
+            # Detect if this is a dict input (Phase 2)
+            is_dict_input = isinstance(mb_input, dict)
+
+            if is_dict_input:
+                # Phase 2: serialize as named_inputs
+                named_inputs_bytes = serialize_tensor_dict(mb_input)  # type: ignore[arg-type]
+                # Stage 0: replicate named_inputs to all TP ranks
+                named_inputs_by_tp = dict.fromkeys(range(self._tp_degree), named_inputs_bytes)
+                activations_by_tp: dict[int, bytes] = {}  # Not used for dict input
+            else:
+                # Legacy: single tensor
+                input_bytes = serialize_tensor(mb_input)
+                # Stage 0: replicate input to all TP ranks
+                activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
+                named_inputs_by_tp = None
 
             for stage in range(self._num_stages):
                 is_last = stage == self._num_stages - 1
+
+                # For stage 0 with dict input, pass named_inputs_by_tp
+                stage_named_inputs = named_inputs_by_tp if stage == 0 else None
 
                 result = self._execute_forward_on_stage(
                     stage=stage,
@@ -484,6 +509,7 @@ class PipelineScheduler:
                     labels=label_bytes if is_last else None,
                     micro_batch_id=mb_id,
                     loss_config=loss_config if is_last else None,
+                    named_inputs_by_tp=stage_named_inputs,
                 )
 
                 if not result.get("success", False):
@@ -567,7 +593,7 @@ class PipelineScheduler:
 
     def _execute_1f1b(
         self,
-        micro_batches: list[torch.Tensor],
+        micro_batches: list[torch.Tensor] | list[dict[str, torch.Tensor]],
         labels: list[torch.Tensor],
         loss_config: LossConfig | None = None,
     ) -> list[MicroBatchResult]:
@@ -577,7 +603,7 @@ class PipelineScheduler:
         Supports TP-sharded models with per-tp_rank activation routing.
 
         Args:
-            micro_batches: Input tensors.
+            micro_batches: Input tensors or dicts (Phase 2 dict transport).
             labels: Label tensors.
             loss_config: Loss function configuration.
 
@@ -601,18 +627,28 @@ class PipelineScheduler:
         activations: dict[int, dict[int, dict[int, bytes]]] = {}
         losses: dict[int, float] = {}
 
+        from distensor.data.streaming import serialize_tensor_dict
+
         # Warmup phase: fill the pipeline
         warmup_batches = min(num_stages, num_micro_batches)
 
         for mb_id in range(warmup_batches):
-            input_bytes = serialize_tensor(micro_batches[mb_id])
+            mb_input = micro_batches[mb_id]
             label_bytes = serialize_tensor(labels[mb_id])
+            is_dict_input = isinstance(mb_input, dict)
 
-            # Stage 0: replicate input to all TP ranks
-            activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
+            if is_dict_input:
+                named_inputs_bytes = serialize_tensor_dict(mb_input)  # type: ignore[arg-type]
+                named_inputs_by_tp = dict.fromkeys(range(self._tp_degree), named_inputs_bytes)
+                activations_by_tp: dict[int, bytes] = {}
+            else:
+                input_bytes = serialize_tensor(mb_input)
+                activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
+                named_inputs_by_tp = None
 
             for stage in range(num_stages):
                 is_last = stage == num_stages - 1
+                stage_named_inputs = named_inputs_by_tp if stage == 0 else None
 
                 result = self._execute_forward_on_stage(
                     stage=stage,
@@ -620,6 +656,7 @@ class PipelineScheduler:
                     labels=label_bytes if is_last else None,
                     micro_batch_id=mb_id,
                     loss_config=loss_config if is_last else None,
+                    named_inputs_by_tp=stage_named_inputs,
                 )
 
                 if not result.get("success", False):
@@ -645,14 +682,22 @@ class PipelineScheduler:
         while backward_mb < num_micro_batches:
             # Forward one micro-batch if we have more
             if forward_mb < num_micro_batches:
-                input_bytes = serialize_tensor(micro_batches[forward_mb])
+                mb_input = micro_batches[forward_mb]
                 label_bytes = serialize_tensor(labels[forward_mb])
+                is_dict_input = isinstance(mb_input, dict)
 
-                # Stage 0: replicate input to all TP ranks
-                activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
+                if is_dict_input:
+                    named_inputs_bytes = serialize_tensor_dict(mb_input)  # type: ignore[arg-type]
+                    named_inputs_by_tp = dict.fromkeys(range(self._tp_degree), named_inputs_bytes)
+                    activations_by_tp = {}
+                else:
+                    input_bytes = serialize_tensor(mb_input)
+                    activations_by_tp = dict.fromkeys(range(self._tp_degree), input_bytes)
+                    named_inputs_by_tp = None
 
                 for stage in range(num_stages):
                     is_last = stage == num_stages - 1
+                    stage_named_inputs = named_inputs_by_tp if stage == 0 else None
 
                     result = self._execute_forward_on_stage(
                         stage=stage,
@@ -660,6 +705,7 @@ class PipelineScheduler:
                         labels=label_bytes if is_last else None,
                         micro_batch_id=forward_mb,
                         loss_config=loss_config if is_last else None,
+                        named_inputs_by_tp=stage_named_inputs,
                     )
 
                     if not result.get("success", False):

@@ -50,9 +50,11 @@ class ImportRewriter(ast.NodeTransformer):
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.ImportFrom:
         """Rewrite 'from X_pb2 import Y' to use absolute path."""
-        if node.module and any(
-            node.module.endswith(suffix) for suffix in self.PROTO_SUFFIXES
-        ) and not node.module.startswith(self.TARGET_PACKAGE):
+        if (
+            node.module
+            and any(node.module.endswith(suffix) for suffix in self.PROTO_SUFFIXES)
+            and not node.module.startswith(self.TARGET_PACKAGE)
+        ):
             node.module = f"{self.TARGET_PACKAGE}.{node.module}"
         return node
 

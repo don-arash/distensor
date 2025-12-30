@@ -24,7 +24,7 @@ message PipelineCommand {
 // Forward pass for a microbatch
 message ForwardMicrobatch {
   int32 micro_batch_id = 1;
-  bytes activations = 2;  // Serialized tensor data
+  bytes activations = 2;  // Serialized tensor data (single tensor input)
   int32 source_stage = 3;
   int32 target_stage = 4;
   TensorMetadata metadata = 5;
@@ -32,6 +32,11 @@ message ForwardMicrobatch {
   bytes labels = 7;  // Labels for loss computation (last stage only)
   TensorMetadata labels_metadata = 8;  // Label tensor metadata
   LossConfig loss_config = 9;  // Loss function configuration (last stage only)
+  // Named tensor inputs for dict batches (Phase 2 transport).
+  // When set, takes precedence over 'activations' for dict-based models.
+  // Keys are input names (e.g. "input_ids", "attention_mask").
+  // Values are serialized tensors (via torch.save/load).
+  map<string, bytes> named_inputs = 10;
 }
 
 // Backward pass for a microbatch

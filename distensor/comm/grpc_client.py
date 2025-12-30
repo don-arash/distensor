@@ -654,17 +654,20 @@ class WorkerClient:
         job_id: str,
         labels: bytes | None = None,
         loss_config: "LossConfigProto | None" = None,
+        named_inputs: dict[str, bytes] | None = None,
     ) -> "ForwardResult":
         """Execute a forward pass on this worker.
 
         Args:
-            activations: Serialized input tensor.
+            activations: Serialized input tensor (single tensor input).
             micro_batch_id: Micro-batch identifier.
             source_stage: Source pipeline stage (-1 for input).
             target_stage: Target pipeline stage.
             job_id: Job identifier.
             labels: Optional serialized labels for loss computation (last stage).
             loss_config: Optional loss configuration proto (last stage).
+            named_inputs: Optional dict of named tensor inputs (Phase 2 transport).
+                When provided, takes precedence over 'activations' for dict-based models.
 
         Returns:
             ForwardResult with output_data, loss, and timing.
@@ -686,6 +689,9 @@ class WorkerClient:
             fwd.labels = labels
         if loss_config:
             fwd.loss_config.CopyFrom(loss_config)
+        if named_inputs:
+            for key, tensor_bytes in named_inputs.items():
+                fwd.named_inputs[key] = tensor_bytes
 
         cmd = PipelineCommand(version=make_version_header(), forward=fwd)
 

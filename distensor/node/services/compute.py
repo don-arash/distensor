@@ -347,6 +347,10 @@ class ComputeServiceImpl(WorkerServiceServicer):
     def _process_forward(self, fwd: ForwardMicrobatch) -> dict[str, Any]:
         """Process forward microbatch.
 
+        Inputs can come from two sources:
+        1. fwd.named_inputs (Phase 2) - dict of named tensors, takes precedence
+        2. fwd.activations - single tensor (legacy/default path)
+
         Labels can come from two sources:
         1. The proto message (fwd.labels) - preferred, sent inline with forward
         2. Pre-set via set_labels() - legacy path for separate label streaming
@@ -358,10 +362,21 @@ class ComputeServiceImpl(WorkerServiceServicer):
             # Pass through mode
             return {"success": True, "output_data": fwd.activations}
 
-        if not fwd.activations:
-            return {"success": False, "error": "No input activations"}
-
-        input_tensor = deserialize_tensor(fwd.activations, self._device)
+        # Determine input: prefer named_inputs (Phase 2), fall back to activations
+        input_data: torch.Tensor | dict[str, torch.Tensor]
+        if fwd.named_inputs:
+            # Phase 2: dict input transport
+            input_data = {}
+            for key, tensor_bytes in fwd.named_inputs.items():
+                input_data[key] = deserialize_tensor(tensor_bytes, self._device)
+            logger.debug(
+                f"[FORWARD] stage={fwd.target_stage} using named_inputs: {list(input_data.keys())}"
+            )
+        elif fwd.activations:
+            # Legacy: single tensor input
+            input_data = deserialize_tensor(fwd.activations, self._device)
+        else:
+            return {"success": False, "error": "No input activations or named_inputs"}
 
         # Get labels - prefer proto message, fall back to pre-set labels
         labels = None
@@ -409,7 +424,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
             logger.debug(f"[FORWARD] using loss_config: {loss_config.loss_type}")
 
         result = shard.forward(
-            input_tensor=input_tensor,
+            input_tensor=input_data,
             labels=labels,
             micro_batch_id=fwd.micro_batch_id,
             loss_config=loss_config,

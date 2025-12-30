@@ -540,7 +540,7 @@ class ModelShard:
 
     def forward(
         self,
-        input_tensor: Tensor,
+        input_tensor: Tensor | dict[str, Tensor],
         labels: Tensor | None = None,
         micro_batch_id: int = 0,
         loss_config: LossConfig | None = None,
@@ -550,7 +550,8 @@ class ModelShard:
         When tp_executor is configured, performs TP AllReduce at sync points.
 
         Args:
-            input_tensor: Input tensor.
+            input_tensor: Input tensor or dict of named tensors (Phase 2 transport).
+                For dict inputs, the model's forward() is called with **input_dict.
             labels: Labels for loss computation (last stage only).
             micro_batch_id: Micro-batch identifier for activation storage.
             loss_config: Loss function configuration. If None, auto-detects
@@ -563,24 +564,50 @@ class ModelShard:
         if self._module is None:
             raise RuntimeError("No module loaded")
 
-        # Move input to device
-        input_tensor = input_tensor.to(self._device)
-        if labels is not None:
-            labels = labels.to(self._device)
+        # Handle dict vs tensor input
+        is_dict_input = isinstance(input_tensor, dict)
 
-        # Enable gradient tracking only for float tensors
-        # Integer inputs (e.g., token IDs for first stage) can't require gradients
-        if input_tensor.is_floating_point():
-            input_tensor.requires_grad_(True)
+        if is_dict_input:
+            # Move all tensors in dict to device and enable gradients
+            input_dict: dict[str, Tensor] = {}
+            for key, tensor in input_tensor.items():
+                tensor = tensor.to(self._device)
+                if tensor.is_floating_point():
+                    tensor = tensor.requires_grad_(True)
+                input_dict[key] = tensor
+            if labels is not None:
+                labels = labels.to(self._device)
+            # Save for backward (use first float tensor as activation reference)
+            for tensor in input_dict.values():
+                if tensor.is_floating_point():
+                    self._saved_activations[micro_batch_id] = tensor
+                    break
+            else:
+                # No float tensor, save first
+                self._saved_activations[micro_batch_id] = next(iter(input_dict.values()))
 
-        # Save input for backward pass
-        self._saved_activations[micro_batch_id] = input_tensor
-
-        # Forward pass - with TP sync if configured
-        if self._tp_executor and (self._sync_patterns or self._allgather_patterns):
-            output = self._forward_with_tp_sync(input_tensor, micro_batch_id)
+            # Forward pass with dict unpacking
+            # Note: TP sync path currently only supports single tensor input
+            output = self._module(**input_dict)
         else:
-            output = self._module(input_tensor)
+            # Move input to device
+            input_tensor = input_tensor.to(self._device)
+            if labels is not None:
+                labels = labels.to(self._device)
+
+            # Enable gradient tracking only for float tensors
+            # Integer inputs (e.g., token IDs for first stage) can't require gradients
+            if input_tensor.is_floating_point():
+                input_tensor.requires_grad_(True)
+
+            # Save input for backward pass
+            self._saved_activations[micro_batch_id] = input_tensor
+
+            # Forward pass - with TP sync if configured
+            if self._tp_executor and (self._sync_patterns or self._allgather_patterns):
+                output = self._forward_with_tp_sync(input_tensor, micro_batch_id)
+            else:
+                output = self._module(input_tensor)
 
         # Save output for backward pass
         self._saved_outputs[micro_batch_id] = output

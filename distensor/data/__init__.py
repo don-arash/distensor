@@ -54,8 +54,10 @@ from distensor.data.streaming import (
     StreamStats,
     deserialize_batch,
     deserialize_tensor,
+    deserialize_tensor_dict,
     serialize_batch,
     serialize_tensor,
+    serialize_tensor_dict,
 )
 
 __all__ = [
@@ -75,9 +77,11 @@ __all__ = [
     "deserialize_batch",
     "deserialize_rng_state",
     "deserialize_tensor",
+    "deserialize_tensor_dict",
     "get_batch_size",
     "merge_batches",
     "serialize_batch",
     "serialize_rng_state",
     "serialize_tensor",
+    "serialize_tensor_dict",
 ]

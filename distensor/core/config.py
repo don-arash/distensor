@@ -1,8 +1,121 @@
 """Configuration dataclasses for disTensor."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
+from enum import Enum
 
 from distensor.core.exceptions import ConfigurationError
+
+
+class InputKeyMode(Enum):
+    """How to handle an input key across DP ranks."""
+
+    SHARD = "shard"  # Slice along shard_dim, distribute to DP ranks
+    REPLICATE = "replicate"  # Identical value on all DP ranks
+
+
+@dataclass(frozen=True)
+class InputKeyRule:
+    """Rule for a single input key in a dict batch.
+
+    Attributes:
+        mode: Whether to shard or replicate this key.
+        shard_dim: Dimension to slice along when sharding (default 0 = batch dim).
+        required: Whether this key must be present.
+    """
+
+    mode: InputKeyMode = InputKeyMode.SHARD
+    shard_dim: int = 0
+    required: bool = True
+
+    def __post_init__(self) -> None:
+        if self.shard_dim < 0:
+            raise ConfigurationError(
+                f"shard_dim must be >= 0, got {self.shard_dim}",
+                {"shard_dim": self.shard_dim},
+            )
+
+
+# Convenience constants for common rules
+SHARD_DIM0 = InputKeyRule(mode=InputKeyMode.SHARD, shard_dim=0, required=True)
+SHARD_DIM0_OPTIONAL = InputKeyRule(mode=InputKeyMode.SHARD, shard_dim=0, required=False)
+REPLICATE = InputKeyRule(mode=InputKeyMode.REPLICATE, required=True)
+REPLICATE_OPTIONAL = InputKeyRule(mode=InputKeyMode.REPLICATE, required=False)
+
+
+@dataclass(frozen=True)
+class InputShardingPolicy:
+    """Policy for sharding dict batch inputs across DP replicas.
+
+    Specifies which keys to shard vs replicate, which dimension to shard on,
+    and whether keys are required. Used by the compiler to validate batches
+    and by the runtime to split inputs correctly.
+
+    Attributes:
+        rules: Mapping from key name to sharding rule.
+        allow_extra_keys: If False, reject keys not in rules.
+        default_rule: Rule for keys not explicitly listed (when allow_extra_keys=True).
+
+    Example:
+        >>> policy = InputShardingPolicy(
+        ...     rules={
+        ...         "input_ids": SHARD_DIM0,
+        ...         "attention_mask": SHARD_DIM0,
+        ...         "labels": SHARD_DIM0,
+        ...         "task_id": REPLICATE_OPTIONAL,
+        ...     },
+        ...     allow_extra_keys=False,
+        ... )
+    """
+
+    rules: dict[str, InputKeyRule] = field(default_factory=dict)
+    allow_extra_keys: bool = False
+    default_rule: InputKeyRule = field(default_factory=lambda: SHARD_DIM0)
+
+    def get_rule(self, key: str) -> InputKeyRule | None:
+        """Get rule for a key, or default if allowed, or None."""
+        if key in self.rules:
+            return self.rules[key]
+        if self.allow_extra_keys:
+            return self.default_rule
+        return None
+
+    def required_keys(self) -> set[str]:
+        """Return set of required key names."""
+        return {k for k, v in self.rules.items() if v.required}
+
+    def sharded_keys(self) -> set[str]:
+        """Return set of keys that are sharded (not replicated)."""
+        return {k for k, v in self.rules.items() if v.mode == InputKeyMode.SHARD}
+
+    def replicated_keys(self) -> set[str]:
+        """Return set of keys that are replicated."""
+        return {k for k, v in self.rules.items() if v.mode == InputKeyMode.REPLICATE}
+
+    def to_dict(self) -> dict[str, object]:
+        """Serialize to dict for logging/transport."""
+        return {
+            "rules": {
+                k: {"mode": v.mode.value, "shard_dim": v.shard_dim, "required": v.required}
+                for k, v in self.rules.items()
+            },
+            "allow_extra_keys": self.allow_extra_keys,
+        }
+
+
+# Default policy: shard common keys on dim 0, reject unknown keys
+DEFAULT_INPUT_POLICY = InputShardingPolicy(
+    rules={
+        "input_ids": SHARD_DIM0,
+        "attention_mask": SHARD_DIM0_OPTIONAL,
+        "token_type_ids": SHARD_DIM0_OPTIONAL,
+        "labels": SHARD_DIM0,
+        "inputs": SHARD_DIM0_OPTIONAL,  # Common fallback key
+        "targets": SHARD_DIM0_OPTIONAL,  # Common fallback key
+    },
+    allow_extra_keys=False,
+)
 
 
 @dataclass(frozen=True)
@@ -10,11 +123,15 @@ class ParallelConfig:
     """Configuration for 4D parallelism strategy.
 
     Attributes:
-        data_parallel: Number of data parallel replicas (default: 1)
-        tensor_parallel: Degree of tensor parallelism (default: 1)
-        pipeline_parallel: Number of pipeline stages (default: 1)
-        sequence_parallel: Sequence dimension parallelism (default: 1)
-        allreduce_op: Collective algorithm for allreduce (default: "ring")
+        data_parallel: Number of data parallel replicas (default: 1).
+        tensor_parallel: Degree of tensor parallelism (default: 1).
+        pipeline_parallel: Number of pipeline stages (default: 1).
+        sequence_parallel: Sequence dimension parallelism (default: 1).
+        allreduce_op: Collective algorithm for allreduce (default: "ring").
+        pipeline_schedule: Pipeline schedule algorithm ("gpipe", "1f1b", "interleaved").
+        optimizer_strategy: Optimizer/state distribution ("dp", "zero1", "zero2", "zero3").
+        input_sharding_policy: Policy for sharding dict inputs across DP replicas.
+            If None, uses DEFAULT_INPUT_POLICY.
     """
 
     data_parallel: int = 1
@@ -22,6 +139,9 @@ class ParallelConfig:
     pipeline_parallel: int = 1
     sequence_parallel: int = 1
     allreduce_op: str = "ring"
+    pipeline_schedule: str = "1f1b"
+    optimizer_strategy: str = "dp"
+    input_sharding_policy: InputShardingPolicy | None = None
 
     def __post_init__(self) -> None:
         """Validate parallelism configuration."""
@@ -58,21 +178,44 @@ class ParallelConfig:
                 f"allreduce_op must be one of: {', '.join(valid_ops)}",
                 {"allreduce_op": self.allreduce_op, "valid": valid_ops},
             )
+        valid_schedules = {"gpipe", "1f1b", "interleaved"}
+        if self.pipeline_schedule not in valid_schedules:
+            raise ConfigurationError(
+                f"pipeline_schedule must be one of: {', '.join(sorted(valid_schedules))}",
+                {"pipeline_schedule": self.pipeline_schedule, "valid": list(valid_schedules)},
+            )
+        valid_opt_strategies = {"dp", "zero1", "zero2", "zero3"}
+        if self.optimizer_strategy not in valid_opt_strategies:
+            raise ConfigurationError(
+                f"optimizer_strategy must be one of: {', '.join(sorted(valid_opt_strategies))}",
+                {
+                    "optimizer_strategy": self.optimizer_strategy,
+                    "valid": list(valid_opt_strategies),
+                },
+            )
 
     @property
     def total_workers(self) -> int:
         """Total number of workers required for this configuration."""
         return self.data_parallel * self.tensor_parallel * self.pipeline_parallel
 
-    def to_dict(self) -> dict[str, int | str]:
+    def to_dict(self) -> dict[str, object]:
         """Serialize to dict for transport."""
+        policy = self.input_sharding_policy or DEFAULT_INPUT_POLICY
         return {
             "data_parallel": self.data_parallel,
             "tensor_parallel": self.tensor_parallel,
             "pipeline_parallel": self.pipeline_parallel,
             "sequence_parallel": self.sequence_parallel,
             "allreduce_op": self.allreduce_op,
+            "pipeline_schedule": self.pipeline_schedule,
+            "optimizer_strategy": self.optimizer_strategy,
+            "input_sharding_policy": policy.to_dict(),
         }
+
+    def get_input_policy(self) -> InputShardingPolicy:
+        """Get the input sharding policy, defaulting to DEFAULT_INPUT_POLICY."""
+        return self.input_sharding_policy or DEFAULT_INPUT_POLICY
 
 
 @dataclass(frozen=True)
