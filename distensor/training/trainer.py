@@ -16,6 +16,10 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from distensor.comm import ClientConfig, ClientManager
+from distensor.core.config import (
+    InputKeyMode,
+    InputShardingPolicy,
+)
 from distensor.core.exceptions import ConfigurationError, TrainingError
 from distensor.data import BatchSplitter
 from distensor.proto import (
@@ -40,8 +44,10 @@ if TYPE_CHECKING:
     from distensor.hub.registry.topology import TopologyAssignment
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
+    from distensor.training.plan import ExecutionPlan
 
 logger = logging.getLogger(__name__)
+
 
 def _format_topology_assignment(
     *,
@@ -134,6 +140,150 @@ def _split_batch_across_dp(
         end = start + size
         splits[dp_rank] = (batch[start:end], labels[start:end])
         start = end
+    return splits
+
+
+def _validate_dict_batch(
+    batch: dict[str, Any],
+    policy: InputShardingPolicy,
+    ignore_missing: set[str] | None = None,
+) -> None:
+    """Validate a dict batch against input sharding policy.
+
+    Args:
+        batch: Dict batch to validate.
+        policy: Input sharding policy.
+        ignore_missing: Keys to ignore when checking required keys
+            (e.g., labels when passed separately).
+
+    Raises:
+        TrainingError: If validation fails.
+    """
+    # Check required keys (excluding keys passed separately like labels)
+    ignore = ignore_missing or set()
+    missing = policy.required_keys() - set(batch.keys()) - ignore
+    if missing:
+        raise TrainingError(
+            f"Dict batch missing required keys: {sorted(missing)}",
+            {"missing": sorted(missing), "provided": sorted(batch.keys())},
+        )
+
+    # Check for unknown keys if not allowed
+    if not policy.allow_extra_keys:
+        unknown = set(batch.keys()) - set(policy.rules.keys())
+        if unknown:
+            raise TrainingError(
+                f"Dict batch has unknown keys (allow_extra_keys=False): {sorted(unknown)}",
+                {"unknown": sorted(unknown), "allowed": sorted(policy.rules.keys())},
+            )
+
+    # Validate sharded tensors have consistent batch sizes
+    shard_sizes: dict[int, list[tuple[str, int]]] = {}  # shard_dim -> [(key, size)]
+    for key, value in batch.items():
+        rule = policy.get_rule(key)
+        if rule is None:
+            continue  # Already checked above if allow_extra_keys=False
+        if rule.mode == InputKeyMode.SHARD:
+            if not isinstance(value, torch.Tensor):
+                raise TrainingError(
+                    f"Sharded key {key!r} must be a torch.Tensor, got {type(value).__name__}",
+                    {"key": key, "type": type(value).__name__},
+                )
+            if value.dim() <= rule.shard_dim:
+                raise TrainingError(
+                    f"Sharded key {key!r} has {value.dim()} dims, but shard_dim={rule.shard_dim}",
+                    {"key": key, "dims": value.dim(), "shard_dim": rule.shard_dim},
+                )
+            size = int(value.size(rule.shard_dim))
+            shard_sizes.setdefault(rule.shard_dim, []).append((key, size))
+
+    # Check consistency within each shard_dim group
+    for shard_dim, entries in shard_sizes.items():
+        sizes = {s for _, s in entries}
+        if len(sizes) > 1:
+            raise TrainingError(
+                f"Sharded keys on dim {shard_dim} have inconsistent sizes",
+                {"dim": shard_dim, "key_sizes": dict(entries)},
+            )
+
+
+def _split_dict_batch_across_dp(
+    batch: dict[str, Any],
+    policy: InputShardingPolicy,
+    dp_degree: int,
+) -> dict[int, dict[str, Any]]:
+    """Split a dict batch across DP replicas using input sharding policy.
+
+    Args:
+        batch: Dict batch with tensor/non-tensor values.
+        policy: Input sharding policy.
+        dp_degree: Number of DP replicas.
+
+    Returns:
+        Mapping dp_rank -> dict batch slice.
+
+    Raises:
+        ConfigurationError: If shapes are incompatible or dp_degree is invalid.
+    """
+    if dp_degree <= 0:
+        raise ConfigurationError("dp_degree must be positive", {"dp_degree": dp_degree})
+    if dp_degree == 1:
+        return {0: batch}
+
+    # Validate batch
+    _validate_dict_batch(batch, policy)
+
+    # Determine batch size from first sharded tensor
+    batch_size: int | None = None
+    for key, value in batch.items():
+        rule = policy.get_rule(key)
+        if rule is not None and rule.mode == InputKeyMode.SHARD and isinstance(value, torch.Tensor):
+            batch_size = int(value.size(rule.shard_dim))
+            break
+
+    if batch_size is None:
+        raise ConfigurationError(
+            "No sharded tensor found in dict batch to determine batch size",
+            {"keys": sorted(batch.keys())},
+        )
+
+    if batch_size < dp_degree:
+        raise ConfigurationError(
+            "Global batch size must be >= dp_degree for DP training",
+            {"batch_size": batch_size, "dp_degree": dp_degree},
+        )
+
+    # Compute split boundaries
+    base = batch_size // dp_degree
+    remainder = batch_size % dp_degree
+    boundaries: list[tuple[int, int]] = []
+    start = 0
+    for dp_rank in range(dp_degree):
+        size = base + (1 if dp_rank < remainder else 0)
+        boundaries.append((start, start + size))
+        start += size
+
+    # Split each key
+    splits: dict[int, dict[str, Any]] = {dp_rank: {} for dp_rank in range(dp_degree)}
+    for key, value in batch.items():
+        rule = policy.get_rule(key)
+        if rule is None:
+            # allow_extra_keys=True, use default
+            rule = policy.default_rule
+
+        if rule.mode == InputKeyMode.SHARD and isinstance(value, torch.Tensor):
+            # Shard tensor along shard_dim
+            for dp_rank, (lo, hi) in enumerate(boundaries):
+                if rule.shard_dim == 0:
+                    splits[dp_rank][key] = value[lo:hi]
+                else:
+                    # General case: use narrow
+                    splits[dp_rank][key] = value.narrow(rule.shard_dim, lo, hi - lo)
+        else:
+            # Replicate (tensor or non-tensor)
+            for dp_rank in range(dp_degree):
+                splits[dp_rank][key] = value
+
     return splits
 
 
@@ -268,6 +418,9 @@ class Trainer:
         self._schedulers: dict[int, PipelineScheduler] = {}
         self._batch_splitter = BatchSplitter()
 
+        # Compiled execution plan (cached after first compile)
+        self._execution_plan: ExecutionPlan | None = None
+
         # Validate configuration
         self._validate_config()
 
@@ -278,6 +431,43 @@ class Trainer:
                 "Either hub_endpoint or topology must be provided",
                 {"hub_endpoint": self._hub_endpoint, "topology": self._topology},
             )
+
+    def _get_input_policy(self) -> InputShardingPolicy:
+        """Get the input sharding policy from model config or default."""
+        if self._execution_plan is not None:
+            return self._execution_plan.input_policy
+        cfg = self._model.parallel_config
+        return cfg.get_input_policy()
+
+    def _compile_execution_plan(self) -> ExecutionPlan:
+        """Compile or return cached execution plan.
+
+        Returns:
+            Compiled ExecutionPlan for this training job.
+        """
+        if self._execution_plan is not None:
+            return self._execution_plan
+
+        from distensor.training.compiler import compile_execution_plan, topology_from_assignment
+
+        if self._topology is None:
+            raise ConfigurationError(
+                "Cannot compile execution plan without topology",
+                {},
+            )
+
+        job_id = self._job_id or str(uuid.uuid4())
+        worker_topology = topology_from_assignment(self._topology)
+
+        self._execution_plan = compile_execution_plan(
+            job_id=job_id,
+            topology=worker_topology,
+            parallel_config=self._model.parallel_config,
+            micro_batch_size=self._micro_batch_size,
+            grad_accum_steps=self._grad_accum_steps,
+        )
+        logger.info(f"Compiled execution plan: {self._execution_plan}")
+        return self._execution_plan
 
     def _get_hub_manager(self) -> ClientManager:
         """Get a ClientManager connected to the hub."""
@@ -469,6 +659,9 @@ class Trainer:
                 )
             )
 
+        # Compile execution plan for validation and to determine schedule type
+        plan = self._compile_execution_plan()
+
         self._schedulers.clear()
         for dp_rank in range(self._topology.dp_degree):
             self._schedulers[dp_rank] = PipelineScheduler(
@@ -476,13 +669,15 @@ class Trainer:
                 client_managers=self._client_managers,
                 job_id=self._job_id,
                 dp_rank=dp_rank,
+                schedule_type=plan.algorithms.pipeline_schedule,  # From compiled plan
             )
 
         logger.info(
-            "Trainer setup complete: workers=%d stages=%d dp_degree=%d",
+            "Trainer setup complete: workers=%d stages=%d dp_degree=%d schedule=%s",
             len(self._client_managers),
             self._topology.pp_degree,
             self._topology.dp_degree,
+            plan.algorithms.pipeline_schedule,
         )
         logger.info(_format_dp_replicas(self._topology))
 
@@ -524,14 +719,14 @@ class Trainer:
         # Load shards using stage mapping
         result = loader.load_shards(
             stage_mapping=stage_mapping.stages,
-                        optimizer_config=optimizer_config,
-                    )
+            optimizer_config=optimizer_config,
+        )
 
         if not result.success:
             raise ConfigurationError(
                 f"Failed to load shards: {result.errors}",
                 {"errors": result.errors},
-                )
+            )
 
     def _teardown_workers(self) -> None:
         """Close worker connections."""
@@ -619,8 +814,39 @@ class Trainer:
         if self._current_step % self._grad_accum_steps == 0:
             self._optimizer.zero_grad()
 
-        # Extract tensor from dict if needed
-        if isinstance(batch, dict):
+        # Handle dict vs tensor batch
+        is_dict_batch = isinstance(batch, dict)
+        input_policy = self._get_input_policy()
+
+        if is_dict_batch:
+            # Validate dict batch against input sharding policy
+            # Note: labels/targets are passed separately, so don't require them in dict
+            _validate_dict_batch(batch, input_policy, ignore_missing={"labels", "targets"})
+
+            if self._schedulers:
+                # Distributed execution: for now, we extract the primary input tensor
+                # and validate that the dict doesn't have extra tensors that would be lost.
+                # Future: Phase 2 (proto-named-inputs) will support full dict transport.
+                input_keys = [k for k in ("input_ids", "inputs") if k in batch]
+                if not input_keys:
+                    raise TrainingError(
+                        "Distributed train_step() requires an input tensor under 'input_ids' or "
+                        "'inputs' when batch is a dict.",
+                        {"batch_keys": sorted(batch.keys())},
+                    )
+
+                # Check for sharded keys that would be dropped in distributed mode
+                sharded_keys = input_policy.sharded_keys() & set(batch.keys())
+                primary_key = input_keys[0]
+                extra_sharded = sharded_keys - {primary_key, "labels", "targets"}
+                if extra_sharded:
+                    raise TrainingError(
+                        "Distributed train_step() cannot transport multi-tensor dict batches yet. "
+                        "Extra sharded tensors would be dropped. "
+                        "Use Phase 2 (proto-named-inputs) or pass a single input tensor.",
+                        {"dropped_keys": sorted(extra_sharded), "batch_keys": sorted(batch.keys())},
+                    )
+
             batch_tensor = batch.get("input_ids", batch.get("inputs"))
             if batch_tensor is None:
                 batch_tensor = next(iter(batch.values()))
