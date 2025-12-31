@@ -165,3 +165,5 @@ my_todo.md
 
 # local debug artifacts
 .cursor/debug.log
+# get rid of plan
+plan/
