@@ -29,7 +29,8 @@ def _validate_divisible(value: int, divisor: int, *, context: str) -> None:
         )
     if value % divisor != 0:
         raise ConfigurationError(
-            f"{context}: {value} must be divisible by {divisor}", {"value": value, "divisor": divisor}
+            f"{context}: {value} must be divisible by {divisor}",
+            {"value": value, "divisor": divisor},
         )
 
 
@@ -141,4 +142,3 @@ def apply_tp_spec_to_state_dict(
             {"param": name, "spec_type": type(spec).__name__},
         )
     return result
-

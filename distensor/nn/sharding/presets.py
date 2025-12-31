@@ -98,8 +98,5 @@ def build_tp_spec(model_type: str) -> TensorParallelSpec:
     """
     key = model_type.lower()
     if key not in MODEL_PATTERNS:
-        raise ValueError(
-            f"Unknown model_type '{model_type}'. Available: {sorted(MODEL_PATTERNS)}"
-        )
+        raise ValueError(f"Unknown model_type '{model_type}'. Available: {sorted(MODEL_PATTERNS)}")
     return TensorParallelSpec(specs=dict(MODEL_PATTERNS[key]))
-
