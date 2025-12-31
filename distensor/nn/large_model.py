@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn as nn
 
-from distensor.nn.sharding import StageMapping, ShardingSpec  # noqa: TC001
+from distensor.nn.sharding import ShardingSpec, StageMapping  # noqa: TC001
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

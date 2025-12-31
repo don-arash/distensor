@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from distensor.core.config import ParallelConfig  # noqa: TC001
-from distensor.nn.sharding import StageMapping, ShardingSpec  # noqa: TC001
+from distensor.nn.sharding import ShardingSpec, StageMapping  # noqa: TC001
 
 
 @dataclass

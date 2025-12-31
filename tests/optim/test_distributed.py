@@ -6,7 +6,7 @@ from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import ConfigurationError, TrainingError
-from distensor.nn import DistributedModel, StageMapping, ShardingSpec
+from distensor.nn import DistributedModel, ShardingSpec, StageMapping
 from distensor.nn.sharding import Replicate, Shard
 from distensor.optim import DistributedOptimizer
 

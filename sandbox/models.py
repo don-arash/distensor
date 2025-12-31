@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from distensor.nn.sharding import Replicate, Shard, StageMapping, ShardingSpec
+from distensor.nn.sharding import Replicate, Shard, ShardingSpec, StageMapping
 
 
 class ToyTransformer(nn.Module):

@@ -22,7 +22,7 @@ from distensor.nn.large_model import (
     validate_sharding_for_model,
 )
 from distensor.nn.partition_plan import PartitionPlan, StageInfo
-from distensor.nn.sharding import Replicate, Shard, StageMapping, ShardingSpec
+from distensor.nn.sharding import Replicate, Shard, ShardingSpec, StageMapping
 
 __all__ = [
     "Analysis",
@@ -32,9 +32,9 @@ __all__ = [
     "PartitionPlan",
     "Replicate",
     "Shard",
+    "ShardingSpec",
     "StageInfo",
     "StageMapping",
-    "ShardingSpec",
     "WeightsSource",
     "analyze_model",
     "detect_model_config",

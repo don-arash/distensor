@@ -3,7 +3,7 @@
 from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
-from distensor.nn import PartitionPlan, StageInfo, StageMapping, ShardingSpec
+from distensor.nn import PartitionPlan, ShardingSpec, StageInfo, StageMapping
 from distensor.nn.sharding import Shard
 
 

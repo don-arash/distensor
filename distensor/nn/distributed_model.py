@@ -19,7 +19,7 @@ from distensor.nn.large_model import (
     validate_sharding_for_model,
 )
 from distensor.nn.partition_plan import PartitionPlan
-from distensor.nn.sharding import StageMapping, ShardingSpec  # noqa: TC001
+from distensor.nn.sharding import ShardingSpec, StageMapping  # noqa: TC001
 from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig, compute_loss
 
 if TYPE_CHECKING:
