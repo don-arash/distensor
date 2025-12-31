@@ -2,6 +2,7 @@
 
 import threading
 import time
+from dataclasses import replace
 
 from distensor.hub.config import NodeInfo
 
@@ -49,19 +50,7 @@ class NodeRegistry:
         """
         with self._lock:
             if node_id in self._nodes:
-                old = self._nodes[node_id]
-                self._nodes[node_id] = NodeInfo(
-                    node_id=old.node_id,
-                    endpoint=old.endpoint,
-                    p2p_endpoint=old.p2p_endpoint,
-                    gpu_type=old.gpu_type,
-                    gpu_memory_gb=old.gpu_memory_gb,
-                    compute_backend=old.compute_backend,
-                    region=old.region,
-                    status=old.status,
-                    last_heartbeat=time.time(),
-                    capabilities=old.capabilities,
-                )
+                self._nodes[node_id] = replace(self._nodes[node_id], last_heartbeat=time.time())
                 return True
             return False
 
@@ -77,19 +66,7 @@ class NodeRegistry:
         """
         with self._lock:
             if node_id in self._nodes:
-                old = self._nodes[node_id]
-                self._nodes[node_id] = NodeInfo(
-                    node_id=old.node_id,
-                    endpoint=old.endpoint,
-                    p2p_endpoint=old.p2p_endpoint,
-                    gpu_type=old.gpu_type,
-                    gpu_memory_gb=old.gpu_memory_gb,
-                    compute_backend=old.compute_backend,
-                    region=old.region,
-                    status=status,
-                    last_heartbeat=old.last_heartbeat,
-                    capabilities=old.capabilities,
-                )
+                self._nodes[node_id] = replace(self._nodes[node_id], status=status)
                 return True
             return False
 

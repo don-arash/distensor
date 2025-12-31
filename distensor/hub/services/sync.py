@@ -10,7 +10,11 @@ import uuid
 from typing import TYPE_CHECKING
 
 from distensor.comm.messages import make_version_header
-from distensor.hub.registry.topology import TopologyRegistry
+from distensor.hub.registry.topology import (
+    TopologyRegistry,
+    format_dp_replicas,
+    format_topology_assignment,
+)
 from distensor.proto import (
     AssignTopologyRequest,
     AssignTopologyResponse,
@@ -30,40 +34,9 @@ if TYPE_CHECKING:
     import grpc
 
     from distensor.hub.connections import NodeConnectionPool
+    from distensor.hub.registry.topology import TopologyAssignment
 
 logger = logging.getLogger(__name__)
-
-
-def _format_topology(*, job_id: str, assignment: object) -> str:
-    """Format a topology assignment for coordinator logs.
-
-    Args:
-        job_id: Job identifier.
-        assignment: Topology assignment object (TopologyRegistry output).
-
-    Returns:
-        Human-readable, multi-line summary.
-    """
-    positions = getattr(assignment, "positions", [])
-    dp_degree = int(getattr(assignment, "dp_degree", 1) or 1)
-    tp_degree = int(getattr(assignment, "tp_degree", 1) or 1)
-    pp_degree = int(getattr(assignment, "pp_degree", 1) or 1)
-
-    lines: list[str] = []
-    lines.append("Assigned topology:")
-    lines.append(f"  job_id={job_id} DP={dp_degree} TP={tp_degree} PP={pp_degree}")
-    lines.append("  workers:")
-    for pos in sorted(positions, key=lambda p: (p.dp_rank, p.pp_stage, p.tp_rank, p.node_id)):
-        lines.append(f"    - {pos.node_id}: dp={pos.dp_rank} tp={pos.tp_rank} pp={pos.pp_stage}")
-    lines.append("  dp_replicas:")
-    for dp_rank in range(dp_degree):
-        lines.append(f"    dp_rank={dp_rank}:")
-        for pp_stage in range(pp_degree):
-            workers = [p for p in positions if p.dp_rank == dp_rank and p.pp_stage == pp_stage]
-            workers.sort(key=lambda p: p.tp_rank)
-            mapping = ", ".join([f"tp{p.tp_rank}={p.node_id}" for p in workers])
-            lines.append(f"      pp_stage={pp_stage}: {mapping}")
-    return "\n".join(lines)
 
 
 class SyncServiceImpl(SyncServiceServicer):
@@ -88,28 +61,14 @@ class SyncServiceImpl(SyncServiceServicer):
         """Get the topology registry."""
         return self._registry
 
-    def GetTopology(
-        self, request: GetTopologyRequest, context: grpc.ServicerContext
-    ) -> TopologyResponse:
-        """Get the node topology for a job."""
-        del context  # unused
+    def _empty_topology_response(self) -> TopologyResponse:
+        return TopologyResponse(
+            version=make_version_header(),
+            workers=[],
+        )
 
-        job_id = request.job_id.uuid if request.job_id else ""
-        if not job_id:
-            return TopologyResponse(
-                version=make_version_header(),
-                workers=[],
-            )
-
-        assignment = self._registry.get(job_id)
-        if not assignment:
-            return TopologyResponse(
-                version=make_version_header(),
-                workers=[],
-            )
-
-        # Convert internal positions to proto positions
-        workers = [
+    def _to_proto_workers(self, assignment: TopologyAssignment) -> list[SyncWorkerPosition]:
+        return [
             SyncWorkerPosition(
                 worker_id=pos.node_id,
                 address=f"{pos.node_id}:50053",
@@ -121,9 +80,23 @@ class SyncServiceImpl(SyncServiceServicer):
             for pos in assignment.positions
         ]
 
+    def GetTopology(
+        self, request: GetTopologyRequest, context: grpc.ServicerContext
+    ) -> TopologyResponse:
+        """Get the node topology for a job."""
+        del context  # unused
+
+        job_id = request.job_id.uuid if request.job_id else ""
+        if not job_id:
+            return self._empty_topology_response()
+
+        assignment = self._registry.get(job_id)
+        if not assignment:
+            return self._empty_topology_response()
+
         return TopologyResponse(
             version=make_version_header(),
-            workers=workers,
+            workers=self._to_proto_workers(assignment),
             parallelism=ParallelismConfig(
                 data_parallel=assignment.dp_degree,
                 tensor_parallel=assignment.tp_degree,
@@ -152,24 +125,12 @@ class SyncServiceImpl(SyncServiceServicer):
                 pp_degree=parallelism.pipeline_parallel or 1,
             )
 
-            # Convert to proto positions
-            workers = [
-                SyncWorkerPosition(
-                    worker_id=pos.node_id,
-                    address=f"{pos.node_id}:50053",
-                    dp_rank=pos.dp_rank,
-                    tp_rank=pos.tp_rank,
-                    pp_stage=pos.pp_stage,
-                    p2p_port=50053,
-                )
-                for pos in assignment.positions
-            ]
-
-            logger.info(_format_topology(job_id=job_id, assignment=assignment))
+            logger.info(format_topology_assignment(job_id=job_id, assignment=assignment))
+            logger.info(format_dp_replicas(assignment))
             return AssignTopologyResponse(
                 version=make_version_header(),
                 success=True,
-                assignments=workers,
+                assignments=self._to_proto_workers(assignment),
             )
         except ValueError as e:
             return AssignTopologyResponse(

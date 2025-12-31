@@ -1,5 +1,7 @@
 """Registry for 4D parallelism topology assignments."""
 
+from __future__ import annotations
+
 import threading
 from dataclasses import dataclass, field
 
@@ -87,6 +89,76 @@ class TopologyAssignment:
         nodes = [pos for pos in self.positions if pos.dp_rank == dp_rank and pos.tp_rank == tp_rank]
         nodes.sort(key=lambda p: p.pp_stage)
         return [n.node_id for n in nodes]
+
+
+def format_topology_assignment(
+    *,
+    job_id: str,
+    assignment: TopologyAssignment,
+    node_endpoints: dict[str, str] | None = None,
+) -> str:
+    """Format a topology assignment for human-readable logs.
+
+    Args:
+        job_id: Job identifier.
+        assignment: The topology assignment.
+        node_endpoints: Optional mapping from node_id to compute endpoint (host:port).
+
+    Returns:
+        Human-readable, multi-line summary.
+    """
+    endpoints = node_endpoints or {}
+    lines: list[str] = []
+    lines.append("Assigned topology:")
+    lines.append(
+        f"  job_id={job_id} DP={assignment.dp_degree} TP={assignment.tp_degree} PP={assignment.pp_degree}"
+    )
+    lines.append("  workers:")
+    for pos in sorted(
+        assignment.positions,
+        key=lambda p: (p.dp_rank, p.pp_stage, p.tp_rank, p.node_id),
+    ):
+        compute_ep = endpoints.get(pos.node_id, "")
+        p2p_ep = _infer_p2p_endpoint(compute_ep) if compute_ep else ""
+        suffix = ""
+        if compute_ep or p2p_ep:
+            suffix = f" compute={compute_ep or 'unknown'} p2p={p2p_ep or 'unknown'}"
+        lines.append(
+            f"    - {pos.node_id}: dp={pos.dp_rank} tp={pos.tp_rank} pp={pos.pp_stage}{suffix}"
+        )
+    return "\n".join(lines)
+
+
+def format_dp_replicas(assignment: TopologyAssignment) -> str:
+    """Format per-dp replica worker membership for logs."""
+    lines: list[str] = []
+    lines.append("DP replicas:")
+    for dp_rank in range(assignment.dp_degree):
+        lines.append(f"  dp_rank={dp_rank}:")
+        for pp_stage in range(assignment.pp_degree):
+            workers = [
+                p for p in assignment.positions if p.dp_rank == dp_rank and p.pp_stage == pp_stage
+            ]
+            workers.sort(key=lambda p: p.tp_rank)
+            mapping = ", ".join([f"tp{p.tp_rank}={p.node_id}" for p in workers])
+            lines.append(f"    pp_stage={pp_stage}: {mapping}")
+    return "\n".join(lines)
+
+
+def _infer_p2p_endpoint(compute_endpoint: str) -> str:
+    """Infer a default P2P endpoint from a compute endpoint.
+
+    This is a best-effort helper for logging and legacy callers that only store
+    the compute endpoint. When compute endpoint uses the default worker gRPC
+    port 50052, this infers P2P port 50053 on the same host.
+    """
+    if not compute_endpoint:
+        return ""
+    if ":50052" in compute_endpoint:
+        return compute_endpoint.replace(":50052", ":50053")
+    # Fall back to same host with default p2p port.
+    host = compute_endpoint.rsplit(":", 1)[0]
+    return f"{host}:50053"
 
 
 class TopologyRegistry:
