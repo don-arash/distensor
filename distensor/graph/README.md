@@ -1,25 +1,53 @@
 # Graph Analysis Module
 
-This module provides PyTorch FX-based model tracing, analysis, and sharding validation for distributed training.
+This module provides the core intelligence for `distensor`'s distributed training capabilities. It handles PyTorch FX-based model tracing, resource estimation, graph analysis, and sharding validation.
 
 ## Overview
 
+The graph module acts as the bridge between user code (PyTorch models) and the distributed execution engine. It transforms a standard `nn.Module` into an analyzed, sharded, and validated execution plan.
+
 ```
 distensor/graph/
-├── types.py          # Domain dataclasses (StageMapping, TensorSpec, etc.)
+├── types.py          # Internal domain dataclasses (StageDefinition, PartitionPlan)
 ├── node.py           # Node classification (NodeCategory, NodeInfo)
-├── tracer.py         # FX tracing with strict mode
-├── estimator.py      # FLOP/memory estimation
-├── analyzer.py       # GraphAnalyzer for end-to-end analysis
-├── validator.py      # Sharding configuration validation
-└── serialization.py  # Proto converters
+├── tracer.py         # FX tracing with strict mode and shape propagation
+├── estimator.py      # FLOPs and memory estimation logic (single source of truth)
+├── analyzer.py       # GraphAnalyzer: The main entry point for analysis
+├── validator.py      # Validates sharding configs against the traced graph
+└── serialization.py  # Protobuf converters for saving/loading plans
 ```
+
+> **Note:** `estimator.py` is the single source of truth for all low-level estimation helpers (dtype bytes, linear/attention/conv FLOPs). Other modules like `distensor.mesh.profiling` import from here to avoid duplication.
 
 ## Key Design Decisions
 
-1. **Strict Tracing**: Models must be fully FX-traceable. No fallbacks or "opaque nodes".
-2. **User-Defined Sharding**: Users provide stage mappings; system validates them.
-3. **Frozen Dataclasses**: All types are immutable for safety.
+### 1. Strict FX Tracing
+**Decision:** We enforce strict PyTorch FX traceability.
+**Why:** To guarantee correctness in distributed execution, we must know the exact data dependencies and operations. We do not support "opaque" nodes or dynamic control flow that depends on tensor data (e.g., `if tensor.sum() > 0:`).
+**Production Implication:** Users must write models that are symbolically traceable. Dynamic behavior must be expressed via control flow that resolves at trace time (e.g., based on config) or typically avoided in the model forward pass.
+
+### 2. Separation of Intent vs. Execution
+**Decision:** We distinguish between the user's *sharding intent* and the system's *internal representation*.
+*   **User Intent:** `distensor.nn.sharding.StageMapping` (User-friendly, high-level).
+*   **Internal Representation:** `distensor.graph.types.StageMapping` and `StageDefinition` (Precise, contains analysis data like FLOPs/memory).
+**Why:** This allows users to provide simple configs ("put layer X on stage 0") while the system enriches this with heavy analysis data for the runtime.
+
+### 3. Offline Planning & Validation
+**Decision:** Graph analysis and validation happen *before* any distributed resources are allocated.
+**Why:** To fail fast. We catch invalid sharding (e.g., sharding a non-existent dimension, or a cycle in the pipeline) immediately.
+**Production Implication:** The "Coordinator" node can plan the entire execution without needing to spin up a GPU cluster.
+
+### 4. Immutable Types
+**Decision:** All graph and plan dataclasses are frozen/immutable.
+**Why:** Distributed systems are complex; mutable state leads to subtle race conditions and bugs. Once a plan is generated, it is rock-solid.
+
+## Downstream Usage
+
+This module is the "brain" used by several other components:
+
+*   **`distensor.nn` (DistributedModel)**: Uses `GraphAnalyzer` to validate the user's `StageMapping` and generate the final `PartitionPlan`.
+*   **`distensor.mesh` (Feasibility)**: Consumes the analyzed graph (specifically FLOPs and memory estimates) to determine if a model fits on a given physical device mesh.
+*   **`distensor.node` (Execution)**: The worker nodes receive the `PartitionPlan` (serialized via `serialization.py`) to know which parts of the model to execute and how to communicate.
 
 ## Adding Support for New Architectures
 
@@ -147,9 +175,9 @@ serialization.py (proto mapping)
     ↓
 config.proto (protobuf enum)
     ↓
-[Downstream consumers in future modules:]
-    - distensor/nn/distributed_model.py (Plan 06)
-    - distensor/primitives/collectives.py (Plan 07)
+[Downstream consumers:]
+    - distensor/nn/distributed_model.py
+    - distensor/primitives/collectives.py
 ```
 
 ---
@@ -211,10 +239,10 @@ elif shard_spec.shard_dim == ShardDimension.BATCH:
 
 When adding new categories, modes, or dimensions:
 
-1. **Unit tests**: Add to `tests/graph/test_types.py` for enum values
-2. **Serialization tests**: Add round-trip tests in `tests/graph/test_serialization.py`
-3. **Classification tests**: If adding node categories, add tests in `tests/graph/test_node.py`
-4. **Validation tests**: Add edge case tests in `tests/graph/test_validator.py`
+1.  **Unit tests**: Add to `tests/graph/test_types.py` for enum values
+2.  **Serialization tests**: Add round-trip tests in `tests/graph/test_serialization.py`
+3.  **Classification tests**: If adding node categories, add tests in `tests/graph/test_node.py`
+4.  **Validation tests**: Add edge case tests in `tests/graph/test_validator.py`
 
 Example test for a new gather mode:
 
@@ -232,8 +260,6 @@ def test_ring_exchange_roundtrip(self) -> None:
     self.assertEqual(restored.gather_mode, GatherMode.RING_EXCHANGE)
 ```
 
----
-
 ## Module Dependencies
 
 ```
@@ -247,4 +273,3 @@ graph/serialization.py  ← types, proto.config_pb2
 ```
 
 When modifying types, ensure serialization stays in sync with proto definitions.
-

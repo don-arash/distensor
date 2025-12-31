@@ -8,9 +8,9 @@ The authentication system secures communication between Clients/Nodes and the Hu
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                       AUTHENTICATION FLOW                                │
+│                       AUTHENTICATION FLOW                               │
 ├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
+│                                                                         │
 │  ┌──────────────┐      ┌───────────────────┐      ┌──────────────────┐  │
 │  │ Client/Node  │─────▶│ ClientInterceptor │─────▶│       Hub        │  │
 │  │              │      │  (adds API key)   │      │                  │  │

@@ -1,62 +1,74 @@
-# Protocol Package (`distensor.proto`)
+# Protocol Definitions (`distensor.proto`)
 
-Generated protobuf messages and gRPC service stubs for disTensor.
+This package contains the [Protocol Buffers](https://protobuf.dev/) definitions and generated Python code for the disTensor system. It defines the contract for communication between the Hub (coordinator) and Nodes (workers), as well as internal data structures for configuration, checkpointing, and synchronization.
 
-## Proto Files
+## Directory Structure
 
-| File | Purpose |
-|------|---------|
-| `common.proto` | Shared types: `VersionHeader`, `Error`, `WorkerId`, `JobId`, `Timestamp` |
-| `config.proto` | Configuration: `ParallelConfig`, `ShardingConfig`, `StageMapping` |
-| `mesh.proto` | Mesh discovery: `MeshInfo`, `Requirements`, `FeasibleConfig` |
-| `training.proto` | Training ops: `LossResult`, `Attribution`, `Diagnostics` |
-| `worker.proto` | Worker commands: `PipelineCommand`, `HeartbeatRequest`, `OptimizerConfig`, `OptimizerStepCommand` |
-| `checkpoint.proto` | Checkpointing: `SaveCheckpointRequest`, `CheckpointManifest` |
-| `services.proto` | gRPC services: `MeshService`, `JobService`, `TrainingService`, `CheckpointService`, `WorkerService` |
+| File | Purpose | Key Messages |
+|------|---------|--------------|
+| `auth.proto` | Authentication & Sessions | `ValidateKeyRequest`, `CreateSessionRequest` |
+| `checkpoint.proto` | Checkpoint Management | `SaveCheckpointRequest`, `CheckpointManifest`, `ShardLocation` |
+| `common.proto` | Shared Data Types | `VersionHeader`, `Error`, `TensorMetadata`, `Timestamp` |
+| `config.proto` | Job & Mesh Configuration | `ParallelConfig`, `ShardingConfig`, `PartitionPlan` |
+| `mesh.proto` | Mesh Discovery & Feasibility | `NodeRegistration`, `MeshInfo`, `FeasibleConfig` |
+| `services.proto` | gRPC Service Definitions | `MeshService`, `JobService`, `WorkerService`, `P2PService` |
+| `sync.proto` | Synchronization & Topology | `SyncEvent`, `P2PTensorTransfer`, `TopologyResponse` |
+| `training.proto` | Training Loop & Metrics | `ForwardBackwardRequest`, `LossResult`, `Diagnostics` |
+| `worker.proto` | Worker Control Plane | `PipelineCommand`, `HeartbeatRequest`, `OptimizerConfig` |
 
-### Optimizer Messages (worker.proto)
+## Design Choices
 
-```protobuf
-// Optimizer configuration sent from trainer to nodes
-message OptimizerConfig {
-  string optimizer_type = 1;       // "adam", "adamw", "sgd"
-  float learning_rate = 2;
-  float weight_decay = 3;
-  float beta1 = 4;                 // For Adam variants
-  float beta2 = 5;
-  float eps = 6;
-  float momentum = 7;              // For SGD
-  bool nesterov = 8;
-  map<string, float> extra_params = 9;
-}
+### 1. Versioning
+Every request and response message includes a `VersionHeader`. This allows the system to:
+- Detect protocol mismatches between Hub and Nodes.
+- Support graceful upgrades and backward compatibility checks.
+- Reject requests from incompatible clients early.
 
-// Command to apply optimizer step on a node
-message OptimizerStepCommand {
-  JobId job_id = 1;
-  int64 step = 2;
-  float gradient_clip_norm = 3;
-  bool zero_grad_after = 4;
-}
-```
+### 2. Standardization via `common.proto`
+Core types used across multiple subsystems are centralized in `common.proto`. This ensures consistency for:
+- **Errors**: A structured `Error` type with `ErrorCode` enum and detail map.
+- **Identity**: Standardized `JobId`, `WorkerId`.
+- **Time**: `Timestamp` and `Duration` for precise timing.
+- **Tensors**: `TensorMetadata` for describing shapes and dtypes without the data.
 
-These messages enable distributed optimization where each node creates a local
-optimizer matching the trainer's configuration and applies updates independently.
+### 3. Service Separation
+Services are logically split to allow for modular deployment and scaling:
+- **Control Plane (`MeshService`, `JobService`)**: Handles discovery, scheduling, and high-level orchestration.
+- **Data Plane (`WorkerService`, `P2PService`)**: Handles heavy lifting—execution, tensor transfer, and synchronization.
+- **Telemetry (`TrainingService`, `SyncService`)**: Handles observability, metrics streaming, and diagnostics.
 
-## Regenerating
+### 4. Streaming for Performance
+Bidirectional streaming is used for latency-sensitive or high-throughput paths:
+- **Pipeline Execution**: `WorkerService.ExecuteCommand` streams commands and results to minimize connection overhead during training steps.
+- **P2P Communication**: `P2PService.AllReduceStream` allows for continuous tensor exchange between workers.
+- **Heartbeats**: `WorkerService.StreamHeartbeat` maintains long-lived connections for instant failure detection.
 
-After modifying `.proto` files:
+## Production Implications
+
+### Regeneration
+**Do not modify the generated `*_pb2.py` or `*_pb2_grpc.py` files directly.**
+All changes must be made to the `.proto` files. To regenerate the Python code:
 
 ```bash
 make proto
 ```
 
-## Service Stubs
+This command runs `protoc` (via `grpcio-tools`) and places the output in this directory.
 
-Generated stubs in `services_pb2_grpc.py`:
+### Backward Compatibility
+Follow [Proto3 best practices](https://protobuf.dev/programming-guides/proto3/#updating) when modifying messages:
+- Never change the field ID of an existing field.
+- Never reuse a field ID.
+- Adding fields is safe (old binaries will ignore them).
+- Deleting fields is safe (new binaries will ignore old data), but reserve the ID.
 
-- `MeshServiceStub` - Mesh discovery and feasibility queries
-- `JobServiceStub` - Job submission and management
-- `TrainingServiceStub` - Forward/backward, optimizer steps
-- `CheckpointServiceStub` - Save/load checkpoints
-- `WorkerServiceStub` - Worker-side command execution
+### Downstream Usage
 
+The generated code is used extensively throughout the system:
+- **Hub (`distensor.hub`)**: Implements `MeshService`, `JobService`, etc., to serve requests.
+- **Node (`distensor.node`)**: Implements `WorkerService` and `P2PService` to execute tasks and transfer data.
+- **Client (`distensor.comm.grpc_client`)**: Wraps the generated stubs to provide a pythonic, resilient client library.
+- **Converters (`distensor.comm.converters`)**: Usage of raw proto objects in business logic is discouraged. We use converters to translate between Protobuf messages and internal Domain Classes (Pydantic models or dataclasses) at the boundary.
+
+## Documentation
+The `.proto` files themselves are heavily commented and serve as the source of truth for the API specification.

@@ -1,14 +1,23 @@
 # disTensor Hub
 
-The Hub is the central orchestration layer for distributed training in disTensor. It manages node registration, job lifecycle, topology assignment, and coordinates communication with compute nodes.
+The Hub is the central orchestration layer for distributed training in disTensor. It serves as the control plane, managing node registration, job lifecycle, topology assignment, and coordinating communication with compute nodes.
+
+## Design Philosophy
+
+The Hub is designed as a **lightweight, centralized control plane**.
+
+*   **Centralized Orchestration:** A single source of truth for the state of the mesh (nodes, jobs, topology). This simplifies consistency and coordination logic compared to fully peer-to-peer discovery for control operations.
+*   **In-Memory State:** Currently, all registries (Nodes, Jobs, Topologies) are held in memory. This provides low-latency access for high-frequency control loops but implies that state is ephemeral (see [Production Implications](#production-implications)).
+*   **gRPC Communication:** Uses gRPC for reliable, typed communication with workers.
+*   **Service-Oriented:** Functionality is split into distinct gRPC services (`MeshService`, `JobService`, `TrainingService`, `SyncService`) backed by isolated internal registries.
 
 ## Overview
 
-The Hub serves as the control plane:
-- **Node Management**: Tracks connected compute nodes and their health
-- **Job Management**: Handles job submission, status tracking, and lifecycle
-- **Topology Assignment**: Assigns nodes to 4D parallelism positions (DP/TP/PP/SP)
-- **Node Communication**: Maintains gRPC connections to worker nodes via `ClientManager`
+The Hub provides:
+- **Node Management**: Tracks connected compute nodes, their health (via heartbeats), and capabilities (GPU type, memory).
+- **Job Management**: Handles job submission, status tracking, and lifecycle updates.
+- **Topology Assignment**: Intelligently assigns nodes to 4D parallelism positions (DP/TP/PP/SP) based on job requirements and node availability.
+- **Node Communication**: Maintains persistent gRPC connections to worker nodes via `ClientManager` for control instructions.
 
 ## Quick Start
 
@@ -59,7 +68,7 @@ hub = Hub(HubConfig(port=50051, tls_config=tls))
 
 ### NodeRegistry
 
-Tracks compute nodes in the mesh:
+Tracks compute nodes in the mesh. Used by `MeshService` and for scheduling.
 
 ```python
 from distensor.hub import Hub, HubConfig, NodeInfo
@@ -74,17 +83,17 @@ hub.register_node(NodeInfo(
     gpu_memory_gb=80.0,
     compute_backend="cuda",
     region="us-east",
+    status="idle"
 ))
 
 # Query nodes
 all_nodes = hub.node_registry.get_all()
 available = hub.node_registry.get_available()
-cuda_nodes = hub.node_registry.get_by_backend("cuda")
 ```
 
 ### JobRegistry
 
-Manages training job lifecycle:
+Manages training job lifecycle. Used by `JobService` and `TrainingService`.
 
 ```python
 from distensor.hub.registry.jobs import JobState
@@ -99,16 +108,11 @@ job_id = hub.job_registry.create(
 # Update job state
 hub.job_registry.update_state(job_id, JobState.RUNNING)
 hub.job_registry.update_progress(job_id, current_step=500)
-
-# Query jobs
-job = hub.job_registry.get(job_id)
-running_jobs = hub.job_registry.list_all(states=[JobState.RUNNING])
-user_jobs = hub.job_registry.list_by_user("user123")
 ```
 
 ### TopologyRegistry
 
-Assigns nodes to 4D parallelism positions:
+Assigns nodes to 4D parallelism positions. Critical for establishing the distributed communication ring.
 
 ```python
 # Assign 4 nodes to a 2x1x2 topology (DP=2, TP=1, PP=2)
@@ -120,93 +124,60 @@ assignment = hub.topology_registry.assign(
     pp_degree=2,
 )
 
-# Query groups
+# Query topology
+# Used by Trainers to know their peers
 tp_group = assignment.get_tp_group(dp_rank=0, pp_stage=0)
-dp_group = assignment.get_dp_group(tp_rank=0, pp_stage=0)
-pp_group = assignment.get_pp_group(dp_rank=0, tp_rank=0)
-
-# Get node position
 position = hub.topology_registry.get_node_position("job-123", "n1")
-print(f"Node n1: DP={position.dp_rank}, TP={position.tp_rank}, PP={position.pp_stage}")
 ```
 
-## Node Communication
+## Production Implications
 
-The Hub uses `ClientManager` from `distensor.comm` to communicate with worker nodes:
+When deploying the Hub in a production environment, consider the following:
 
-```python
-from distensor.hub import Hub, HubConfig, NodeInfo
-from distensor.proto import HeartbeatRequest, LoadShardRequest
+1.  **Persistence & State Recovery**:
+    *   **Current State:** All registries (`NodeRegistry`, `JobRegistry`, `TopologyRegistry`) are **in-memory only**.
+    *   **Implication:** If the Hub process restarts or crashes, **all state is lost**. Running jobs will likely fail or become orphaned, and nodes will need to re-register.
+    *   **Mitigation:** For critical deployments, a persistence layer (e.g., Redis, etcd, or a database) should be implemented to back the registries.
 
-hub = Hub(HubConfig(port=50051, auth_required=False))
+2.  **Single Point of Failure (SPOF)**:
+    *   The Hub is a singleton in the current architecture. If it goes down, new jobs cannot be scheduled, and existing jobs may fail to checkpoint or synchronize.
+    *   **Mitigation:** Run the Hub in a high-availability environment with auto-restart capabilities. Future versions may support HA/Raft consensus.
 
-# Register a worker node
-hub.register_node(NodeInfo(
-    node_id="worker-1",
-    endpoint="192.168.1.10:50060",
-))
+3.  **Security**:
+    *   Use `TLSConfig` for all production deployments to encrypt control plane traffic.
+    *   Enable `auth_required=True` to prevent unauthorized nodes from joining the mesh or submitting jobs.
 
-# Get a ClientManager for the node
-client = hub.get_node_client("worker-1")
+4.  **Scalability**:
+    *   The Hub handles control plane traffic (heartbeats, metadata), not heavy tensor data. A single instance can handle hundreds of nodes.
+    *   For very large clusters (thousands of nodes), the thread pool size (`max_workers`) and server resources need to be tuned.
 
-if client:
-    # Send heartbeat
-    response = client.worker.heartbeat(HeartbeatRequest())
-    
-    # Load model shard
-    result = client.worker.load_model_shard(LoadShardRequest(
-        job_id=job_id,
-        stage_id=0,
-    ))
-    
-    # Access other services
-    # client.worker.*     - Worker operations
-    # client.p2p.*        - P2P tensor transfers
-    # client.checkpoint.* - Checkpoint operations
-```
+## Downstream Usage
 
-### NodeConnectionPool
+The Hub is consumed by various parts of the `distensor` ecosystem:
 
-For advanced use cases, access the connection pool directly:
-
-```python
-pool = hub.connection_pool
-
-# Get all connected clients
-clients = pool.get_all_clients()
-
-# Close specific connection
-pool.close_client("worker-1")
-
-# Close all connections
-pool.close()
-```
+*   **`distensor.training.Trainer`**:
+    *   Queries the Hub to discover its assigned `NodePosition` (rank) within the topology.
+    *   Retrieves the list of peers for its communication groups (TP, PP, DP) from the `TopologyAssignment`.
+    *   Reports progress and metrics back to the Hub.
+*   **`distensor.training.compiler` / `distensor.training.scheduler`**:
+    *   Relies on `TopologyAssignment` to partition graphs and schedule operations across the mesh.
+*   **`distensor.comm`**:
+    *   `ClientManager` (used by the Hub) is the reciprocal of the server-side logic in nodes.
+*   **Sandbox & Orchestration** (`sandbox/orchestrator.py`):
+    *   Used for **Pre-flight Mesh Analysis** and **Cost Estimation**.
+    *   Used to fetch aggregated **Sync Events** for observability traces.
+*   **`distensor-cli` / SDK**:
+    *   Users interact with the Hub via the SDK to submit jobs and check status.
 
 ## gRPC Services
 
-The Hub exposes the following gRPC services:
-
 | Service | Description |
 |---------|-------------|
-| `MeshService` | Query mesh info, check availability, estimate costs |
-| `JobService` | Submit, cancel, and query jobs |
-| `TrainingService` | Forward/backward pass, optimizer step, diagnostics |
-| `CheckpointService` | Save/load distributed checkpoints |
-| `SyncService` | Topology assignment and sync events |
-
-### Service Implementations
-
-Service implementations are in `distensor.hub.services`:
-
-```python
-from distensor.hub.services import (
-    MeshServiceImpl,
-    JobServiceImpl,
-    TrainingServiceImpl,
-    CheckpointServiceImpl,
-    SyncServiceImpl,
-)
-```
+| `MeshService` | Query mesh info, check availability, node heartbeat. |
+| `JobService` | Submit, cancel, and query jobs. |
+| `TrainingService` | Orchestrate training steps (mostly used by Coordinator-driven training). |
+| `CheckpointService` | Coordinate saving/loading distributed checkpoints. |
+| `SyncService` | Distribute topology assignments and synchronize global events. |
 
 ## CLI Usage
 
@@ -224,71 +195,3 @@ python -m distensor.hub.server \
     --max-workers 20 \
     --node-timeout 60
 ```
-
-Or use the `main()` entry point:
-
-```python
-from distensor.hub import main
-main()
-```
-
-## Package Structure
-
-```
-distensor/hub/
-├── __init__.py           # Public API exports
-├── config.py             # HubConfig, NodeInfo
-├── connections.py        # NodeConnectionPool
-├── server.py             # Hub class, main()
-├── registry/
-│   ├── nodes.py          # NodeRegistry
-│   ├── jobs.py           # JobRegistry, JobState, JobRecord
-│   └── topology.py       # TopologyRegistry, TopologyAssignment
-└── services/
-    ├── mesh.py           # MeshServiceImpl
-    ├── job.py            # JobServiceImpl
-    ├── training.py       # TrainingServiceImpl
-    ├── checkpoint.py     # CheckpointServiceImpl
-    └── sync.py           # SyncServiceImpl
-```
-
-## Public API
-
-```python
-from distensor.hub import (
-    # Main components
-    Hub,
-    HubConfig,
-    
-    # Node management
-    NodeInfo,
-    NodeRegistry,
-    NodeConnectionPool,
-    
-    # Job management
-    JobRegistry,
-    JobRecord,
-    JobState,
-    
-    # Topology
-    TopologyRegistry,
-    TopologyAssignment,
-    NodePosition,
-    
-    # Communication (re-exported from distensor.comm)
-    ClientManager,
-    ClientConfig,
-    TLSConfig,
-    
-    # CLI
-    main,
-)
-```
-
-## Dependencies
-
-The Hub module depends on:
-- `distensor.auth` - API key authentication (`HubAuthInterceptor`)
-- `distensor.comm` - gRPC clients and TLS (`ClientManager`, `TLSConfig`)
-- `distensor.proto` - Protocol buffer definitions
-
