@@ -110,12 +110,14 @@ class ShardLoader:
         topology: TopologyAssignment,
         client_managers: dict[str, ClientManager],
         job_id: str,
+        node_endpoints: dict[str, dict[str, str]],
         tp_spec: ShardingSpec | None = None,
     ) -> None:
         self._model = model
         self._topology = topology
         self._client_managers = client_managers
         self._job_id = job_id
+        self._node_endpoints = node_endpoints
         self._tp_spec = tp_spec
 
         # Build module name->module mapping for efficient lookup
@@ -139,7 +141,6 @@ class ShardLoader:
             return None
 
         # Find TP peers (same stage, same dp_rank, different tp_rank)
-        # Use P2P port (50053) instead of compute port (50052)
         peer_endpoints: dict[int, str] = {}
         for other_pos in self._topology.positions:
             if (
@@ -147,17 +148,9 @@ class ShardLoader:
                 and other_pos.dp_rank == pos.dp_rank
                 and other_pos.tp_rank != pos.tp_rank
             ):
-                manager = self._client_managers.get(other_pos.node_id)
-                if manager:
-                    # Convert compute endpoint to P2P endpoint (port 50052 -> 50053)
-                    compute_endpoint = manager.config.endpoint
-                    if ":50052" in compute_endpoint:
-                        p2p_endpoint = compute_endpoint.replace(":50052", ":50053")
-                    else:
-                        # Fallback: try to parse and change port
-                        host = compute_endpoint.rsplit(":", 1)[0]
-                        p2p_endpoint = f"{host}:50053"
-                    peer_endpoints[other_pos.tp_rank] = p2p_endpoint
+                node_info = self._node_endpoints.get(other_pos.node_id)
+                if node_info and node_info.get("p2p"):
+                    peer_endpoints[other_pos.tp_rank] = node_info["p2p"]
 
         # Get sync point patterns from TP spec
         sync_patterns: list[str] = []
@@ -211,16 +204,9 @@ class ShardLoader:
                 and other_pos.tp_rank == pos.tp_rank
                 and other_pos.dp_rank != pos.dp_rank
             ):
-                manager = self._client_managers.get(other_pos.node_id)
-                if manager:
-                    # Convert compute endpoint to P2P endpoint
-                    compute_endpoint = manager.config.endpoint
-                    if ":50052" in compute_endpoint:
-                        p2p_endpoint = compute_endpoint.replace(":50052", ":50053")
-                    else:
-                        host = compute_endpoint.rsplit(":", 1)[0]
-                        p2p_endpoint = f"{host}:50053"
-                    peer_endpoints[other_pos.dp_rank] = p2p_endpoint
+                node_info = self._node_endpoints.get(other_pos.node_id)
+                if node_info and node_info.get("p2p"):
+                    peer_endpoints[other_pos.dp_rank] = node_info["p2p"]
 
         return DPSyncConfig(
             enabled=True,

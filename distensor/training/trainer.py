@@ -162,7 +162,7 @@ class Trainer:
         hub_endpoint: str | None = None,
         job_id: str | None = None,
         topology: TopologyAssignment | None = None,
-        node_endpoints: dict[str, str] | None = None,
+        node_endpoints: dict[str, dict[str, str]] | None = None,
         callbacks: list[TrainingCallback] | None = None,
         micro_batch_size: int = 8,
         gradient_accumulation_steps: int = 1,
@@ -171,7 +171,7 @@ class Trainer:
         self._optimizer = optimizer
         self._hub_endpoint = hub_endpoint
         self._topology = topology
-        self._node_endpoints: dict[str, str] = dict(node_endpoints or {})
+        self._node_endpoints: dict[str, dict[str, str]] = dict(node_endpoints or {})
         self._callbacks = callbacks or []
         self._micro_batch_size = micro_batch_size
         self._grad_accum_steps = gradient_accumulation_steps
@@ -189,6 +189,9 @@ class Trainer:
         self._client_managers: dict[str, ClientManager] = {}
         self._schedulers: dict[int, PipelineScheduler] = {}
         self._batch_splitter = BatchSplitter()
+
+        # Node endpoints: node_id -> {"compute": endpoint, "p2p": p2p_endpoint}
+        self._node_endpoints: dict[str, dict[str, str]] = {}
 
         # Compiled execution plan (cached after first compile)
         self._execution_plan: ExecutionPlan | None = None
@@ -266,7 +269,10 @@ class Trainer:
         """Merge ListNodesResponse endpoints into the local node map."""
         for n in getattr(resp, "nodes", []):
             if n.node_id and n.endpoint:
-                self._node_endpoints[n.node_id] = n.endpoint
+                self._node_endpoints[n.node_id] = {
+                    "compute": n.endpoint,
+                    "p2p": getattr(n, "p2p_endpoint", ""),
+                }
 
     def _refresh_node_endpoints(self) -> None:
         """Fetch node endpoints from hub MeshService and merge into local map."""
@@ -331,11 +337,17 @@ class Trainer:
             ],
         )
 
+        # Extract compute endpoints for logging
+        compute_endpoints = {
+            node_id: info["compute"]
+            for node_id, info in self._node_endpoints.items()
+        }
+
         logger.info(
             format_topology_assignment(
                 job_id=self._job_id,
                 assignment=self._topology,
-                node_endpoints=self._node_endpoints,
+                node_endpoints=compute_endpoints,
             )
         )
 
@@ -424,15 +436,15 @@ class Trainer:
             worker_id = pos.node_id
             if worker_id in self._client_managers:
                 continue
-            endpoint = self._node_endpoints.get(worker_id)
-            if not endpoint:
+            node_info = self._node_endpoints.get(worker_id)
+            if not node_info or not node_info.get("compute"):
                 raise ConfigurationError(
-                    f"Missing endpoint for worker {worker_id}",
+                    f"Missing compute endpoint for worker {worker_id}",
                     {"worker_id": worker_id},
                 )
             self._client_managers[worker_id] = ClientManager(
                 ClientConfig(
-                    endpoint=endpoint,
+                    endpoint=node_info["compute"],
                     timeout_seconds=30.0,
                     max_retries=3,
                     insecure=True,
@@ -564,6 +576,7 @@ class Trainer:
             topology=self._topology,
             client_managers=self._client_managers,
             job_id=self._job_id,
+            node_endpoints=self._node_endpoints,
             tp_spec=tp_spec,
         )
 

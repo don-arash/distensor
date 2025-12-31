@@ -264,7 +264,10 @@ class Hub:
             pp_degree=config.pipeline_parallel,
         )
 
-        node_endpoints = {n.node_id: n.endpoint for n in nodes}
+        node_endpoints = {
+            n.node_id: {"compute": n.endpoint, "p2p": getattr(n, "p2p_endpoint", "")}
+            for n in nodes
+        }
 
         # Create and return trainer
         return Trainer(

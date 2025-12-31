@@ -5,3 +5,5 @@ LICENSE
 uv.lock
 
 .distensor_cache/
+*_todo.md
+my_todo.md
