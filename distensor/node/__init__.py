@@ -4,28 +4,27 @@ A compute node in the mesh that executes forward/backward passes
 and participates in distributed training.
 
 Uses distensor.comm for:
+
 - ClientManager for hub communication
 - P2PManager for peer-to-peer tensor transfers with NAT traversal
 - TLSConfig for secure connections
 - Credentials for authentication
 
 Example:
-    from distensor.node import Node, NodeConfig
-
-    node = Node(NodeConfig(hub_endpoint="localhost:50051"))
-    node.start()
-    node.wait_for_termination()
+    >>> from distensor.node import Node, NodeConfig
+    >>> node = Node(NodeConfig(hub_endpoint="localhost:50051"))
+    >>> node.start()
+    >>> node.wait_for_termination()
 
 Example with TLS:
-    from distensor.node import Node, NodeConfig
-
-    config = NodeConfig.from_tls_paths(
-        hub_endpoint="hub.distensor.io:443",
-        ca_path="/path/to/ca.crt",
-        api_key="your-api-key",
-    )
-    node = Node(config)
-    node.start()
+    >>> from distensor.node import Node, NodeConfig
+    >>> config = NodeConfig.from_tls_paths(
+    ...     hub_endpoint="hub.distensor.io:443",
+    ...     ca_path="/path/to/ca.crt",
+    ...     api_key="your-api-key",
+    ... )
+    >>> node = Node(config)
+    >>> node.start()
 """
 
 from distensor.node.compute import (

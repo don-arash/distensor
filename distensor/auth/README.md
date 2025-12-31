@@ -4,14 +4,16 @@ API key validation, credential storage, and gRPC interceptors for authenticating
 
 ## Overview
 
+The authentication system secures communication between Clients/Nodes and the Hub. It uses Bearer token authentication via gRPC metadata.
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                       AUTHENTICATION FLOW                                │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
 │  ┌──────────────┐      ┌───────────────────┐      ┌──────────────────┐  │
-│  │    Client    │─────▶│ ClientInterceptor │─────▶│     Hub/Node     │  │
-│  │ (ds.init())  │      │  (adds API key)   │      │                  │  │
+│  │ Client/Node  │─────▶│ ClientInterceptor │─────▶│       Hub        │  │
+│  │              │      │  (adds API key)   │      │                  │  │
 │  └──────────────┘      └───────────────────┘      └────────┬─────────┘  │
 │                                                            │            │
 │                                                            ▼            │
@@ -20,15 +22,36 @@ API key validation, credential storage, and gRPC interceptors for authenticating
 │                                                   │ (validates key)   │ │
 │                                                   └────────┬─────────┘  │
 │                                                            │            │
-│                              ┌──────────────────┬──────────┴──────────┐ │
-│                              ▼                  ▼                     ▼ │
-│                        ┌──────────┐      ┌──────────┐          ┌──────┐│
-│                        │  VALID   │      │ INVALID  │          │ SKIP ││
-│                        │ Continue │      │ UNAUTH   │          │Health││
-│                        └──────────┘      └──────────┘          └──────┘│
-│                                                                         │
+│                                                            ▼            │
+│                                                   ┌──────────────────┐  │
+│                                                   │      Service     │  │
+│                                                   └──────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+## Production Implications
+
+### 🔒 Security & TLS
+**CRITICAL:** The API key is sent in the gRPC metadata header (`x-distensor-api-key`). You **MUST** use TLS in production to prevent the key from being intercepted in plain text.
+- **Development:** `insecure=True` is acceptable for local testing.
+- **Production:** Configure `HubConfig` and `NodeConfig` with `tls_config` to enable SSL/TLS.
+
+### 🛡️ Scope of Authentication
+The current authentication implementation protects the **Hub's public API**.
+
+| Path | Authenticated? | Mechanism |
+|------|---------------|-----------|
+| **Client ➔ Hub** | ✅ Yes | API Key (Metadata) |
+| **Node ➔ Hub** | ✅ Yes | API Key (Metadata) |
+| **Hub ➔ Node** | ⚠️ No | Trusted Network / VPC |
+| **Node ➔ Node** | ⚠️ No | Trusted Network / VPC |
+
+*Implication:* Nodes should be deployed within a private trusted network (VPC). The Hub acts as the gateway and must be reachable by clients, thus requiring strong authentication.
+
+### 🚦 Rate Limiting
+The `RateLimitError` and protocol messages (`auth.proto`) define the interface for rate limiting.
+- **Default:** No internal rate limiting is applied by the default `HubAuthInterceptor`.
+- **Production:** Rate limiting is expected to be enforced by an external auth service or proxy (e.g., Envoy, Nginx) or by a custom `validator` injected into `HubAuthInterceptor`.
 
 ## API Key Format
 
@@ -120,6 +143,7 @@ key = APIKey.parse("dst_live_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6")
 interceptors = create_auth_interceptors(api_key=key)
 
 # Create intercepted channel
+# WARNING: Use secure channel in production!
 channel = grpc.insecure_channel("localhost:50051")
 channel = grpc.intercept_channel(channel, *interceptors)
 
@@ -273,7 +297,7 @@ except RateLimitError as e:
 |-----------|-------------|
 | `AuthenticationError` | Invalid/missing API key |
 | `AuthorizationError` | Valid key but lacks permission |
-| `RateLimitError` | Rate limit exceeded |
+| `RateLimitError` | Rate limit exceeded (if enforced by external service) |
 
 ---
 
@@ -311,4 +335,3 @@ uv run python -m unittest discover -t . -s tests/auth -p 'test_*.py' -v
 | Interceptors | `interceptor.py` | `ClientAuthInterceptor`, `HubAuthInterceptor`, `create_auth_interceptors()` |
 | Exceptions | `../core/exceptions.py` | `AuthenticationError`, `AuthorizationError`, `RateLimitError` |
 | Protocol | `../proto/auth.proto` | `ValidateKeyRequest`, `CreateSessionRequest`, etc. |
-

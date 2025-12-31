@@ -82,32 +82,12 @@ class ModelShard:
     - DP gradient sync before optimizer step (optional)
 
     Example:
-        metadata = ShardMetadata(job_id="job_1", stage_id=0)
-        shard = ModelShard(metadata=metadata, device="cuda:0")
-        shard.load_module(my_module)
-        result = shard.forward(input_tensor)
-
-    With optimizer:
-        from distensor.node.config import OptimizerSpec
-        spec = OptimizerSpec(optimizer_type="adamw", learning_rate=1e-4)
-        shard = ModelShard(
-            metadata=metadata,
-            device="cuda:0",
-            optimizer_spec=spec,
-        )
-        shard.load_module(my_module)  # Creates optimizer
-        result = shard.optimizer_step()  # Applies update
-
-    With TP sync:
-        from distensor.sync.tp_sync import TPSyncExecutor
-        executor = TPSyncExecutor(tp_group=my_tp_group, p2p_managers=managers)
-        shard = ModelShard(
-            metadata=metadata,
-            device="cuda:0",
-            tp_executor=executor,
-            sync_point_patterns=["layers.*.self_attn.o_proj"],  # Row-parallel (AllReduce)
-            allgather_point_patterns=["layers.*.mlp.fc1"],       # Column-parallel (AllGather)
-        )
+        >>> from distensor.node.config import OptimizerSpec, ShardMetadata
+        >>> metadata = ShardMetadata(job_id="job_1", stage_id=0)
+        >>> spec = OptimizerSpec(optimizer_type="adamw", learning_rate=1e-4)
+        >>> shard = ModelShard(metadata=metadata, device="cuda:0", optimizer_spec=spec)
+        >>> # shard.load_module(my_module)
+        >>> # out = shard.forward(input_tensor)
     """
 
     def __init__(
@@ -551,7 +531,7 @@ class ModelShard:
 
         Args:
             input_tensor: Input tensor or dict of named tensors (Phase 2 transport).
-                For dict inputs, the model's forward() is called with **input_dict.
+                For dict inputs, the model's forward() is called with ``**input_dict``.
             labels: Labels for loss computation (last stage only).
             micro_batch_id: Micro-batch identifier for activation storage.
             loss_config: Loss function configuration. If None, auto-detects

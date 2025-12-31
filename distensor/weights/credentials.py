@@ -311,7 +311,7 @@ def mask_credentials(credentials: dict[str, str]) -> dict[str, str]:
         credentials: Credential dict
 
     Returns:
-        Dict with masked values (first 2 chars + ***)
+        Dict with masked values (first 2 chars + ``***``).
     """
     masked = {}
     for key, value in credentials.items():
