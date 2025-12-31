@@ -3,7 +3,7 @@
 from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
-from distensor.nn import PartitionPlan, StageInfo, StageMapping, TensorParallelSpec
+from distensor.nn import PartitionPlan, StageInfo, StageMapping, ShardingSpec
 from distensor.nn.sharding import Shard
 
 
@@ -64,7 +64,7 @@ class PartitionPlanCreationTest(absltest.TestCase):
             tensor_parallel=2,
             data_parallel=4,
         )
-        tp_spec = TensorParallelSpec({"layer.*.weight": Shard(dim=0)})
+        tp_spec = ShardingSpec({"layer.*.weight": Shard(dim=0)})
 
         plan = PartitionPlan.from_sharding(mapping, config, tp_spec)
 

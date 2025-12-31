@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from distensor.core.config import ParallelConfig  # noqa: TC001
-from distensor.nn.sharding import StageMapping, TensorParallelSpec  # noqa: TC001
+from distensor.nn.sharding import StageMapping, ShardingSpec  # noqa: TC001
 
 
 @dataclass
@@ -69,7 +69,7 @@ class PartitionPlan:
         cls,
         stage_mapping: StageMapping,
         parallel_config: ParallelConfig,
-        tensor_spec: TensorParallelSpec | None = None,
+        tensor_spec: ShardingSpec | None = None,
         stage_stats: dict[int, dict[str, Any]] | None = None,
     ) -> PartitionPlan:
         """Create a partition plan from sharding configuration.

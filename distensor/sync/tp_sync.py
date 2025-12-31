@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from distensor.nn.sharding import Shard, TensorParallelSpec
+from distensor.nn.sharding import Shard, ShardingSpec
 from distensor.primitives import (
     CollectiveContext,
     Participant,
@@ -86,7 +86,7 @@ class TPAllGatherPoint:
         }
 
 
-def detect_tp_sync_points(spec: TensorParallelSpec) -> list[TPSyncPoint]:
+def detect_tp_sync_points(spec: ShardingSpec) -> list[TPSyncPoint]:
     """Detect where TP AllReduce should occur based on TensorParallelSpec.
 
     Row-parallel layers (Shard(dim=1)) require AllReduce after execution
@@ -116,7 +116,7 @@ def detect_tp_sync_points(spec: TensorParallelSpec) -> list[TPSyncPoint]:
     return sync_points
 
 
-def detect_tp_allgather_points(spec: TensorParallelSpec) -> list[TPAllGatherPoint]:
+def detect_tp_allgather_points(spec: ShardingSpec) -> list[TPAllGatherPoint]:
     """Detect where TP AllGather should occur based on TensorParallelSpec.
 
     Column-parallel layers (Shard(dim=0)) require AllGather ONLY when NOT
@@ -587,7 +587,7 @@ def _matches_layer(actual: str, pattern: str) -> bool:
 
 
 def count_sync_points_per_layer(
-    spec: TensorParallelSpec,
+    spec: ShardingSpec,
     num_layers: int,
 ) -> dict[str, int]:
     """Count expected sync points for a transformer model.

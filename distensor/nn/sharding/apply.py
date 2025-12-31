@@ -16,7 +16,7 @@ import torch
 import torch.nn as nn
 
 from distensor.core.exceptions import ConfigurationError
-from distensor.nn.sharding.tensor_spec import Replicate, Shard, TensorParallelSpec
+from distensor.nn.sharding.spec import Replicate, Shard, ShardingSpec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -116,7 +116,7 @@ def shard_linear_module(
 
 def apply_tp_spec_to_state_dict(
     state_dict: Mapping[str, torch.Tensor],
-    tp_spec: TensorParallelSpec,
+    tp_spec: ShardingSpec,
     *,
     tp_rank: int,
     tp_degree: int,

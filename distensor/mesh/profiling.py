@@ -1,5 +1,14 @@
-"""Model profiling for resource estimation."""
+"""Model profiling for resource estimation.
 
+This module provides high-level model profiling for mesh discovery and
+feasibility analysis. Low-level estimation helpers are imported from
+distensor.graph.estimator to avoid duplication.
+"""
+
+from distensor.graph.estimator import (
+    estimate_linear_flops,
+    get_dtype_bytes,
+)
 from distensor.mesh.types import LayerProfile, ModelProfile
 
 # Type checking import for nn.Module
@@ -7,21 +16,6 @@ try:
     from torch import nn
 except ImportError:
     nn = None  # type: ignore[assignment, misc]
-
-# Bytes per parameter for different dtypes
-_DTYPE_BYTES = {
-    "float32": 4,
-    "float16": 2,
-    "bfloat16": 2,
-    "float64": 8,
-    "int32": 4,
-    "int64": 8,
-    "int16": 2,
-    "int8": 1,
-}
-
-# Multiplier for optimizer state memory (Adam: params + momentum + variance)
-_OPTIMIZER_STATE_MULTIPLIER = 3
 
 # Layer type classification patterns
 _LAYER_TYPE_PATTERNS = {
@@ -49,34 +43,15 @@ def _classify_layer_type(name: str, module_type: str) -> str:
     return "other"
 
 
-def _estimate_flops_for_linear(in_features: int, out_features: int) -> int:
-    """Estimate FLOPs for a linear layer (2 * in * out for matmul)."""
-    return 2 * in_features * out_features
-
-
-def _estimate_flops_for_attention(
-    seq_len: int,
-    hidden_dim: int,
-    num_heads: int,  # noqa: ARG001
-) -> int:
-    """Estimate FLOPs for self-attention (rough estimate)."""
-    # Q, K, V projections
-    qkv_flops = 3 * 2 * hidden_dim * hidden_dim
-    # Attention scores: Q @ K^T
-    attn_flops = 2 * seq_len * hidden_dim * seq_len
-    # Attention output: scores @ V
-    output_flops = 2 * seq_len * seq_len * hidden_dim
-    # Output projection
-    proj_flops = 2 * hidden_dim * hidden_dim
-    return qkv_flops + attn_flops + output_flops + proj_flops
-
-
 def profile_model(model: "nn.Module") -> ModelProfile:  # type: ignore[name-defined]
     """Profile a PyTorch model for resource estimation.
 
     This performs static analysis of the model to count parameters,
     estimate memory requirements, and approximate FLOPs. Works on CPU
     and can handle models on meta device.
+
+    Uses estimation helpers from distensor.graph.estimator for consistency
+    with graph-based analysis.
 
     Args:
         model: PyTorch model to profile
@@ -107,7 +82,7 @@ def profile_model(model: "nn.Module") -> ModelProfile:  # type: ignore[name-defi
 
         for _param_name, param in module.named_parameters(recurse=False):
             param_count = param.numel()
-            param_bytes = param_count * _get_dtype_bytes(param.dtype)
+            param_bytes = param_count * get_dtype_bytes(param.dtype)
 
             module_params += param_count
             module_memory += param_bytes
@@ -119,11 +94,11 @@ def profile_model(model: "nn.Module") -> ModelProfile:  # type: ignore[name-defi
             module_type = type(module).__name__
             layer_type = _classify_layer_type(name, module_type)
 
-            # Estimate FLOPs based on layer type
+            # Estimate FLOPs based on layer type using shared helpers
             estimated_flops = 0
             if isinstance(module, torch.nn.Linear):
-                estimated_flops = _estimate_flops_for_linear(
-                    module.in_features, module.out_features
+                estimated_flops = estimate_linear_flops(
+                    module.in_features, module.out_features, batch_size=1, seq_len=1
                 )
             elif isinstance(module, torch.nn.Conv2d):
                 # Rough estimate: kernel_size^2 * in_channels * out_channels * output_size
@@ -151,7 +126,9 @@ def profile_model(model: "nn.Module") -> ModelProfile:  # type: ignore[name-defi
     # Deduplicate: only count parameters from leaf modules
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    param_memory_bytes = sum(p.numel() * _get_dtype_bytes(p.dtype) for p in model.parameters())
+    param_memory_bytes = sum(
+        p.numel() * get_dtype_bytes(p.dtype) for p in model.parameters()
+    )
 
     # Estimate activation memory (rough heuristic: 2x param memory per sample)
     estimated_activation_memory = param_memory_bytes * 2
@@ -179,25 +156,6 @@ def profile_model(model: "nn.Module") -> ModelProfile:  # type: ignore[name-defi
         layer_breakdown=layer_breakdown,
         recommendations=recommendations,
     )
-
-
-def _get_dtype_bytes(dtype: "torch.dtype") -> int:  # type: ignore[name-defined]  # noqa: F821
-    """Get bytes per element for a torch dtype."""
-    import torch
-
-    dtype_map = {
-        torch.float32: 4,
-        torch.float16: 2,
-        torch.bfloat16: 2,
-        torch.float64: 8,
-        torch.int32: 4,
-        torch.int64: 8,
-        torch.int16: 2,
-        torch.int8: 1,
-        torch.uint8: 1,
-        torch.bool: 1,
-    }
-    return dtype_map.get(dtype, 4)
 
 
 def estimate_training_memory(

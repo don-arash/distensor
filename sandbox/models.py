@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from distensor.nn.sharding import Replicate, Shard, StageMapping, TensorParallelSpec
+from distensor.nn.sharding import Replicate, Shard, StageMapping, ShardingSpec
 
 
 class ToyTransformer(nn.Module):
@@ -175,7 +175,7 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
     return StageMapping.from_dict(stages)
 
 
-def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
+def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
     """Build tensor parallel specification for a model.
 
     For ToyTransformer, uses alternating column-parallel and row-parallel sharding:
@@ -196,7 +196,7 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
     """
     if tp_degree == 1:
         # No sharding needed
-        return TensorParallelSpec.from_dict({})
+        return ShardingSpec.from_dict({})
 
     # For ToyTransformer, use alternating column-parallel and row-parallel
     # This exercises both AllGather (after column-parallel) and AllReduce (after row-parallel)
@@ -219,7 +219,7 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
         # Head: column-parallel (takes replicated input from previous AllReduce)
         # AllGather at end produces replicated logits for identical loss across TP ranks
         specs["head.weight"] = Shard(dim=0)
-        return TensorParallelSpec.from_dict(specs)
+        return ShardingSpec.from_dict(specs)
 
     # Generic fallback: find large linear layers to shard
     specs: dict[str, Shard | Replicate] = {}
@@ -233,7 +233,7 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> TensorParallelSpec:
         elif "bias" in name:
             specs[name] = Replicate()
 
-    return TensorParallelSpec.from_dict(specs)
+    return ShardingSpec.from_dict(specs)
 
 
 class ToyStage0(nn.Module):

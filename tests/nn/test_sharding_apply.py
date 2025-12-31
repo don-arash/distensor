@@ -7,7 +7,7 @@ from distensor.nn.sharding.apply import (
     shard_linear_module,
     shard_tensor_for_tp_rank,
 )
-from distensor.nn.sharding.tensor_spec import Replicate, Shard, TensorParallelSpec
+from distensor.nn.sharding.spec import Replicate, Shard, ShardingSpec
 
 
 class ShardTensorTest(absltest.TestCase):
@@ -52,7 +52,7 @@ class ShardLinearTest(absltest.TestCase):
 
 class ApplySpecTest(absltest.TestCase):
     def test_apply_spec(self) -> None:
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             specs={
                 "a": Shard(dim=0),
                 "b": Replicate(),

@@ -3,7 +3,7 @@
 import torch
 from absl.testing import absltest
 
-from distensor.nn.sharding import Replicate, Shard, TensorParallelSpec
+from distensor.nn.sharding import Replicate, Shard, ShardingSpec
 from distensor.sync.groups import TPGroup, WorkerPosition
 from distensor.sync.tp_sync import (
     TPSyncExecutor,
@@ -41,7 +41,7 @@ class TestDetectTPSyncPoints(absltest.TestCase):
     """Tests for detect_tp_sync_points."""
 
     def test_row_parallel_detected(self):
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.self_attn.o_proj.weight": Shard(dim=1),  # Row-parallel
             }
@@ -51,7 +51,7 @@ class TestDetectTPSyncPoints(absltest.TestCase):
         self.assertEqual(points[0].shard_dim, 1)
 
     def test_column_parallel_not_detected(self):
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.self_attn.q_proj.weight": Shard(dim=0),  # Column-parallel
             }
@@ -60,7 +60,7 @@ class TestDetectTPSyncPoints(absltest.TestCase):
         self.assertEqual(len(points), 0)
 
     def test_replicate_not_detected(self):
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.input_layernorm.weight": Replicate(),
             }
@@ -70,7 +70,7 @@ class TestDetectTPSyncPoints(absltest.TestCase):
 
     def test_transformer_pattern(self):
         # Typical transformer TP spec
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.self_attn.q_proj.weight": Shard(dim=0),
                 "layers.*.self_attn.k_proj.weight": Shard(dim=0),
@@ -94,7 +94,7 @@ class TestCountSyncPointsPerLayer(absltest.TestCase):
     """Tests for count_sync_points_per_layer."""
 
     def test_standard_transformer(self):
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.self_attn.o_proj.weight": Shard(dim=1),
                 "layers.*.mlp.down_proj.weight": Shard(dim=1),

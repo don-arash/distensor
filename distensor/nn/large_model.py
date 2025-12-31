@@ -8,13 +8,41 @@ Note:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn as nn
 
-from distensor.nn.sharding import StageMapping, TensorParallelSpec  # noqa: TC001
+from distensor.nn.sharding import StageMapping, ShardingSpec  # noqa: TC001
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@contextmanager
+def meta() -> Iterator[torch.device]:
+    """Context manager for instantiating models on meta device.
+
+    Models created within this context are placed on the meta device,
+    meaning they have structure (layers, shapes) but no allocated memory
+    for weights. This is essential for models too large to fit in memory.
+
+    Yields:
+        The meta device object (can be ignored).
+
+    Example:
+        >>> from distensor.nn import meta
+        >>>
+        >>> with meta():
+        ...     model = MyLargeTransformer()
+        ...
+        >>> # model.parameters() are on meta device (no memory used)
+    """
+    meta_device = torch.device("meta")
+    with torch.device(meta_device):
+        yield meta_device
 
 
 def is_meta_device(model: nn.Module) -> bool:
@@ -249,7 +277,7 @@ class WeightsSource:
 def validate_sharding_for_model(
     model: nn.Module,
     stage_mapping: StageMapping,
-    tensor_spec: TensorParallelSpec | None = None,
+    tensor_spec: ShardingSpec | None = None,
     tp_degree: int = 1,
 ) -> list[str]:
     """Validate sharding configuration against model structure.

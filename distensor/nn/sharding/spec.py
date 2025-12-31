@@ -84,7 +84,7 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
 
 
 @dataclass(frozen=True)
-class TensorParallelSpec:
+class ShardingSpec:
     """Tensor parallel specifications for model parameters.
 
     Defines how each parameter should be sharded across tensor parallel workers.
@@ -127,7 +127,7 @@ class TensorParallelSpec:
                 )
 
     @classmethod
-    def from_dict(cls, specs: dict[str, Shard | Replicate]) -> TensorParallelSpec:
+    def from_dict(cls, specs: dict[str, Shard | Replicate]) -> ShardingSpec:
         """Create TensorParallelSpec from a dict.
 
         Args:

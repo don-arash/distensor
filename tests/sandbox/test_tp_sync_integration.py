@@ -19,7 +19,7 @@ import torch.nn as nn
 from absl.testing import absltest
 
 from distensor.comm import SyncEventType
-from distensor.nn.sharding import Shard, TensorParallelSpec
+from distensor.nn.sharding import Shard, ShardingSpec
 from distensor.node.config import TPSyncConfig
 from distensor.sync.groups import TPGroup, WorkerPosition
 from distensor.sync.tp_sync import (
@@ -35,7 +35,7 @@ class TPSyncPointDetectionTest(absltest.TestCase):
 
     def test_detect_row_parallel_sync_points(self) -> None:
         """Verify row-parallel layers (dim=1) trigger sync points."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             specs={
                 "layers.*.self_attn.o_proj.weight": Shard(dim=1),  # Row-parallel
                 "layers.*.mlp.down_proj.weight": Shard(dim=1),  # Row-parallel
@@ -53,7 +53,7 @@ class TPSyncPointDetectionTest(absltest.TestCase):
 
     def test_no_sync_points_for_column_parallel(self) -> None:
         """Verify column-parallel layers (dim=0) don't trigger sync."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             specs={
                 "layers.*.self_attn.q_proj.weight": Shard(dim=0),
                 "layers.*.self_attn.k_proj.weight": Shard(dim=0),

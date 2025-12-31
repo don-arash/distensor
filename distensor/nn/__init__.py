@@ -18,10 +18,11 @@ from distensor.nn.large_model import (
     get_model_structure,
     get_module_names,
     is_meta_device,
+    meta,
     validate_sharding_for_model,
 )
 from distensor.nn.partition_plan import PartitionPlan, StageInfo
-from distensor.nn.sharding import Replicate, Shard, StageMapping, TensorParallelSpec
+from distensor.nn.sharding import Replicate, Shard, StageMapping, ShardingSpec
 
 __all__ = [
     "Analysis",
@@ -33,7 +34,7 @@ __all__ = [
     "Shard",
     "StageInfo",
     "StageMapping",
-    "TensorParallelSpec",
+    "ShardingSpec",
     "WeightsSource",
     "analyze_model",
     "detect_model_config",
@@ -41,5 +42,6 @@ __all__ = [
     "get_model_structure",
     "get_module_names",
     "is_meta_device",
+    "meta",
     "validate_sharding_for_model",
 ]

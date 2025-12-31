@@ -16,7 +16,7 @@ import torch
 
 from distensor.nn.sharding.apply import apply_tp_spec_to_state_dict, shard_tensor_for_tp_rank
 from distensor.nn.sharding.presets import build_tp_spec
-from distensor.nn.sharding.tensor_spec import Shard
+from distensor.nn.sharding.spec import Shard
 from distensor.weights.manifest import ShardConfig, ShardInfo, ShardManifest
 
 if TYPE_CHECKING:

@@ -19,7 +19,7 @@ from distensor.nn.large_model import (
     validate_sharding_for_model,
 )
 from distensor.nn.partition_plan import PartitionPlan
-from distensor.nn.sharding import StageMapping, TensorParallelSpec  # noqa: TC001
+from distensor.nn.sharding import StageMapping, ShardingSpec  # noqa: TC001
 from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig, compute_loss
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ class DistributedModel:
         model: nn.Module,
         parallel_config: ParallelConfig,
         stage_mapping: StageMapping,
-        tensor_parallel_spec: TensorParallelSpec | None = None,
+        tensor_parallel_spec: ShardingSpec | None = None,
         weights_source: WeightsSource | None = None,
     ) -> None:
         """Initialize DistributedModel with user-provided sharding.
@@ -195,7 +195,7 @@ class DistributedModel:
         model_class: type[nn.Module],
         parallel_config: ParallelConfig,
         stage_mapping: StageMapping,
-        tensor_parallel_spec: TensorParallelSpec | None = None,
+        tensor_parallel_spec: ShardingSpec | None = None,
         token: str | None = None,
         device: str = "meta",
     ) -> DistributedModel:
@@ -245,7 +245,7 @@ class DistributedModel:
         return self._stage_mapping
 
     @property
-    def tensor_parallel_spec(self) -> TensorParallelSpec | None:
+    def tensor_parallel_spec(self) -> ShardingSpec | None:
         """Get the user's TP definition."""
         return self._tensor_parallel_spec
 

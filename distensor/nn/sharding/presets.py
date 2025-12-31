@@ -6,7 +6,7 @@ to build a TensorParallelSpec from a model_type.
 
 from __future__ import annotations
 
-from distensor.nn.sharding.tensor_spec import Replicate, Shard, TensorParallelSpec
+from distensor.nn.sharding.spec import Replicate, Shard, ShardingSpec
 
 # Patterns use the glob semantics from TensorParallelSpec (_glob_to_regex):
 # - "." separates path components
@@ -84,7 +84,7 @@ MODEL_PATTERNS: dict[str, dict[str, Shard | Replicate]] = {
 }
 
 
-def build_tp_spec(model_type: str) -> TensorParallelSpec:
+def build_tp_spec(model_type: str) -> ShardingSpec:
     """Build a TensorParallelSpec from a known model_type.
 
     Args:
@@ -99,4 +99,4 @@ def build_tp_spec(model_type: str) -> TensorParallelSpec:
     key = model_type.lower()
     if key not in MODEL_PATTERNS:
         raise ValueError(f"Unknown model_type '{model_type}'. Available: {sorted(MODEL_PATTERNS)}")
-    return TensorParallelSpec(specs=dict(MODEL_PATTERNS[key]))
+    return ShardingSpec(specs=dict(MODEL_PATTERNS[key]))

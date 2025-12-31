@@ -3,7 +3,7 @@
 from absl.testing import absltest
 
 from distensor.core.exceptions import ConfigurationError
-from distensor.nn.sharding import Replicate, Shard, TensorParallelSpec
+from distensor.nn.sharding import Replicate, Shard, ShardingSpec
 
 
 class ShardTest(absltest.TestCase):
@@ -52,7 +52,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_create_basic(self) -> None:
         """Test basic creation."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.q_proj.weight": Shard(dim=0),
                 "layers.*.o_proj.weight": Shard(dim=1),
@@ -63,18 +63,18 @@ class TensorParallelSpecTest(absltest.TestCase):
     def test_empty_spec_raises(self) -> None:
         """Test that empty spec raises error."""
         with self.assertRaises(ConfigurationError) as cm:
-            TensorParallelSpec({})
+            ShardingSpec({})
         self.assertIn("at least one spec", str(cm.exception))
 
     def test_invalid_spec_type_raises(self) -> None:
         """Test that invalid spec type raises error."""
         with self.assertRaises(ConfigurationError) as cm:
-            TensorParallelSpec({"pattern": "not_a_spec"})  # type: ignore
+            ShardingSpec({"pattern": "not_a_spec"})  # type: ignore
         self.assertIn("Invalid spec type", str(cm.exception))
 
     def test_from_dict(self) -> None:
         """Test from_dict factory method."""
-        spec = TensorParallelSpec.from_dict(
+        spec = ShardingSpec.from_dict(
             {
                 "layers.*.q_proj.weight": Shard(dim=0),
             }
@@ -83,7 +83,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_get_spec_for_param_exact_match(self) -> None:
         """Test exact pattern matching."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.0.q_proj.weight": Shard(dim=0),
             }
@@ -94,7 +94,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_get_spec_for_param_wildcard(self) -> None:
         """Test wildcard pattern matching."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.q_proj.weight": Shard(dim=0),
             }
@@ -105,7 +105,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_get_spec_for_param_no_match(self) -> None:
         """Test no match returns None."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.q_proj.weight": Shard(dim=0),
             }
@@ -115,7 +115,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_get_matching_params(self) -> None:
         """Test getting all matching params."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.q_proj.weight": Shard(dim=0),
                 "layers.*.input_layernorm.weight": Replicate(),
@@ -135,7 +135,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_validate_against_params_valid(self) -> None:
         """Test validation passes for valid config."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.q_proj.weight": Shard(dim=0),
             }
@@ -149,7 +149,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_validate_no_matching_pattern(self) -> None:
         """Test validation catches pattern with no matches."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "nonexistent.*.weight": Shard(dim=0),
             }
@@ -162,7 +162,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_validate_invalid_shard_dim(self) -> None:
         """Test validation catches invalid shard dimension."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.weight": Shard(dim=5),  # Too high
             }
@@ -175,7 +175,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_validate_not_divisible(self) -> None:
         """Test validation catches non-divisible dimensions."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.weight": Shard(dim=0),
             }
@@ -188,7 +188,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_patterns_property(self) -> None:
         """Test patterns property."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "a.*.weight": Shard(dim=0),
                 "b.*.weight": Shard(dim=1),
@@ -198,7 +198,7 @@ class TensorParallelSpecTest(absltest.TestCase):
 
     def test_to_dict(self) -> None:
         """Test serialization."""
-        spec = TensorParallelSpec(
+        spec = ShardingSpec(
             {
                 "layers.*.weight": Shard(dim=0),
             }

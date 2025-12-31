@@ -5,7 +5,7 @@ from absl.testing import absltest
 
 from distensor.nn.sharding.apply import apply_tp_spec_to_state_dict, shard_tensor_for_tp_rank
 from distensor.nn.sharding.presets import MODEL_PATTERNS, build_tp_spec
-from distensor.nn.sharding.tensor_spec import Replicate, Shard
+from distensor.nn.sharding.spec import Replicate, Shard
 
 
 class PresetSpecTest(absltest.TestCase):

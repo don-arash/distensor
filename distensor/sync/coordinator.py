@@ -22,7 +22,7 @@ from distensor.sync.tp_sync import TPSyncExecutor, TPSyncPoint, detect_tp_sync_p
 if TYPE_CHECKING:
     from distensor.comm.p2p import P2PManager
     from distensor.core.config import ParallelConfig
-    from distensor.nn.sharding import TensorParallelSpec
+    from distensor.nn.sharding import ShardingSpec
 
 
 @dataclass
@@ -40,7 +40,7 @@ class SyncCoordinator:
 
     topology: WorkerTopology
     parallel_config: ParallelConfig
-    tensor_parallel_spec: TensorParallelSpec | None = None
+    tensor_parallel_spec: ShardingSpec | None = None
     p2p_manager: P2PManager | None = None
 
     _tp_executors: dict[tuple[int, int], TPSyncExecutor] = field(default_factory=dict, init=False)
@@ -438,7 +438,7 @@ class SyncCoordinator:
 def create_sync_coordinator(
     worker_ids: list[str],
     parallel_config: ParallelConfig,
-    tensor_parallel_spec: TensorParallelSpec | None = None,
+    tensor_parallel_spec: ShardingSpec | None = None,
     p2p_manager: P2PManager | None = None,
 ) -> SyncCoordinator:
     """Create a sync coordinator from worker IDs and configuration.

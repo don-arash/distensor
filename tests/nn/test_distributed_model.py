@@ -6,7 +6,7 @@ from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import ConfigurationError
-from distensor.nn import DistributedModel, LossResult, StageMapping, TensorParallelSpec
+from distensor.nn import DistributedModel, LossResult, StageMapping, ShardingSpec
 from distensor.nn.sharding import Replicate, Shard
 
 
@@ -111,7 +111,7 @@ class DistributedModelCreationTest(absltest.TestCase):
                 1: ["layer1"],
             }
         )
-        tp_spec = TensorParallelSpec(
+        tp_spec = ShardingSpec(
             {
                 "layer*.weight": Shard(dim=0),
                 "layer*.bias": Replicate(),

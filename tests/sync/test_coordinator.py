@@ -5,7 +5,7 @@ from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import ConfigurationError
-from distensor.nn.sharding import Shard, TensorParallelSpec
+from distensor.nn.sharding import Shard, ShardingSpec
 from distensor.sync.coordinator import SyncCoordinator, create_sync_coordinator
 from distensor.sync.groups import WorkerTopology
 
@@ -24,7 +24,7 @@ class TestSyncCoordinator(absltest.TestCase):
         self.assertEqual(coord.total_workers, 4)
 
     def test_tp_only_configuration(self):
-        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
+        spec = ShardingSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         config = ParallelConfig(tensor_parallel=4)
         worker_ids = [f"w{i}" for i in range(4)]
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
@@ -43,7 +43,7 @@ class TestSyncCoordinator(absltest.TestCase):
         self.assertEqual(coord.pp_degree, 4)
 
     def test_full_4d_configuration(self):
-        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
+        spec = ShardingSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         worker_ids = [f"w{i}" for i in range(8)]
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
@@ -73,7 +73,7 @@ class TestSyncCoordinatorTP(absltest.TestCase):
     """Tests for TP synchronization."""
 
     def setUp(self):
-        self.spec = TensorParallelSpec(
+        self.spec = ShardingSpec(
             {
                 "layers.*.self_attn.o_proj.weight": Shard(dim=1),
                 "layers.*.mlp.down_proj.weight": Shard(dim=1),
@@ -197,7 +197,7 @@ class TestSyncCoordinatorUtilities(absltest.TestCase):
     """Tests for coordinator utilities."""
 
     def test_summary(self):
-        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
+        spec = ShardingSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         worker_ids = [f"w{i}" for i in range(8)]
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
@@ -222,7 +222,7 @@ class TestSyncCoordinatorUtilities(absltest.TestCase):
     def test_repr(self):
         config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         worker_ids = [f"w{i}" for i in range(8)]
-        spec = TensorParallelSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
+        spec = ShardingSpec({"layers.*.self_attn.o_proj.weight": Shard(dim=1)})
         coord = create_sync_coordinator(worker_ids, config, tensor_parallel_spec=spec)
 
         repr_str = repr(coord)

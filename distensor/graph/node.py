@@ -1,5 +1,7 @@
 """Node classification and information for FX graph analysis."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -11,7 +13,7 @@ if TYPE_CHECKING:
 
 
 # Map torch.nn module types to categories
-_MODULE_TYPE_CATEGORIES: dict[type, "NodeCategory"] = {}
+_MODULE_TYPE_CATEGORIES: dict[type, NodeCategory] = {}
 
 
 def _init_module_categories() -> None:
@@ -114,8 +116,8 @@ _CATEGORY_PATTERNS: dict[NodeCategory, tuple[str, ...]] = {
 
 
 def classify_node(
-    node: "fx.Node",
-    graph_module: "fx.GraphModule | None" = None,
+    node: fx.Node,
+    graph_module: fx.GraphModule | None = None,
 ) -> NodeCategory:
     """Classify an FX node into a category.
 
@@ -154,7 +156,7 @@ def classify_node(
     return NodeCategory.OTHER
 
 
-def _get_target_string(node: "fx.Node") -> str:
+def _get_target_string(node: fx.Node) -> str:
     """Get a normalized string representation of the node target."""
     target = node.target
 
@@ -208,7 +210,7 @@ class NodeInfo:
         }
 
 
-def get_node_module_name(node: "fx.Node") -> str | None:
+def get_node_module_name(node: fx.Node) -> str | None:
     """Get the module name for a call_module node.
 
     Args:

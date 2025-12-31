@@ -7,7 +7,7 @@ import torch.nn as nn
 from absl.testing import absltest
 
 from distensor.core.exceptions import ConfigurationError
-from distensor.nn.sharding import Replicate, Shard, TensorParallelSpec
+from distensor.nn.sharding import Replicate, Shard, ShardingSpec
 from distensor.training.scheduler import PipelineScheduler
 
 
@@ -55,7 +55,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         from distensor.training.shard_loader import ShardLoader
 
         model = SimpleModel(in_features=16, hidden=32, out_features=16)
-        tp_spec = TensorParallelSpec(
+        tp_spec = ShardingSpec(
             {
                 "layer1.weight": Shard(dim=0),  # Column-parallel
                 "layer2.weight": Shard(dim=1),  # Row-parallel
@@ -106,7 +106,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         model = nn.Sequential()
         model.add_module("layer1", nn.Linear(16, 32, bias=True))  # Row-parallel with bias
 
-        tp_spec = TensorParallelSpec(
+        tp_spec = ShardingSpec(
             {
                 "layer1.weight": Shard(dim=1),  # Row-parallel - requires no bias
             }
@@ -136,7 +136,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
         model = nn.Sequential()
         model.add_module("layer1", nn.Linear(16, 32, bias=True))
 
-        tp_spec = TensorParallelSpec(
+        tp_spec = ShardingSpec(
             {
                 "layer1.weight": Replicate(),
             }

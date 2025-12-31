@@ -6,7 +6,7 @@ from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import ConfigurationError, TrainingError
-from distensor.nn import DistributedModel, StageMapping, TensorParallelSpec
+from distensor.nn import DistributedModel, StageMapping, ShardingSpec
 from distensor.nn.sharding import Replicate, Shard
 from distensor.optim import DistributedOptimizer
 
@@ -117,7 +117,7 @@ def create_transformer_dist_model(
 
     tp_spec = None
     if tp > 1:
-        tp_spec = TensorParallelSpec(
+        tp_spec = ShardingSpec(
             {
                 "q_proj.weight": Shard(dim=0),
                 "k_proj.weight": Shard(dim=0),

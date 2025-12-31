@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from distensor.comm import ClientManager
     from distensor.hub.registry.topology import NodePosition, TopologyAssignment
-    from distensor.nn.sharding import TensorParallelSpec
+    from distensor.nn.sharding import ShardingSpec
     from distensor.proto import DPSyncConfig, OptimizerConfig, TPSyncConfig
 
 logger = logging.getLogger(__name__)
@@ -110,7 +110,7 @@ class ShardLoader:
         topology: TopologyAssignment,
         client_managers: dict[str, ClientManager],
         job_id: str,
-        tp_spec: TensorParallelSpec | None = None,
+        tp_spec: ShardingSpec | None = None,
     ) -> None:
         self._model = model
         self._topology = topology
