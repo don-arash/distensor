@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,7 @@ import torch
 from distensor.comm import ClientConfig, ClientManager
 from distensor.core.exceptions import ConfigurationError, TrainingError
 from distensor.data import BatchSplitter
+from distensor.hub.registry.topology import format_dp_replicas, format_topology_assignment
 from distensor.proto import (
     AssignTopologyRequest,
     JobId,
@@ -25,19 +27,14 @@ from distensor.proto import (
     ParallelismConfig,
 )
 from distensor.training.hooks import TrainingCallback, TrainingState
-from distensor.training.inputs import (
-    _validate_dict_batch as _inputs_validate_dict_batch,
-)
-from distensor.training.inputs import (
-    split_batch_across_dp,
-    split_dict_batch_across_dp,
-)
+from distensor.training.inputs import _validate_dict_batch as _inputs_validate_dict_batch
+from distensor.training.inputs import split_batch_across_dp
 from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig
 from distensor.training.optimizer_step import distributed_optimizer_step
 from distensor.training.scheduler import PipelineScheduler
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from distensor.checkpoint import CheckpointManifest
     from distensor.core.config import InputShardingPolicy
@@ -50,76 +47,16 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _format_topology_assignment(
-    *,
-    job_id: str,
-    dp_degree: int,
-    tp_degree: int,
-    pp_degree: int,
-    positions: list[Any],
-    node_endpoints: dict[str, str],
-) -> str:
-    """Format a topology assignment for human-readable logs."""
-    lines: list[str] = []
-    lines.append("Assigned topology:")
-    lines.append(f"  job_id={job_id} DP={dp_degree} TP={tp_degree} PP={pp_degree}")
-    lines.append("  workers:")
-    # Stable ordering: dp, pp, tp.
-    for pos in sorted(positions, key=lambda p: (p.dp_rank, p.pp_stage, p.tp_rank, p.node_id)):
-        compute_ep = node_endpoints.get(pos.node_id, "")
-        if ":50052" in compute_ep:
-            p2p_ep = compute_ep.replace(":50052", ":50053")
-        elif compute_ep:
-            host = compute_ep.rsplit(":", 1)[0]
-            p2p_ep = f"{host}:50053"
-        else:
-            p2p_ep = ""
-        lines.append(
-            f"    - {pos.node_id}: dp={pos.dp_rank} tp={pos.tp_rank} pp={pos.pp_stage} "
-            f"compute={compute_ep or 'unknown'} p2p={p2p_ep or 'unknown'}"
-        )
-    return "\n".join(lines)
-
-
-def _format_dp_replicas(topology: Any) -> str:
-    """Format per-dp replica worker membership for logs."""
-    lines: list[str] = []
-    lines.append("DP replicas:")
-    for dp_rank in range(topology.dp_degree):
-        lines.append(f"  dp_rank={dp_rank}:")
-        for pp_stage in range(topology.pp_degree):
-            workers = [
-                p for p in topology.positions if p.dp_rank == dp_rank and p.pp_stage == pp_stage
-            ]
-            workers.sort(key=lambda p: p.tp_rank)
-            mapping = ", ".join([f"tp{p.tp_rank}={p.node_id}" for p in workers])
-            lines.append(f"    pp_stage={pp_stage}: {mapping}")
-    return "\n".join(lines)
-
-
 def _split_batch_across_dp(
     batch: torch.Tensor,
     labels: torch.Tensor,
     dp_degree: int,
 ) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
-    """Delegates to distensor.training.inputs.split_batch_across_dp."""
+    """Split a tensor batch and labels across DP replicas.
+
+    This is a backward-compatible wrapper used by tests and older call sites.
+    """
     return split_batch_across_dp(batch, labels, dp_degree)
-
-
-def _validate_dict_batch(
-    batch: dict[str, Any],
-    policy: InputShardingPolicy,
-    ignore_missing: set[str] | None = None,
-) -> None:
-    return _inputs_validate_dict_batch(batch, policy, ignore_missing)
-
-
-def _split_dict_batch_across_dp(
-    batch: dict[str, Any],
-    policy: InputShardingPolicy,
-    dp_degree: int,
-) -> dict[int, dict[str, Any]]:
-    return split_dict_batch_across_dp(batch, policy, dp_degree)
 
 
 @dataclass
@@ -317,13 +254,24 @@ class Trainer:
             )
         )
 
-    def _refresh_node_endpoints(self) -> None:
-        """Fetch node endpoints from hub MeshService and merge into local map."""
+    @contextmanager
+    def _managed_hub(self) -> Iterator[ClientManager]:
         hub = self._get_hub_manager()
-        resp = hub.mesh.list_nodes(ListNodesRequest())
-        for n in resp.nodes:
+        try:
+            yield hub
+        finally:
+            hub.close()
+
+    def _merge_node_endpoints(self, resp: Any) -> None:
+        """Merge ListNodesResponse endpoints into the local node map."""
+        for n in getattr(resp, "nodes", []):
             if n.node_id and n.endpoint:
                 self._node_endpoints[n.node_id] = n.endpoint
+
+    def _refresh_node_endpoints(self) -> None:
+        """Fetch node endpoints from hub MeshService and merge into local map."""
+        with self._managed_hub() as hub:
+            self._merge_node_endpoints(hub.mesh.list_nodes(ListNodesRequest()))
 
     def _assign_topology_from_hub(self) -> None:
         """Assign topology via hub SyncService and populate local TopologyAssignment."""
@@ -333,30 +281,30 @@ class Trainer:
         if self._job_id is None:
             self._job_id = str(uuid.uuid4())
 
-        # Prefer deterministic ordering of node selection.
-        self._refresh_node_endpoints()
-        node_ids = sorted(self._node_endpoints.keys())
-
         cfg = self._model.parallel_config
-        required = cfg.total_workers
-        if len(node_ids) < required:
-            raise ConfigurationError(
-                f"Not enough nodes registered: need {required}, have {len(node_ids)}",
-                {"required": required, "available": len(node_ids)},
-            )
+        with self._managed_hub() as hub:
+            # Prefer deterministic ordering of node selection.
+            self._merge_node_endpoints(hub.mesh.list_nodes(ListNodesRequest()))
+            node_ids = sorted(self._node_endpoints.keys())
 
-        hub = self._get_hub_manager()
-        assign = hub.sync.assign_topology(
-            AssignTopologyRequest(
-                job_id=JobId(uuid=self._job_id),
-                parallelism=ParallelismConfig(
-                    data_parallel=cfg.data_parallel,
-                    tensor_parallel=cfg.tensor_parallel,
-                    pipeline_parallel=cfg.pipeline_parallel,
-                ),
-                worker_ids=node_ids[:required],
+            required = cfg.total_workers
+            if len(node_ids) < required:
+                raise ConfigurationError(
+                    f"Not enough nodes registered: need {required}, have {len(node_ids)}",
+                    {"required": required, "available": len(node_ids)},
+                )
+
+            assign = hub.sync.assign_topology(
+                AssignTopologyRequest(
+                    job_id=JobId(uuid=self._job_id),
+                    parallelism=ParallelismConfig(
+                        data_parallel=cfg.data_parallel,
+                        tensor_parallel=cfg.tensor_parallel,
+                        pipeline_parallel=cfg.pipeline_parallel,
+                    ),
+                    worker_ids=node_ids[:required],
+                )
             )
-        )
         if not assign.success:
             raise ConfigurationError(
                 f"Topology assignment failed: {assign.error.message if assign.error else 'unknown'}",
@@ -384,12 +332,9 @@ class Trainer:
         )
 
         logger.info(
-            _format_topology_assignment(
+            format_topology_assignment(
                 job_id=self._job_id,
-                dp_degree=self._topology.dp_degree,
-                tp_degree=self._topology.tp_degree,
-                pp_degree=self._topology.pp_degree,
-                positions=self._topology.positions,
+                assignment=self._topology,
                 node_endpoints=self._node_endpoints,
             )
         )
@@ -514,7 +459,78 @@ class Trainer:
             self._topology.dp_degree,
             plan.algorithms.pipeline_schedule,
         )
-        logger.info(_format_dp_replicas(self._topology))
+        logger.info(format_dp_replicas(self._topology))
+
+    def _extract_batch_and_labels(
+        self,
+        item: Any,
+        *,
+        strict: bool,
+    ) -> tuple[torch.Tensor | dict[str, torch.Tensor], torch.Tensor] | None:
+        """Extract (batch, labels) from a dataloader item.
+
+        Args:
+            item: A single item yielded by the data loader.
+            strict: If True, raises on unsupported formats; otherwise returns None.
+
+        Returns:
+            A (batch, labels) tuple, or None if strict=False and extraction failed.
+
+        Raises:
+            TrainingError: If strict=True and extraction fails.
+        """
+        if isinstance(item, dict):
+            batch = item
+            labels = item.get("labels")
+            if labels is None:
+                labels = item.get("targets")
+            if labels is None:
+                # Best-effort fallback for simple dict datasets without standardized keys.
+                preferred = [
+                    v
+                    for k, v in item.items()
+                    if k not in {"input_ids", "inputs"} and isinstance(v, torch.Tensor)
+                ]
+                if preferred:
+                    labels = preferred[0]
+                else:
+                    values = [v for v in item.values() if isinstance(v, torch.Tensor)]
+                    labels = values[1] if len(values) > 1 else (values[0] if values else None)
+
+            if isinstance(labels, torch.Tensor):
+                return batch, labels
+            if strict:
+                raise TrainingError(
+                    "Could not infer labels from dict batch; expected 'labels'/'targets' or a tensor.",
+                    {"batch_keys": sorted(item.keys())},
+                )
+            return None
+
+        if isinstance(item, (tuple, list)) and len(item) >= 2:
+            batch, labels = item[0], item[1]
+            if isinstance(labels, torch.Tensor):
+                return batch, labels
+            if strict:
+                raise TrainingError(
+                    "Unsupported labels type from sequence batch.",
+                    {"labels_type": str(type(labels))},
+                )
+            return None
+
+        if strict:
+            raise TrainingError(
+                f"Unsupported batch format: {type(item)}",
+                {"batch_type": str(type(item))},
+            )
+        return None
+
+    def _should_stop(self) -> bool:
+        """Check callback early-stopping condition."""
+        state = self._get_training_state()
+        if self._invoke_callbacks("should_stop", self, state):
+            logger.info("Early stopping requested by callback")
+            return True
+        return False
 
     def _load_model_shards(self) -> None:
         """Load pipeline stage shards onto workers.
@@ -656,7 +672,7 @@ class Trainer:
         if is_dict_batch:
             # Validate dict batch against input sharding policy
             # Note: labels/targets are passed separately, so don't require them in dict
-            _validate_dict_batch(batch, input_policy, ignore_missing={"labels", "targets"})
+            _inputs_validate_dict_batch(batch, input_policy, ignore_missing={"labels", "targets"})
 
             if self._schedulers:
                 # Distributed execution: for now, we extract the primary input tensor
@@ -694,7 +710,7 @@ class Trainer:
             from concurrent.futures import ThreadPoolExecutor, as_completed
 
             dp_degree = self._topology.dp_degree if self._topology is not None else 1
-            dp_splits = _split_batch_across_dp(batch_tensor, labels, dp_degree)
+            dp_splits = split_batch_across_dp(batch_tensor, labels, dp_degree)
 
             def run_dp(
                 dp_rank: int, local_batch: torch.Tensor, local_labels: torch.Tensor
@@ -872,35 +888,23 @@ class Trainer:
                 state = self._get_training_state()
                 self._invoke_callbacks("on_epoch_begin", self, state)
 
-                for batch in data_loader:
-                    # Extract batch and labels
-                    if isinstance(batch, dict):
-                        labels = batch.get("labels", batch.get("targets"))
-                        if labels is None:
-                            keys = list(batch.keys())
-                            labels = batch[keys[1]] if len(keys) > 1 else batch[keys[0]]
-                    elif isinstance(batch, (tuple, list)) and len(batch) >= 2:
-                        batch, labels = batch[0], batch[1]
-                    else:
+                for item in data_loader:
+                    extracted = self._extract_batch_and_labels(item, strict=True)
+                    if extracted is None:
                         raise TrainingError(
-                            f"Unsupported batch format: {type(batch)}",
-                            {"batch_type": str(type(batch))},
+                            "Failed to extract batch/labels from data loader item.", {}
                         )
+                    batch, labels = extracted
 
                     self.train_step(batch, labels)
-
-                    # Check for early stopping
-                    state = self._get_training_state()
-                    if self._invoke_callbacks("should_stop", self, state):
-                        logger.info("Early stopping requested by callback")
+                    if self._should_stop():
                         break
 
                 state = self._get_training_state()
                 self._invoke_callbacks("on_epoch_end", self, state)
 
                 # Check for early stopping at epoch boundary
-                if self._invoke_callbacks("should_stop", self, state):
-                    logger.info("Early stopping requested by callback")
+                if self._should_stop():
                     break
 
         finally:
@@ -1018,14 +1022,11 @@ class Trainer:
         num_batches = 0
 
         with torch.no_grad():
-            for batch in data_loader:
-                if isinstance(batch, dict):
-                    labels = batch.get("labels", batch.get("targets"))
-                elif isinstance(batch, (tuple, list)):
-                    batch, labels = batch[0], batch[1]
-                else:
+            for item in data_loader:
+                extracted = self._extract_batch_and_labels(item, strict=False)
+                if extracted is None:
                     continue
-
+                batch, labels = extracted
                 result = self._model.forward_backward(batch, labels)
                 total_loss += result.loss
                 num_batches += 1

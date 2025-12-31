@@ -1,72 +1,87 @@
-Training Module – Developer Guide
-=================================
+# Training Module
 
-What lives here (and why)
--------------------------
-- `trainer.py`: orchestration entrypoint (`Trainer`) — callbacks, DP/PP execution, optimizer steps.
-- `scheduler.py`: pipeline execution per `dp_rank` (GPipe/1F1B).
-- `shard_loader.py`: builds per-stage, per-tp_rank modules and ships them with TP/DP sync configs.
-- `inputs.py`: DP-aware batch splitting + dict input validation against `InputShardingPolicy`.
-- `optimizer_step.py`: distributed SyncGradients + OptimizerStepCommand orchestration.
-- `compiler.py` / `plan.py`: compile-time validation (topology, algorithms, input policy) into `ExecutionPlan`.
-- `algorithms/`: registries for pipeline/optimizer/comm algorithm selection.
-- Shared TP sharding logic lives in `distensor.nn.sharding.apply` (used by training + weights loading); model presets live in `distensor.nn.sharding.presets`.
+The `distensor.training` module implements the high-level orchestration for distributed training. It acts as the "conductor," coordinating data flow, pipeline schedules, and synchronization across the worker mesh.
 
-Key invariants
---------------
-- TP sharding semantics come from `TensorParallelSpec` (glob patterns). Sharding execution is centralized in `nn/sharding/apply.py`.
-- `ShardLoader` only handles stage extraction + shipping; sharding uses the shared helpers.
-- DP batches are split per `dp_rank` (disjoint slices); losses are weighted means across DP replicas.
-- Dict batches must satisfy `InputShardingPolicy` (sharded vs replicated keys). Non-tensor extras require `allow_extra_keys=True` and default rule set to replicate.
+## 🧠 Architecture
 
-How to use `Trainer` (quick start)
-----------------------------------
-```python
-import distensor as ds
-import torch.nn as nn
+The training loop follows a **Driver-Mediated Pipeline** architecture for inter-stage communication, while leveraging **Peer-to-Peer (P2P)** communication for intra-stage synchronization (Tensor Parallelism).
 
-# 1) Init session and model
-ds.init(mode="local")  # or hub/sandbox modes
-model = nn.Sequential(nn.Linear(10, 5))
-config = ds.ParallelConfig(data_parallel=2, pipeline_parallel=1, tensor_parallel=1)
-stage_mapping = ds.StageMapping.from_dict({0: ["0"]})
-dist_model = ds.nn.DistributedModel(model, config, stage_mapping)
+```mermaid
+flowchart TD
+    Driver["Trainer / Scheduler"] -->|Forward(Input)| Stage0
+    Stage0 -->|Output| Driver
+    Driver -->|Forward(Output)| Stage1
+    Stage1 -->|Output| Driver
+    Driver -->|...| StageN
 
-# 2) Optimizer
-opt = ds.optim.DistributedOptimizer(torch.optim.AdamW(dist_model.parameters()), dist_model)
-
-# 3) Trainer
-trainer = ds.training.Trainer(model=dist_model, optimizer=opt, hub_endpoint="localhost:50051")
-result = trainer.train_step(batch, labels)   # or trainer.fit(loader)
+    subgraph "Worker Node (Stage X)"
+        Compute -->|P2P AllReduce| TP_Peer["TP Peer"]
+    end
 ```
-Notes:
-- For dict batches, set `InputShardingPolicy` via `ParallelConfig.input_sharding_policy` if the defaults (input_ids/attention_mask/labels) don’t fit.
-- In distributed mode, `Trainer` compiles an `ExecutionPlan` once (topology, algorithm choices) and reuses it; pipeline schedulers are per-`dp_rank`.
-- Optimizer steps trigger DP AllReduce (`SyncGradients`) then per-worker `OptimizerStepCommand` concurrently.
+/ End of Selection
+```
 
-Assumptions & invariants
-------------------------
-- TP sharding: defined by `TensorParallelSpec` (glob → Shard/Replicate), executed via `nn/sharding/apply`.
-  - Row-parallel (Shard dim=1): `bias=False`, AllReduce after layer.
-  - Column-parallel (Shard dim=0): may require AllGather depending on spec.
-- DP: disjoint batch slices per `dp_rank`; loss is weighted mean across DP replicas; DP gradient sync is real AllReduce (ring) over `DPGroup(tp_rank, pp_stage)`.
-- Pipeline: scheduler scoped to one `dp_rank`; TP ranks run in parallel per stage; last-stage loss must be replicated across TP ranks.
-- Inputs: dict batches must satisfy `InputShardingPolicy`; non-tensor extras require `allow_extra_keys=True` and a replicate default rule.
-- Plan invariants (current defaults): `pp_boundary_semantics=TP_SHARDED`, `last_stage_loss_replicated=True`, `dp_splits_data=True`.
-- Algorithm selection: pipeline schedule / optimizer strategy / comm algo come from `ParallelConfig`; compiler validates; runtime reads schedule from the plan.
+### Key Components
 
-End-to-end flow (compile → load → run)
---------------------------------------
-1) Compile: `compile_execution_plan(...)` (once, cached). Validates topology, input policy, algorithm selections.
-2) Load shards: `ShardLoader` extracts per-stage modules (via `StageMapping`), applies TP sharding per tp_rank using `nn/sharding/apply`, ships shards + TP/DP sync configs.
-3) Execute step:
-   - Per-`dp_rank` `PipelineScheduler` runs GPipe/1F1B, routing activations/gradients per tp_rank.
-   - Inputs split across DP via `training/inputs`.
-   - Optimizer step: `training/optimizer_step` does `SyncGradients` (DP AllReduce) then `OptimizerStepCommand`.
+*   **`Trainer`** (`trainer.py`): The main entry point. It manages the training loop, integrates with the Hub, and handles checkpointing.
+*   **`PipelineScheduler`** (`scheduler.py`): The execution engine. It implements pipeline schedules (1F1B, GPipe) by orchestrating `Forward` and `Backward` RPC calls to workers. It runs on the driver (user process).
+*   **`ShardLoader`** (`shard_loader.py`): Responsible for slicing the user's `DistributedModel` and loading the appropriate parameters onto each worker based on their TP/PP rank.
+*   **`OptimizerStep`** (`optimizer_step.py`): Coordinates the distributed optimizer step, triggering P2P Gradient AllReduce across Data Parallel replicas.
 
-Observability pointers
-----------------------
-- Topology formatting: `trainer.py` `_format_topology_assignment`, `_format_dp_replicas`.
-- Shard load stats and TP/DP sync configs are logged from `ShardLoader`.
-- Scheduler logs stage timings per microbatch.
+## 🔄 Execution Flow
 
+### 1. Initialization & Topology Assignment
+When you initialize a `Trainer`, it contacts the Hub to request resources. The Hub returns a `TopologyAssignment` which maps specific worker nodes to (DP, TP, PP) coordinates.
+
+### 2. Model Distribution (`ShardLoader`)
+Before training starts, the `ShardLoader`:
+1.  Traverses your PyTorch model.
+2.  Determines which layer belongs to which Pipeline Stage.
+3.  Slices parameters for Tensor Parallelism (if enabled).
+4.  Sends the model shards and optimizer configuration to the assigned workers via gRPC.
+
+### 3. The Training Loop (`train_step`)
+For each global batch:
+
+1.  **Data Parallel Split**: The `Trainer` splits the batch into `dp_degree` chunks.
+2.  **Micro-Batching**: Each DP chunk is further split into `num_micro_batches`.
+3.  **Pipeline Execution**: The `PipelineScheduler` (one per DP replica) executes the schedule (e.g., 1F1B):
+    *   **Forward**: The scheduler sends input micro-batches to Stage 0. It receives the output, then sends it to Stage 1, and so on.
+    *   **Backward**: The scheduler coordinates the backward pass in reverse order.
+    *   **TP Sync**: *Crucially*, during execution, workers automatically perform P2P AllReduce operations for Tensor Parallel layers without driver intervention.
+4.  **Gradient Accumulation**: Gradients are accumulated on workers across micro-batches.
+5.  **Global Synchronization**: Once all micro-batches are processed, the `Trainer` triggers a `SyncGradients` command. Workers perform a P2P Ring AllReduce to average gradients across DP replicas.
+6.  **Optimizer Step**: Workers apply the parameter updates locally.
+
+## 📦 Data Streaming
+
+Data loading happens in the user process (the Driver).
+
+*   **Input**: The `Trainer` accepts standard PyTorch tensors or dictionaries (e.g., HuggingFace format).
+*   **Serialization**: Inputs are serialized into micro-batches.
+*   **Transport**: The `PipelineScheduler` sends these serialized micro-batches to Stage 0 workers as part of the `Forward` command.
+
+This design simplifies data loading (you can use standard `torch.utils.data.DataLoader`) and avoids complex distributed data samplers on the workers.
+
+## 🛠️ Usage
+
+```python
+from distensor.training import Trainer
+
+# Initialize
+trainer = Trainer(model=dist_model, optimizer=dist_optimizer)
+
+# Train
+trainer.fit(train_loader, epochs=3)
+
+# Or manual loop
+for batch in train_loader:
+    metrics = trainer.train_step(batch, labels)
+```
+
+## 🧩 Schedules
+
+The `PipelineScheduler` supports:
+
+*   **`GPipe`**: All micro-batches go Forward, then all go Backward. Simple but high memory usage (activations stored for all MBs).
+*   **`1F1B`** (One-Forward-One-Backward): Interleaves forward and backward passes. Reduces peak memory usage significantly by freeing activations earlier.

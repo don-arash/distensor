@@ -2,10 +2,11 @@ import torch
 from absl.testing import absltest
 
 from distensor.core.config import InputKeyMode, InputKeyRule, InputShardingPolicy
+from distensor.core.exceptions import ConfigurationError, TrainingError
 from distensor.training.inputs import (
+    _validate_dict_batch,
     split_batch_across_dp,
     split_dict_batch_across_dp,
-    _validate_dict_batch,
 )
 
 
@@ -23,17 +24,17 @@ def make_policy() -> InputShardingPolicy:
 class ValidateDictBatchTest(absltest.TestCase):
     def test_missing_required(self) -> None:
         policy = make_policy()
-        with self.assertRaises(Exception):
+        with self.assertRaises(TrainingError):
             _validate_dict_batch({"attention_mask": torch.ones(2, 2)}, policy)
 
     def test_unknown_key(self) -> None:
         policy = make_policy()
-        with self.assertRaises(Exception):
+        with self.assertRaises(TrainingError):
             _validate_dict_batch({"input_ids": torch.ones(2, 2), "foo": torch.ones(2, 2)}, policy)
 
     def test_inconsistent_sizes(self) -> None:
         policy = make_policy()
-        with self.assertRaises(Exception):
+        with self.assertRaises(TrainingError):
             _validate_dict_batch(
                 {
                     "input_ids": torch.ones(4, 2),
@@ -72,7 +73,7 @@ class SplitTensorBatchTest(absltest.TestCase):
     def test_invalid_small_batch(self) -> None:
         x = torch.arange(2).view(2, 1)
         y = torch.arange(2)
-        with self.assertRaises(Exception):
+        with self.assertRaises(ConfigurationError):
             split_batch_across_dp(x, y, dp_degree=3)
 
 
@@ -81,7 +82,9 @@ class SplitDictBatchTest(absltest.TestCase):
         policy = InputShardingPolicy(
             rules={
                 "input_ids": InputKeyRule(mode=InputKeyMode.SHARD, shard_dim=0, required=True),
-                "attention_mask": InputKeyRule(mode=InputKeyMode.SHARD, shard_dim=0, required=False),
+                "attention_mask": InputKeyRule(
+                    mode=InputKeyMode.SHARD, shard_dim=0, required=False
+                ),
             },
             allow_extra_keys=True,
             default_rule=InputKeyRule(mode=InputKeyMode.REPLICATE, required=False),
@@ -110,4 +113,3 @@ class SplitDictBatchTest(absltest.TestCase):
 
 if __name__ == "__main__":
     absltest.main()
-
