@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from distensor.utils.visualization import format_bytes, make_node_id, short_id
+
 if TYPE_CHECKING:
     from distensor.nn.sharding import ShardingSpec, StageMapping
     from distensor.sync.groups import WorkerTopology
@@ -47,17 +49,17 @@ class NodeBurden:
         if self.pp_send_count or self.pp_recv_count:
             pp_str = f"PP: {self.pp_send_count}↑ {self.pp_recv_count}↓"
             if self.pp_bytes is not None:
-                pp_str += f" ({_format_bytes(self.pp_bytes)})"
+                pp_str += f" ({format_bytes(self.pp_bytes)})"
             parts.append(pp_str)
         if self.tp_allreduce_count or self.tp_allgather_count:
             tp_str = f"TP: {self.tp_allreduce_count}AR {self.tp_allgather_count}AG"
             if self.tp_bytes is not None:
-                tp_str += f" ({_format_bytes(self.tp_bytes)})"
+                tp_str += f" ({format_bytes(self.tp_bytes)})"
             parts.append(tp_str)
         if self.dp_allreduce_count:
             dp_str = f"DP: {self.dp_allreduce_count}AR"
             if self.dp_bytes is not None:
-                dp_str += f" ({_format_bytes(self.dp_bytes)})"
+                dp_str += f" ({format_bytes(self.dp_bytes)})"
             parts.append(dp_str)
         return " | ".join(parts) if parts else "no comm"
 
@@ -127,28 +129,6 @@ class MeshTopologySnapshot:
         return self.bandwidth_matrix[i][j]
 
 
-def _format_bytes(b: int) -> str:
-    """Format bytes as human-readable string."""
-    if b < 1024:
-        return f"{b}B"
-    elif b < 1024 * 1024:
-        return f"{b / 1024:.1f}KB"
-    elif b < 1024 * 1024 * 1024:
-        return f"{b / (1024 * 1024):.1f}MB"
-    else:
-        return f"{b / (1024 * 1024 * 1024):.2f}GB"
-
-
-def _short_worker_id(worker_id: str, *, max_len: int = 8) -> str:
-    """Shorten worker ID for display."""
-    if len(worker_id) <= max_len:
-        return worker_id
-    return worker_id[:max_len]
-
-
-def _node_id(dp_rank: int, tp_rank: int, pp_stage: int) -> str:
-    """Generate DOT node ID from position."""
-    return f"D{dp_rank}_P{pp_stage}_T{tp_rank}"
 
 
 def compute_node_burdens(
@@ -341,8 +321,8 @@ def generate_mesh_dot(
     # Worker nodes with labels
     lines.append("  // Worker nodes")
     for pos in topology.positions:
-        nid = _node_id(pos.dp_rank, pos.tp_rank, pos.pp_stage)
-        wid_short = _short_worker_id(pos.worker_id)
+        nid = make_node_id(dp_rank=pos.dp_rank, tp_rank=pos.tp_rank, pp_stage=pos.pp_stage)
+        wid_short = short_id(pos.worker_id, max_len=8)
 
         label_parts = [
             f"dp={pos.dp_rank} tp={pos.tp_rank} pp={pos.pp_stage}",
@@ -376,8 +356,8 @@ def generate_mesh_dot(
                 if src_wid is None or dst_wid is None:
                     continue
 
-                src_nid = _node_id(d, t, s)
-                dst_nid = _node_id(d, t, s + 1)
+                src_nid = make_node_id(dp_rank=d, tp_rank=t, pp_stage=s)
+                dst_nid = make_node_id(dp_rank=d, tp_rank=t, pp_stage=s + 1)
 
                 # Get measured latency/bandwidth if available
                 edge_attrs = []
@@ -484,7 +464,7 @@ def generate_mesh_dot(
             label = "\\n".join(label_parts)
             lines.append(f'  "{gid}" [shape=ellipse, label="{label}"];')
             for w in g.workers:
-                wnid = _node_id(w.dp_rank, w.tp_rank, w.pp_stage)
+                wnid = make_node_id(dp_rank=w.dp_rank, tp_rank=w.tp_rank, pp_stage=w.pp_stage)
                 lines.append(f'  "{wnid}" -> "{gid}" [dir=none, color=blue, style=dotted];')
         lines.append("")
 
@@ -516,7 +496,7 @@ def generate_mesh_dot(
             label = "\\n".join(label_parts)
             lines.append(f'  "{gid}" [shape=ellipse, label="{label}"];')
             for w in g.workers:
-                wnid = _node_id(w.dp_rank, w.tp_rank, w.pp_stage)
+                wnid = make_node_id(dp_rank=w.dp_rank, tp_rank=w.tp_rank, pp_stage=w.pp_stage)
                 lines.append(f'  "{wnid}" -> "{gid}" [dir=none, color=green, style=dotted];')
         lines.append("")
 

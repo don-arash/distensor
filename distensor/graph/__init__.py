@@ -40,6 +40,7 @@ from distensor.graph.validator import (
     validate_stage_mapping,
     validate_tensor_spec,
 )
+from distensor.graph.visualization import generate_graph_dot, generate_graph_mermaid
 
 __all__ = [
     "AnalyzedGraph",
@@ -67,6 +68,8 @@ __all__ = [
     "estimate_node_resources",
     "estimate_norm_flops",
     "estimate_tensor_memory",
+    "generate_graph_dot",
+    "generate_graph_mermaid",
     "get_dtype_bytes",
     "get_graph_signature",
     "is_traceable",
