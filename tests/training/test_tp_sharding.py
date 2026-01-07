@@ -70,6 +70,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            node_endpoints={},
             tp_spec=tp_spec,
         )
 
@@ -120,6 +121,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            node_endpoints={},
             tp_spec=tp_spec,
         )
 
@@ -150,6 +152,7 @@ class TestShardLoaderTPSharding(absltest.TestCase):
             topology=topology,
             client_managers=client_managers,
             job_id="test-job",
+            node_endpoints={},
             tp_spec=tp_spec,
         )
 

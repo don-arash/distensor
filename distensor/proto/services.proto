@@ -38,6 +38,9 @@ service MeshService {
 
   // List registered nodes and their endpoints
   rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
+  
+  // Measure network topology (latency/bandwidth) between workers
+  rpc MeasureTopology(MeasureTopologyRequest) returns (MeasureTopologyResponse);
 }
 
 // Service for job management
@@ -221,6 +224,9 @@ service WorkerService {
   
   // Get sync events from this worker for observability
   rpc GetSyncEvents(GetSyncEventsRequest) returns (GetSyncEventsResponse);
+  
+  // Measure P2P link latency/bandwidth to other workers
+  rpc MeasureP2PLinks(MeasureP2PLinksRequest) returns (MeasureP2PLinksResponse);
 }
 
 // Service for sync topology and observability
@@ -242,4 +248,7 @@ service P2PService {
   
   // Bidirectional streaming for AllReduce
   rpc AllReduceStream(stream P2PTensorTransfer) returns (stream P2PTensorTransfer);
+  
+  // Probe for network latency/bandwidth measurement
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
 }

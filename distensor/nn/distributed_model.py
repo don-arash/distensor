@@ -20,6 +20,8 @@ from distensor.nn.large_model import (
 )
 from distensor.nn.partition_plan import PartitionPlan
 from distensor.nn.sharding import ShardingSpec, StageMapping  # noqa: TC001
+from distensor.sync.groups import WorkerTopology
+from distensor.sync.visualization import visualize_comm_pattern
 from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig, compute_loss
 
 if TYPE_CHECKING:
@@ -506,7 +508,7 @@ class DistributedModel:
         self._model.to(device)
         return self
 
-    def __repr__(self) -> str:
+    def __str__(self) -> str:
         """String representation."""
         return (
             f"DistributedModel(\n"
@@ -516,3 +518,11 @@ class DistributedModel:
             f"  total_workers={self._partition_plan.total_workers},\n"
             f")"
         )
+
+    def __repr__(self) -> str:
+        """String representation."""
+        worker_ids = [f"w{i}" for i in range(self._parallel_config.total_workers)]
+        topo = WorkerTopology.from_worker_ids(worker_ids, self._parallel_config)
+        viz = visualize_comm_pattern(topo, stage_mapping=self._stage_mapping,
+                                    tp_spec=self._tensor_parallel_spec)
+        return viz.ascii

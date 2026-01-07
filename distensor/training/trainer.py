@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
     from distensor.training.plan import ExecutionPlan
+    from distensor.training.preflight import PreflightReport
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,8 @@ class Trainer:
         callbacks: List of training callbacks.
         micro_batch_size: Micro-batch size for pipeline parallelism.
         gradient_accumulation_steps: Number of micro-batches before optimizer step.
+        preflight_comm_viz_max_workers: Maximum workers to render explicitly (per-worker)
+            in preflight/dry-run visualizations.
 
     Example:
         >>> trainer = Trainer(
@@ -166,6 +169,8 @@ class Trainer:
         callbacks: list[TrainingCallback] | None = None,
         micro_batch_size: int = 8,
         gradient_accumulation_steps: int = 1,
+        *,
+        preflight_comm_viz_max_workers: int = 64,
     ) -> None:
         self._model = model
         self._optimizer = optimizer
@@ -175,6 +180,9 @@ class Trainer:
         self._callbacks = callbacks or []
         self._micro_batch_size = micro_batch_size
         self._grad_accum_steps = gradient_accumulation_steps
+        self._preflight_comm_viz_max_workers = preflight_comm_viz_max_workers
+        self._preflight_report = None
+        self._preflight_candidate_ids: list[str] | None = None
 
         # State
         self._current_step = 0
@@ -279,6 +287,133 @@ class Trainer:
         with self._managed_hub() as hub:
             self._merge_node_endpoints(hub.mesh.list_nodes(ListNodesRequest()))
 
+    def preflight(
+        self,
+        *,
+        measure_mesh: bool = False,
+        probe_payload_bytes: int = 1024,
+        probe_trials: int = 3,
+    ) -> PreflightReport:
+        """Run a dry-run preflight without assigning workers.
+
+        This performs a control-plane capacity check against the hub and returns a
+        deterministic candidate worker set along with an expected comm-pattern
+        visualization for DP/TP/PP flows and collectives.
+
+        Args:
+            measure_mesh: If True, also measure network topology (latency/bandwidth)
+                between candidate workers using hub's MeasureTopology RPC.
+            probe_payload_bytes: Payload size for network probes (default 1024).
+            probe_trials: Number of probe trials per link (default 3).
+
+        Returns:
+            PreflightReport describing candidate workers and comm patterns.
+
+        Raises:
+            ConfigurationError: If hub_endpoint is missing or not enough nodes are registered.
+        """
+        from distensor.sync.groups import WorkerTopology
+        from distensor.sync.visualization import visualize_comm_pattern
+        from distensor.training.preflight import PreflightReport
+
+        if self._hub_endpoint is None and self._topology is None:
+            raise ConfigurationError("hub_endpoint or topology is required for preflight", {})
+
+        cfg = self._model.parallel_config
+        stage_mapping = getattr(self._model, "stage_mapping", None)
+        tp_spec = getattr(self._model, "tensor_parallel_spec", None)
+        required = cfg.total_workers
+
+        if self._job_id is None:
+            self._job_id = str(uuid.uuid4())
+
+        if self._topology is not None:
+            # Topology is already assigned (or externally provided); preflight is informational.
+            from distensor.training.compiler import topology_from_assignment
+
+            topo = topology_from_assignment(self._topology)
+            candidate_ids = [p.worker_id for p in topo.positions]
+        else:
+            with self._managed_hub() as hub:
+                self._merge_node_endpoints(hub.mesh.list_nodes(ListNodesRequest()))
+
+            node_ids = sorted(self._node_endpoints.keys())
+            if len(node_ids) < required:
+                raise ConfigurationError(
+                    f"Not enough nodes registered: need {required}, have {len(node_ids)}",
+                    {"required": required, "available": len(node_ids)},
+                )
+            candidate_ids = node_ids[:required]
+            topo = WorkerTopology.from_worker_ids(candidate_ids, cfg)
+
+        # Determine PP boundary semantics from plan or defaults.
+        pp_semantics = None
+        if self._execution_plan is not None:
+            pp_semantics = self._execution_plan.invariants.pp_boundary_semantics
+
+        viz = visualize_comm_pattern(
+            topo,
+            stage_mapping=stage_mapping,
+            tp_spec=tp_spec,
+            pp_boundary_semantics=pp_semantics,
+            max_workers_explicit=self._preflight_comm_viz_max_workers,
+        )
+
+        # Optionally measure mesh topology
+        mesh_topology = None
+        graphviz_dot = ""
+
+        if measure_mesh and self._hub_endpoint is not None:
+            from distensor.mesh.visualization import MeshTopologySnapshot, generate_mesh_dot
+            from distensor.proto import MeasureTopologyRequest
+
+            try:
+                with self._managed_hub() as hub:
+                    resp = hub.mesh.MeasureTopology(
+                        MeasureTopologyRequest(
+                            worker_ids=candidate_ids,
+                            payload_bytes=probe_payload_bytes,
+                            trials=probe_trials,
+                        )
+                    )
+                    if resp.success and resp.topology:
+                        mesh_topology = MeshTopologySnapshot.from_proto(resp.topology)
+                        graphviz_dot = generate_mesh_dot(
+                            topo,
+                            mesh_topology=mesh_topology,
+                            stage_mapping=stage_mapping,
+                            tp_spec=tp_spec,
+                            pp_boundary_semantics=pp_semantics,
+                        )
+                        logger.info(
+                            "Measured mesh topology: %d workers, avg latency=%.1fms",
+                            len(mesh_topology.participant_ids),
+                            sum(
+                                sum(row) / len(row)
+                                for row in mesh_topology.latency_matrix
+                            )
+                            / len(mesh_topology.latency_matrix)
+                            if mesh_topology.latency_matrix
+                            else 0,
+                        )
+            except Exception as e:
+                logger.warning(f"Failed to measure mesh topology: {e}")
+
+        report = PreflightReport(
+            job_id=self._job_id,
+            required_workers=required,
+            candidate_worker_ids=tuple(candidate_ids),
+            comm=viz,
+            mesh_topology=mesh_topology,
+            graphviz_dot=graphviz_dot,
+        )
+
+        self._preflight_report = report
+        self._preflight_candidate_ids = list(candidate_ids)
+        logger.info("Preflight accepted (dry-run only). Candidate workers=%d", len(candidate_ids))
+        logger.info("Preflight comm-pattern preview:\n%s", viz.ascii)
+        return report
+
     def _assign_topology_from_hub(self) -> None:
         """Assign topology via hub SyncService and populate local TopologyAssignment."""
         if self._hub_endpoint is None:
@@ -300,6 +435,12 @@ class Trainer:
                     {"required": required, "available": len(node_ids)},
                 )
 
+            worker_ids = (
+                self._preflight_candidate_ids
+                if self._preflight_candidate_ids is not None
+                else node_ids[:required]
+            )
+
             assign = hub.sync.assign_topology(
                 AssignTopologyRequest(
                     job_id=JobId(uuid=self._job_id),
@@ -308,7 +449,7 @@ class Trainer:
                         tensor_parallel=cfg.tensor_parallel,
                         pipeline_parallel=cfg.pipeline_parallel,
                     ),
-                    worker_ids=node_ids[:required],
+                    worker_ids=worker_ids,
                 )
             )
         if not assign.success:
@@ -350,6 +491,45 @@ class Trainer:
                 node_endpoints=compute_endpoints,
             )
         )
+
+    def visualize_comm_pattern(self) -> str:
+        """Visualize the expected communication pattern for this trainer.
+
+        If a topology is already assigned, this uses the assigned topology.
+        Otherwise, it renders an abstract preview based on the parallel config,
+        using rank-labeled placeholder worker IDs.
+
+        Returns:
+            Mermaid flowchart text (including the ```mermaid fence) suitable for
+            embedding in docs or pasting into Mermaid renderers.
+        """
+        from distensor.sync.groups import WorkerTopology
+        from distensor.sync.visualization import visualize_comm_pattern
+
+        cfg = self._model.parallel_config
+        stage_mapping = getattr(self._model, "stage_mapping", None)
+        tp_spec = getattr(self._model, "tensor_parallel_spec", None)
+        if self._topology is not None:
+            from distensor.training.compiler import topology_from_assignment
+
+            topo = topology_from_assignment(self._topology)
+        else:
+            placeholders = [f"rank-{i}" for i in range(cfg.total_workers)]
+            topo = WorkerTopology.from_worker_ids(placeholders, cfg)
+
+        # Determine PP boundary semantics from plan or defaults.
+        pp_semantics = None
+        if self._execution_plan is not None:
+            pp_semantics = self._execution_plan.invariants.pp_boundary_semantics
+
+        viz = visualize_comm_pattern(
+            topo,
+            stage_mapping=stage_mapping,
+            tp_spec=tp_spec,
+            pp_boundary_semantics=pp_semantics,
+            max_workers_explicit=self._preflight_comm_viz_max_workers,
+        )
+        return viz.mermaid
 
     @property
     def current_step(self) -> int:

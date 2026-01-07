@@ -15,7 +15,16 @@ from distensor.comm import make_version_header
 from distensor.comm.grpc_client import ClientConfig, ClientManager
 from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
 from distensor.node.shard import ModelShard, deserialize_tensor, serialize_tensor
-from distensor.proto import Duration, Error, ErrorCode, TensorMetadata
+from distensor.proto import (
+    Duration,
+    Error,
+    ErrorCode,
+    LinkMeasurement,
+    MeasureP2PLinksRequest,
+    MeasureP2PLinksResponse,
+    ProbeRequest,
+    TensorMetadata,
+)
 from distensor.proto.checkpoint_pb2 import (
     CheckpointFinalizeRequest,
     CheckpointFinalizeResponse,
@@ -939,4 +948,123 @@ class ComputeServiceImpl(WorkerServiceServicer):
         return GetSyncEventsResponse(
             version=make_version_header(),
             events=events,
+        )
+
+    def MeasureP2PLinks(
+        self,
+        request: MeasureP2PLinksRequest,
+        context: grpc.ServicerContext,
+    ) -> MeasureP2PLinksResponse:
+        """Measure P2P link latency/bandwidth to target workers.
+
+        For each target worker, this method:
+        1. Establishes a gRPC connection to the target's P2P endpoint
+        2. Sends `trials` probe requests with the specified payload
+        3. Measures RTT and computes effective bandwidth
+
+        Args:
+            request: MeasureP2PLinksRequest with targets, payload size, and trial count.
+            context: gRPC context.
+
+        Returns:
+            MeasureP2PLinksResponse with per-link measurements.
+        """
+        del context
+
+        payload_bytes = request.payload_bytes if request.payload_bytes > 0 else 1024
+        trials = request.trials if request.trials > 0 else 3
+        payload = bytes(payload_bytes)
+
+        measurements: list[LinkMeasurement] = []
+
+        for target in request.targets:
+            target_id = target.worker_id
+            p2p_endpoint = target.p2p_endpoint
+
+            if not p2p_endpoint:
+                logger.warning(f"MeasureP2PLinks: no p2p_endpoint for {target_id}")
+                measurements.append(
+                    LinkMeasurement(
+                        target_worker_id=target_id,
+                        successful_trials=0,
+                        total_trials=trials,
+                    )
+                )
+                continue
+
+            try:
+                # Create a temporary gRPC channel to the target's P2P service
+                import grpc as grpc_lib
+
+                from distensor.proto.services_pb2_grpc import P2PServiceStub
+
+                channel = grpc_lib.insecure_channel(p2p_endpoint)
+                stub = P2PServiceStub(channel)
+
+                rtts: list[float] = []
+                successful = 0
+
+                for trial_idx in range(trials):
+                    probe_id = f"{self._node_id}->{target_id}:{trial_idx}"
+                    probe_req = ProbeRequest(
+                        version=make_version_header(),
+                        probe_id=probe_id,
+                        payload=payload,
+                    )
+
+                    start_time = time.time()
+                    try:
+                        resp = stub.Probe(probe_req, timeout=5.0)
+                        elapsed_ms = (time.time() - start_time) * 1000
+                        if resp.success:
+                            rtts.append(elapsed_ms)
+                            successful += 1
+                    except Exception as e:
+                        logger.debug(f"Probe {probe_id} failed: {e}")
+
+                channel.close()
+
+                if rtts:
+                    avg_rtt = sum(rtts) / len(rtts)
+                    min_rtt = min(rtts)
+                    max_rtt = max(rtts)
+                    # Effective bandwidth: payload round-trip / avg RTT
+                    # payload_bytes * 2 (sent + echoed size measurement) / (avg_rtt_ms / 1000) = bytes/s
+                    # Convert to Gbps: * 8 / 1e9
+                    effective_bw_gbps = (payload_bytes * 8) / (avg_rtt * 1e6) if avg_rtt > 0 else 0.0
+                else:
+                    avg_rtt = min_rtt = max_rtt = 0.0
+                    effective_bw_gbps = 0.0
+
+                measurements.append(
+                    LinkMeasurement(
+                        target_worker_id=target_id,
+                        avg_rtt_ms=avg_rtt,
+                        min_rtt_ms=min_rtt,
+                        max_rtt_ms=max_rtt,
+                        effective_bandwidth_gbps=effective_bw_gbps,
+                        successful_trials=successful,
+                        total_trials=trials,
+                    )
+                )
+
+            except Exception as e:
+                logger.warning(f"MeasureP2PLinks: failed to probe {target_id}: {e}")
+                measurements.append(
+                    LinkMeasurement(
+                        target_worker_id=target_id,
+                        successful_trials=0,
+                        total_trials=trials,
+                    )
+                )
+
+        logger.info(
+            f"MeasureP2PLinks completed: {len(measurements)} targets, "
+            f"payload={payload_bytes}B, trials={trials}"
+        )
+
+        return MeasureP2PLinksResponse(
+            version=make_version_header(),
+            success=True,
+            measurements=measurements,
         )

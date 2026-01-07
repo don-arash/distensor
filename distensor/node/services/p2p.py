@@ -11,6 +11,8 @@ from distensor.proto import (
     Duration,
     P2PAck,
     P2PTensorTransfer,
+    ProbeRequest,
+    ProbeResponse,
     SyncEvent,
     SyncEventType,
     SyncPhase,
@@ -282,3 +284,22 @@ class P2PServiceImpl(P2PServiceServicer):
                 metadata=request.metadata,
                 transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
             )
+
+    def Probe(
+        self,
+        request: ProbeRequest,
+        context: grpc.ServicerContext,
+    ) -> ProbeResponse:
+        """Handle probe request for network latency/bandwidth measurement.
+
+        This is a lightweight RPC that echoes the payload size without storing
+        anything in buffers. The caller measures RTT client-side.
+        """
+        del context
+        payload_size = len(request.payload) if request.payload else 0
+        return ProbeResponse(
+            version=make_version_header(),
+            probe_id=request.probe_id,
+            success=True,
+            payload_size_bytes=payload_size,
+        )

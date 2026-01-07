@@ -185,3 +185,41 @@ message CostEstimate {
   float cost_per_step = 5;
   float cost_per_sample = 6;
 }
+
+// ============================================================================
+// Mesh topology measurement
+// ============================================================================
+
+// Request to measure network topology between workers
+message MeasureTopologyRequest {
+  VersionHeader version = 1;
+  repeated string worker_ids = 2;  // Workers to include (empty = all available)
+  int32 payload_bytes = 3;         // Payload size for probes (default: 1024)
+  int32 trials = 4;                // Number of trials per link (default: 3)
+}
+
+// Response with measured mesh topology
+message MeasureTopologyResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  MeshTopology topology = 4;
+}
+
+// Measured network topology between workers
+message MeshTopology {
+  repeated string participant_ids = 1;     // Ordered worker IDs (defines matrix indices)
+  repeated float bandwidth_matrix = 2;     // NxN flattened bandwidth matrix (row-major, Gbps)
+  repeated float latency_matrix = 3;       // NxN flattened latency matrix (row-major, ms)
+  int32 matrix_size = 4;                   // N (dimension of the matrices)
+  Timestamp measured_at = 5;
+  map<string, WorkerNetworkInfo> worker_info = 6;  // Per-worker metadata
+}
+
+// Network-related info for a worker
+message WorkerNetworkInfo {
+  string worker_id = 1;
+  string region = 2;
+  string gpu_type = 3;
+  string p2p_endpoint = 4;
+}

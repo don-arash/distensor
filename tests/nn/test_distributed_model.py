@@ -314,7 +314,7 @@ class DistributedModelReprTest(absltest.TestCase):
     """Tests for string representation."""
 
     def test_repr(self) -> None:
-        """Test __repr__ method."""
+        """Test __repr__ method returns comm visualization."""
         model = SimpleModel()
         config = ParallelConfig(pipeline_parallel=2)
         mapping = StageMapping.from_dict(
@@ -325,9 +325,27 @@ class DistributedModelReprTest(absltest.TestCase):
         )
         dist_model = DistributedModel(model, config, mapping)
         repr_str = repr(dist_model)
-        self.assertIn("DistributedModel", repr_str)
-        self.assertIn("SimpleModel", repr_str)
-        self.assertIn("num_stages=2", repr_str)
+        # __repr__ returns comm pattern visualization (ascii format)
+        self.assertIn("Communication Pattern Preview", repr_str)
+        self.assertIn("PP=2", repr_str)
+        self.assertIn("layer0", repr_str)
+        self.assertIn("layer1", repr_str)
+
+    def test_str(self) -> None:
+        """Test __str__ method returns standard repr."""
+        model = SimpleModel()
+        config = ParallelConfig(pipeline_parallel=2)
+        mapping = StageMapping.from_dict(
+            {
+                0: ["layer0"],
+                1: ["layer1"],
+            }
+        )
+        dist_model = DistributedModel(model, config, mapping)
+        str_repr = str(dist_model)
+        self.assertIn("DistributedModel", str_repr)
+        self.assertIn("SimpleModel", str_repr)
+        self.assertIn("num_stages=2", str_repr)
 
 
 if __name__ == "__main__":

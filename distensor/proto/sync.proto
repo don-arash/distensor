@@ -137,3 +137,55 @@ message P2PAck {
   Error error = 4;
 }
 
+// ============================================================================
+// Network probing for topology measurement
+// ============================================================================
+
+// Request to probe network connectivity (for RTT measurement)
+message ProbeRequest {
+  VersionHeader version = 1;
+  string probe_id = 2;             // Unique ID for this probe
+  bytes payload = 3;               // Payload for bandwidth testing (optional)
+}
+
+// Response from probe
+message ProbeResponse {
+  VersionHeader version = 1;
+  string probe_id = 2;
+  bool success = 3;
+  int64 payload_size_bytes = 4;    // Size of payload echoed (for bandwidth calculation)
+}
+
+// Request for a worker to measure P2P links to other workers
+message MeasureP2PLinksRequest {
+  VersionHeader version = 1;
+  repeated P2PTarget targets = 2;  // Workers to probe
+  int32 payload_bytes = 3;         // Payload size for each probe
+  int32 trials = 4;                // Number of probe trials per target
+}
+
+// Target worker for P2P measurement
+message P2PTarget {
+  string worker_id = 1;
+  string p2p_endpoint = 2;         // host:port for P2P service
+}
+
+// Response with measured link stats
+message MeasureP2PLinksResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  repeated LinkMeasurement measurements = 4;
+}
+
+// Measured stats for a single P2P link
+message LinkMeasurement {
+  string target_worker_id = 1;
+  float avg_rtt_ms = 2;            // Average round-trip time in milliseconds
+  float min_rtt_ms = 3;            // Minimum RTT
+  float max_rtt_ms = 4;            // Maximum RTT
+  float effective_bandwidth_gbps = 5;  // Effective bandwidth in Gbps
+  int32 successful_trials = 6;
+  int32 total_trials = 7;
+}
+

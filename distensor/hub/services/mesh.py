@@ -22,8 +22,12 @@ from distensor.proto import (
     HeartbeatNodeResponse,
     ListNodesRequest,
     ListNodesResponse,
+    MeasureTopologyRequest,
+    MeasureTopologyResponse,
     MeshInfo,
+    MeshTopology,
     NodeRegistration,
+    P2PTarget,
     QueryFeasibleConfigsRequest,
     QueryMeshRequest,
     RegisterNodeRequest,
@@ -31,6 +35,7 @@ from distensor.proto import (
     Timestamp,
     UnregisterNodeRequest,
     UnregisterNodeResponse,
+    WorkerNetworkInfo,
 )
 from distensor.proto.services_pb2_grpc import MeshServiceServicer
 
@@ -244,4 +249,154 @@ class MeshServiceImpl(MeshServiceServicer):
                 )
                 for n in nodes
             ],
+        )
+
+    def MeasureTopology(
+        self, request: MeasureTopologyRequest, context
+    ) -> MeasureTopologyResponse:
+        """Measure network topology (latency/bandwidth) between workers.
+
+        This method orchestrates P2P probing across all specified workers to build
+        a latency/bandwidth matrix. It:
+        1. Selects workers (from request.worker_ids or all available)
+        2. Establishes stable ordering (sorted by node_id)
+        3. Asks each worker to measure links to all other workers
+        4. Aggregates results into NxN matrices
+
+        Args:
+            request: MeasureTopologyRequest with worker IDs, payload size, trials.
+            context: gRPC context.
+
+        Returns:
+            MeasureTopologyResponse with MeshTopology containing matrices.
+        """
+        del context  # unused
+
+        from distensor.comm.grpc_client import ClientConfig, ClientManager
+        from distensor.proto import MeasureP2PLinksRequest
+
+        payload_bytes = request.payload_bytes if request.payload_bytes > 0 else 1024
+        trials = request.trials if request.trials > 0 else 3
+
+        # Select workers: specified IDs or all available
+        all_nodes = self._registry.get_all()
+        node_map = {n.node_id: n for n in all_nodes}
+
+        if request.worker_ids:
+            selected_ids = [wid for wid in request.worker_ids if wid in node_map]
+        else:
+            selected_ids = list(node_map.keys())
+
+        if len(selected_ids) < 2:
+            return MeasureTopologyResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_INVALID_ARGUMENT,
+                    message=f"Need at least 2 workers, got {len(selected_ids)}",
+                ),
+            )
+
+        # Stable ordering: sort by node_id
+        participant_ids = sorted(selected_ids)
+        n = len(participant_ids)
+
+        # Initialize matrices with defaults (self-links: inf bandwidth, 0 latency)
+        bandwidth_matrix = [[0.0] * n for _ in range(n)]
+        latency_matrix = [[0.0] * n for _ in range(n)]
+        for i in range(n):
+            bandwidth_matrix[i][i] = float("inf")
+            latency_matrix[i][i] = 0.0
+
+        # Build targets list (all workers' P2P endpoints)
+        targets = []
+        for pid in participant_ids:
+            node = node_map[pid]
+            targets.append(
+                P2PTarget(
+                    worker_id=pid,
+                    p2p_endpoint=node.p2p_endpoint or "",
+                )
+            )
+
+        # Ask each worker to measure links to all others
+        for i, src_id in enumerate(participant_ids):
+            src_node = node_map[src_id]
+            if not src_node.endpoint:
+                logger.warning(f"MeasureTopology: no endpoint for {src_id}")
+                continue
+
+            try:
+                manager = ClientManager(
+                    ClientConfig(
+                        endpoint=src_node.endpoint,
+                        timeout_seconds=30.0,
+                        max_retries=1,
+                        insecure=True,
+                    )
+                )
+
+                # Build targets excluding self
+                other_targets = [t for t in targets if t.worker_id != src_id]
+
+                req = MeasureP2PLinksRequest(
+                    version=make_version_header(),
+                    targets=other_targets,
+                    payload_bytes=payload_bytes,
+                    trials=trials,
+                )
+
+                resp = manager.compute.MeasureP2PLinks(req)
+                manager.close()
+
+                if resp.success:
+                    for m in resp.measurements:
+                        if m.target_worker_id in participant_ids:
+                            j = participant_ids.index(m.target_worker_id)
+                            if m.successful_trials > 0:
+                                latency_matrix[i][j] = m.avg_rtt_ms
+                                bandwidth_matrix[i][j] = m.effective_bandwidth_gbps
+
+            except Exception as e:
+                logger.warning(f"MeasureTopology: failed to probe from {src_id}: {e}")
+
+        # Build worker info map
+        worker_info = {}
+        for pid in participant_ids:
+            node = node_map[pid]
+            worker_info[pid] = WorkerNetworkInfo(
+                worker_id=pid,
+                region=node.region or "unknown",
+                gpu_type=node.gpu_type or "unknown",
+                p2p_endpoint=node.p2p_endpoint or "",
+            )
+
+        # Flatten matrices row-major
+        flat_bw = []
+        flat_lat = []
+        for row in bandwidth_matrix:
+            for val in row:
+                flat_bw.append(val if val != float("inf") else -1.0)  # -1 = inf
+        for row in latency_matrix:
+            flat_lat.append(row)
+        flat_lat_vals = [v for row in latency_matrix for v in row]
+
+        now = time.time()
+        topology = MeshTopology(
+            participant_ids=participant_ids,
+            bandwidth_matrix=flat_bw,
+            latency_matrix=flat_lat_vals,
+            matrix_size=n,
+            measured_at=Timestamp(seconds=int(now), nanos=int((now % 1) * 1e9)),
+            worker_info=worker_info,
+        )
+
+        logger.info(
+            f"MeasureTopology completed: {n} workers, payload={payload_bytes}B, trials={trials}"
+        )
+
+        return MeasureTopologyResponse(
+            version=make_version_header(),
+            success=True,
+            topology=topology,
         )
