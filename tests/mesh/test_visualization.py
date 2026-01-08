@@ -349,7 +349,7 @@ class GenerateMeshDotTest(absltest.TestCase):
         dot = generate_mesh_dot(topo)
 
         # Check DP collective group appears
-        self.assertIn("DP grad AllReduce", dot)
+        self.assertIn("DP grad sync", dot)
         self.assertIn("DP_TP0_PP0", dot)
         # Check edges to group (green, dotted)
         self.assertIn("color=green", dot)
@@ -429,7 +429,7 @@ class GenerateMeshDotTest(absltest.TestCase):
 
 class GenerateMeshDotTPCollectiveTypesTest(absltest.TestCase):
     def test_tp_collective_shows_allreduce_with_dim(self) -> None:
-        """Test that TP collective shows AllReduce ops with dimensions."""
+        """Test that TP collective shows AllReduce ops with layer info."""
         cfg = ParallelConfig(
             data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
         )
@@ -446,10 +446,10 @@ class GenerateMeshDotTPCollectiveTypesTest(absltest.TestCase):
 
         dot = generate_mesh_dot(topo, stage_mapping=stage_mapping, tp_spec=tp_spec)
 
-        # Check AllReduce appears with layer and dimension
+        # Check AllReduce appears with layer info
         self.assertIn("AllReduce", dot)
         self.assertIn("layer0", dot)
-        self.assertIn("dim=1", dot)
+        self.assertIn("row-par", dot)  # row-parallel indicator
 
     def test_tp_collective_shows_allgather_with_dim(self) -> None:
         """Test that TP collective shows AllGather ops with dimensions."""
@@ -508,11 +508,114 @@ class GenerateMeshDotTPCollectiveTypesTest(absltest.TestCase):
 
         dot = generate_mesh_dot(topo)
 
-        # Should have TP collective but no specific ops
+        # Should have TP collective but no specific ops in the collective node itself
         self.assertIn("TP collective", dot)
-        # Should NOT have specific AllReduce/AllGather annotations
-        self.assertNotIn("AllReduce:", dot)
-        self.assertNotIn("AllGather:", dot)
+        # Should NOT have layer-specific AllReduce/AllGather annotations (only legend)
+        self.assertNotIn("AllReduce(SUM) after", dot)
+        self.assertNotIn("AllGather after", dot)
+
+
+class GenerateExecutionSequenceDotTest(absltest.TestCase):
+    def test_basic_structure(self) -> None:
+        """Test execution sequence DOT has correct structure."""
+        from distensor.mesh.visualization import generate_execution_sequence_dot
+
+        cfg = ParallelConfig(
+            data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+        )
+        worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
+        topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+
+        dot = generate_execution_sequence_dot(topo)
+
+        self.assertIn("digraph execution_sequence {", dot)
+        self.assertIn("Execution Sequence", dot)
+        self.assertIn("Forward Pass", dot)
+        self.assertIn("Backward Pass", dot)
+
+    def test_shows_pp_stages(self) -> None:
+        """Test that PP stages are shown as subgraphs."""
+        from distensor.mesh.visualization import generate_execution_sequence_dot
+
+        cfg = ParallelConfig(
+            data_parallel=1, tensor_parallel=1, pipeline_parallel=3, sequence_parallel=1
+        )
+        worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
+        topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+
+        dot = generate_execution_sequence_dot(topo)
+
+        self.assertIn("PP Stage 0", dot)
+        self.assertIn("PP Stage 1", dot)
+        self.assertIn("PP Stage 2", dot)
+
+    def test_shows_tp_allreduce(self) -> None:
+        """Test that TP AllReduce is shown inline."""
+        from distensor.mesh.visualization import generate_execution_sequence_dot
+
+        cfg = ParallelConfig(
+            data_parallel=1, tensor_parallel=2, pipeline_parallel=1, sequence_parallel=1
+        )
+        worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
+        topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+
+        tp_spec = ShardingSpec.from_dict({
+            "layer0.weight": Shard(dim=1),  # Row-parallel -> AllReduce
+        })
+        stage_mapping = StageMapping.from_dict({0: ["layer0"]})
+
+        dot = generate_execution_sequence_dot(
+            topo, stage_mapping=stage_mapping, tp_spec=tp_spec
+        )
+
+        self.assertIn("TP AllReduce", dot)
+        self.assertIn("sum", dot.lower())
+
+    def test_shows_dp_sync_in_backward(self) -> None:
+        """Test that DP sync is shown in backward pass."""
+        from distensor.mesh.visualization import generate_execution_sequence_dot
+
+        cfg = ParallelConfig(
+            data_parallel=2, tensor_parallel=1, pipeline_parallel=1, sequence_parallel=1
+        )
+        worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
+        topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+
+        dot = generate_execution_sequence_dot(topo)
+
+        self.assertIn("DP AllReduce", dot)
+        self.assertIn("sum gradients", dot)  # SUM then divide for average
+
+    def test_shows_pp_transfers(self) -> None:
+        """Test that PP transfers are shown between stages."""
+        from distensor.mesh.visualization import generate_execution_sequence_dot
+
+        cfg = ParallelConfig(
+            data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+        )
+        worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
+        topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+
+        dot = generate_execution_sequence_dot(topo)
+
+        self.assertIn("Send to Stage", dot)
+        self.assertIn("Recv from Stage", dot)
+        self.assertIn("PP transfer", dot)
+
+    def test_legend_present(self) -> None:
+        """Test that legend is included."""
+        from distensor.mesh.visualization import generate_execution_sequence_dot
+
+        cfg = ParallelConfig(
+            data_parallel=1, tensor_parallel=1, pipeline_parallel=1, sequence_parallel=1
+        )
+        topo = WorkerTopology.from_worker_ids(["w0"], cfg)
+
+        dot = generate_execution_sequence_dot(topo)
+
+        self.assertIn("Legend", dot)
+        self.assertIn("AllReduce", dot)
+        self.assertIn("AllGather", dot)
 
 
 if __name__ == "__main__":

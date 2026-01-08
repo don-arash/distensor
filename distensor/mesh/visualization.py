@@ -425,21 +425,30 @@ def generate_mesh_dot(
 
         for g in topology.get_all_tp_groups():
             gid = f"TP_DP{g.dp_rank}_PP{g.pp_stage}"
-            label_parts = ["TP collective", f"dp={g.dp_rank} pp={g.pp_stage}"]
+            label_parts = [
+                "TP collective (symmetric)",
+                f"dp={g.dp_rank} pp={g.pp_stage}",
+                f"participants: all {tp} TP ranks",
+            ]
 
-            # Add AllReduce ops for this stage
+            # Add AllReduce ops for this stage with timing info
             ar_ops = stage_allreduce.get(g.pp_stage, [])
             if ar_ops:
-                for layer, dim in ar_ops[:3]:  # Limit to first 3 for readability
-                    label_parts.append(f"AllReduce: {layer} (dim={dim})")
+                label_parts.append("─── FWD pass ───")
+                for layer, _dim in ar_ops[:3]:  # Limit to first 3 for readability
+                    label_parts.append(f"AllReduce(SUM) after {layer}")
+                    label_parts.append("  row-par output → sum partials")
                 if len(ar_ops) > 3:
                     label_parts.append(f"... +{len(ar_ops) - 3} more AllReduce")
 
-            # Add AllGather ops for this stage
+            # Add AllGather ops for this stage with timing info
             ag_ops = stage_allgather.get(g.pp_stage, [])
             if ag_ops:
-                for layer, dim in ag_ops[:3]:  # Limit to first 3 for readability
-                    label_parts.append(f"AllGather: {layer} (dim={dim})")
+                if not ar_ops:
+                    label_parts.append("─── FWD pass ───")
+                for layer, _dim in ag_ops[:3]:  # Limit to first 3 for readability
+                    label_parts.append(f"AllGather after {layer}")
+                    label_parts.append("  col-par output → concat shards")
                 if len(ag_ops) > 3:
                     label_parts.append(f"... +{len(ag_ops) - 3} more AllGather")
 
@@ -473,7 +482,14 @@ def generate_mesh_dot(
         lines.append("  // DP collective groups")
         for g in topology.get_all_dp_groups():
             gid = f"DP_TP{g.tp_rank}_PP{g.pp_stage}"
-            label_parts = ["DP grad AllReduce", f"tp={g.tp_rank} pp={g.pp_stage}"]
+            label_parts = [
+                "DP grad sync (symmetric)",
+                f"tp={g.tp_rank} pp={g.pp_stage}",
+                f"participants: all {dp} DP ranks",
+                "─── BWD pass ───",
+                "AllReduce(SUM) gradients",
+                f"then ÷ {dp} for avg",
+            ]
 
             # Add within-group network stats
             if mesh_topology and len(g.workers) > 1:
@@ -499,6 +515,310 @@ def generate_mesh_dot(
                 wnid = make_node_id(dp_rank=w.dp_rank, tp_rank=w.tp_rank, pp_stage=w.pp_stage)
                 lines.append(f'  "{wnid}" -> "{gid}" [dir=none, color=green, style=dotted];')
         lines.append("")
+
+    # Legend
+    lines.append("  // Legend")
+    lines.append('  subgraph cluster_legend {')
+    lines.append('    label="Legend";')
+    lines.append("    style=solid;")
+    lines.append("    color=black;")
+    lines.append('    rankdir=TB;')
+    lines.append("")
+    lines.append('    legend_worker [shape=box, label="Worker node\\n(dp,tp,pp coords)"];')
+    if pp > 1:
+        lines.append(
+            '    legend_pp_fwd [shape=plaintext, label="→ PP fwd: activations"];'
+        )
+        lines.append(
+            '    legend_pp_bwd [shape=plaintext, label="⇢ PP bwd: gradients (dashed)"];'
+        )
+    if tp > 1:
+        lines.append(
+            '    legend_tp [shape=ellipse, label="TP collective\\n(blue, symmetric)", '
+            'fillcolor="#E6F3FF", style=filled];'
+        )
+        lines.append('    legend_tp_note [shape=plaintext, label='
+                     '"AllReduce(SUM): row-par layers\\nAllGather: col-par layers"];')
+    if dp > 1:
+        lines.append(
+            '    legend_dp [shape=ellipse, label="DP collective\\n(green, symmetric)", '
+            'fillcolor="#E6FFE6", style=filled];'
+        )
+        lines.append('    legend_dp_note [shape=plaintext, label='
+                     '"AllReduce(SUM) grads\\nthen ÷DP for avg"];')
+    lines.append("  }")
+    lines.append("")
+
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def generate_execution_sequence_dot(
+    topology: WorkerTopology,
+    *,
+    stage_mapping: StageMapping | None = None,
+    tp_spec: ShardingSpec | None = None,
+    pp_boundary_semantics: PPBoundarySemantics | None = None,
+) -> str:
+    """Generate DOT visualization showing temporal execution sequence.
+
+    This visualization shows operations in execution order with collectives
+    inline, making it clear when and where each collective happens.
+
+    Args:
+        topology: Worker topology (DP/TP/PP grid).
+        stage_mapping: Stage mapping for layer placement.
+        tp_spec: TP spec for collective detection.
+        pp_boundary_semantics: PP boundary semantics.
+
+    Returns:
+        DOT format string showing execution sequence.
+
+    Example:
+        Render in a Jupyter notebook::
+
+            from graphviz import Source
+            from distensor.mesh.visualization import generate_execution_sequence_dot
+
+            dot = generate_execution_sequence_dot(topo, stage_mapping=mapping, tp_spec=spec)
+            Source(dot)
+    """
+    from distensor.training.plan import PPBoundarySemantics
+
+    cfg = topology.parallel_config
+    dp, tp, pp = cfg.data_parallel, cfg.tensor_parallel, cfg.pipeline_parallel
+
+    # Resolve PP boundary semantics
+    resolved_semantics = pp_boundary_semantics
+    if resolved_semantics is None:
+        resolved_semantics = (
+            PPBoundarySemantics.TP_SHARDED if tp > 1 else PPBoundarySemantics.REPLICATED
+        )
+    boundary_label = (
+        "tp_sharded" if resolved_semantics == PPBoundarySemantics.TP_SHARDED else "replicated"
+    )
+
+    # Detect TP sync points
+    stage_allreduce: dict[int, list[tuple[str, int]]] = {}
+    stage_allgather: dict[int, list[tuple[str, int]]] = {}
+
+    if tp_spec is not None and tp > 1:
+        import re
+
+        from distensor.sync.tp_sync import (
+            detect_tp_allgather_points,
+            detect_tp_sync_points,
+        )
+
+        ar_points = detect_tp_sync_points(tp_spec)
+        ag_points = detect_tp_allgather_points(tp_spec)
+
+        if stage_mapping is not None:
+            for stage_id in range(pp):
+                modules = set(stage_mapping.stages.get(stage_id, ()))
+                ar_list: list[tuple[str, int]] = []
+                ag_list: list[tuple[str, int]] = []
+
+                for sp in ar_points:
+                    pattern = re.escape(sp.layer_name).replace(r"\*", "[^.]*")
+                    regex = re.compile(f"^{pattern}$")
+                    if any(regex.match(m) for m in modules):
+                        ar_list.append((sp.layer_name, sp.shard_dim))
+
+                for ap in ag_points:
+                    pattern = re.escape(ap.layer_name).replace(r"\*", "[^.]*")
+                    regex = re.compile(f"^{pattern}$")
+                    if any(regex.match(m) for m in modules):
+                        ag_list.append((ap.layer_name, ap.gather_dim))
+
+                stage_allreduce[stage_id] = ar_list
+                stage_allgather[stage_id] = ag_list
+
+    lines: list[str] = [
+        "digraph execution_sequence {",
+        "  rankdir=TB;",
+        "  node [fontsize=10];",
+        "  edge [fontsize=9];",
+        "  compound=true;",
+        f'  label="Execution Sequence (DP={dp} TP={tp} PP={pp})\\n'
+        f'Forward Pass → Backward Pass";',
+        "  labelloc=t;",
+        "",
+    ]
+
+    # Legend
+    lines.append("  // Legend")
+    lines.append('  subgraph cluster_legend {')
+    lines.append('    label="Legend - Collective Operations";')
+    lines.append("    style=solid;")
+    lines.append('    legend_op [shape=box, label="Layer/Op execution", '
+                 'fillcolor="#E8E8E8", style=filled];')
+    lines.append(
+        '    legend_ar [shape=diamond, label="TP AllReduce(SUM)\\n'
+        'after row-parallel layer\\nall TP ranks sum partials", '
+        'fillcolor="#FFD700", style=filled];'
+    )
+    lines.append(
+        '    legend_ag [shape=diamond, label="TP AllGather\\n'
+        'after col-parallel layer\\nall TP ranks concat shards", '
+        'fillcolor="#98FB98", style=filled];'
+    )
+    lines.append(
+        '    legend_pp [shape=parallelogram, label="PP Transfer\\n'
+        'send activations to next stage", '
+        'fillcolor="#87CEEB", style=filled];'
+    )
+    lines.append(
+        f'    legend_dp [shape=diamond, label="DP AllReduce(SUM)\\n'
+        f'all {dp} DP ranks sum grads\\nthen ÷{dp} for average", '
+        'fillcolor="#DDA0DD", style=filled];'
+    )
+    lines.append("  }")
+    lines.append("")
+
+    # Generate sequence for each PP stage
+    prev_stage_end_nodes: list[str] = []
+
+    for stage_id in range(pp):
+        lines.append(f'  subgraph cluster_stage{stage_id}_fwd {{')
+        lines.append(f'    label="PP Stage {stage_id} - Forward Pass";')
+        lines.append("    style=rounded;")
+        lines.append('    color="#4A90D9";')
+        lines.append("")
+
+        # Get modules in this stage
+        stage_modules: list[str] = []
+        if stage_mapping is not None:
+            stage_modules = list(stage_mapping.stages.get(stage_id, []))
+
+        ar_ops = stage_allreduce.get(stage_id, [])
+        ag_ops = stage_allgather.get(stage_id, [])
+
+        # Build operation sequence for this stage
+        op_nodes: list[str] = []
+        stage_node_id = 0
+
+        # Input node (from previous stage or external)
+        input_nid = f"s{stage_id}_input"
+        if stage_id == 0:
+            lines.append(f'    {input_nid} [shape=ellipse, label="Input\\n(batch data)"];')
+        else:
+            lines.append(
+                f'    {input_nid} [shape=parallelogram, label="Recv from Stage {stage_id - 1}\\n'
+                f'acts({boundary_label})", fillcolor="#87CEEB", style=filled];'
+            )
+        op_nodes.append(input_nid)
+
+        # Process each module
+        for mod in stage_modules:
+            # Operation node
+            op_nid = f"s{stage_id}_op{stage_node_id}"
+            sharding_note = ""
+            if tp_spec is not None:
+                from distensor.nn.sharding import Shard
+
+                for param_name, spec in tp_spec.specs.items():
+                    if param_name.startswith(mod) and isinstance(spec, Shard):
+                        shard_type = "row-par" if spec.dim == 1 else "col-par"
+                        sharding_note = f"\\n({shard_type}, dim={spec.dim})"
+                        break
+
+            lines.append(
+                f'    {op_nid} [shape=box, label="{mod}{sharding_note}", '
+                'fillcolor="#E8E8E8", style=filled];'
+            )
+            op_nodes.append(op_nid)
+            stage_node_id += 1
+
+            # Check if this module triggers AllReduce
+            for layer, _dim in ar_ops:
+                if layer == mod:
+                    ar_nid = f"s{stage_id}_ar{stage_node_id}"
+                    lines.append(
+                        f'    {ar_nid} [shape=diamond, '
+                        f'label="TP AllReduce(SUM)\\nall {tp} TP ranks\\nsum partial outputs", '
+                        'fillcolor="#FFD700", style=filled];'
+                    )
+                    op_nodes.append(ar_nid)
+                    stage_node_id += 1
+                    break
+
+            # Check if this module triggers AllGather
+            for layer, _dim in ag_ops:
+                if layer == mod:
+                    ag_nid = f"s{stage_id}_ag{stage_node_id}"
+                    lines.append(
+                        f'    {ag_nid} [shape=diamond, '
+                        f'label="TP AllGather\\nall {tp} TP ranks\\nconcat output shards", '
+                        'fillcolor="#98FB98", style=filled];'
+                    )
+                    op_nodes.append(ag_nid)
+                    stage_node_id += 1
+                    break
+
+        # Output node (to next stage or final output)
+        output_nid = f"s{stage_id}_output"
+        if stage_id == pp - 1:
+            lines.append(f'    {output_nid} [shape=ellipse, label="Output\\n(logits/loss)"];')
+        else:
+            lines.append(
+                f'    {output_nid} [shape=parallelogram, label="Send to Stage {stage_id + 1}\\n'
+                f'acts({boundary_label})", fillcolor="#87CEEB", style=filled];'
+            )
+        op_nodes.append(output_nid)
+
+        # Connect operations in sequence
+        for i in range(len(op_nodes) - 1):
+            lines.append(f"    {op_nodes[i]} -> {op_nodes[i + 1]};")
+
+        lines.append("  }")
+        lines.append("")
+
+        # Connect from previous stage
+        if prev_stage_end_nodes:
+            for prev_node in prev_stage_end_nodes:
+                lines.append(
+                    f'  {prev_node} -> {input_nid} [style=bold, color=blue, '
+                    f'label="PP transfer"];'
+                )
+
+        prev_stage_end_nodes = [output_nid]
+
+    # Add backward pass info
+    lines.append('  subgraph cluster_backward {')
+    lines.append('    label="Backward Pass";')
+    lines.append("    style=rounded;")
+    lines.append('    color="#E74C3C";')
+    lines.append("")
+    lines.append(
+        '    bwd_compute [shape=box, label="Compute gradients\\n(reverse order through stages)", '
+        'fillcolor="#FFE4E1", style=filled];'
+    )
+
+    if dp > 1:
+        lines.append(
+            f'    bwd_dp_sync [shape=diamond, label="DP AllReduce(SUM)\\nall {dp} DP ranks\\n'
+            f'sum gradients, then ÷{dp}", fillcolor="#DDA0DD", style=filled];'
+        )
+        lines.append("    bwd_compute -> bwd_dp_sync;")
+        lines.append(
+            '    bwd_update [shape=box, label="Update weights\\n(with averaged grads)", '
+            'fillcolor="#E8E8E8", style=filled];'
+        )
+        lines.append("    bwd_dp_sync -> bwd_update;")
+    else:
+        lines.append(
+            '    bwd_update [shape=box, label="Update weights", '
+            'fillcolor="#E8E8E8", style=filled];'
+        )
+        lines.append("    bwd_compute -> bwd_update;")
+
+    lines.append("  }")
+    lines.append("")
+
+    # Connect forward to backward
+    if prev_stage_end_nodes:
+        lines.append(f"  {prev_stage_end_nodes[0]} -> bwd_compute [style=dashed];")
 
     lines.append("}")
     return "\n".join(lines)

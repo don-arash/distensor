@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+import torch
 import torch.nn as nn  # noqa: TC002
 
 from distensor.graph import GraphAnalyzer
 from distensor.nn.sharding import StageMapping  # noqa: TC001
 
+logger = logging.getLogger(__name__)
 
 @dataclass
 class Analysis:
@@ -95,19 +98,19 @@ def analyze_model(
     and warnings about potential issues.
 
     Args:
-        model: PyTorch model to analyze
+        model: PyTorch model, or DistributedModel to analyze
         stage_mapping: User-defined stage mapping
         input_shape: Optional input shape for more accurate estimation
-
     Returns:
         Analysis with per-stage metrics and warnings
     """
-    import torch
 
     # Trace and analyze the model
     example_input = None
-    if input_shape:
-        example_input = torch.zeros(*input_shape)
+    if input_shape is None:
+        logger.warning("No input shape provided, FLOPs and memory estimates will not be calculated")
+    else:
+        example_input = torch.randn(*input_shape)
 
     analyzer = GraphAnalyzer(model)
     graph_result = analyzer.analyze(example_input=example_input)
