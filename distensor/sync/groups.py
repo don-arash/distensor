@@ -294,6 +294,186 @@ class WorkerTopology:
                 return pos
         return None
 
+    def get_dp_neighbors(
+        self,
+        *,
+        dp_rank: int,
+        tp_rank: int,
+        pp_stage: int,
+        wrap: bool = True,
+    ) -> tuple[WorkerPosition | None, WorkerPosition | None]:
+        """Get left/right DP neighbors for a position.
+
+        "DP neighbors" vary dp_rank and keep (tp_rank, pp_stage) fixed.
+
+        Args:
+            dp_rank: DP rank of the reference worker.
+            tp_rank: TP rank of the reference worker.
+            pp_stage: PP stage of the reference worker.
+            wrap: If True, wrap around at the ends (ring neighbors). If False,
+                return None at the boundaries.
+
+        Returns:
+            Tuple of (left_neighbor, right_neighbor) as WorkerPosition objects.
+        """
+        dp_degree = self.parallel_config.data_parallel
+        if dp_degree <= 1:
+            return (None, None)
+
+        left_rank = (dp_rank - 1) % dp_degree if wrap else dp_rank - 1
+        right_rank = (dp_rank + 1) % dp_degree if wrap else dp_rank + 1
+
+        left = (
+            self.get_worker_at(dp_rank=left_rank, tp_rank=tp_rank, pp_stage=pp_stage)
+            if 0 <= left_rank < dp_degree
+            else None
+        )
+        right = (
+            self.get_worker_at(dp_rank=right_rank, tp_rank=tp_rank, pp_stage=pp_stage)
+            if 0 <= right_rank < dp_degree
+            else None
+        )
+        return (left, right)
+
+    def get_tp_neighbors(
+        self,
+        *,
+        dp_rank: int,
+        tp_rank: int,
+        pp_stage: int,
+        wrap: bool = True,
+    ) -> tuple[WorkerPosition | None, WorkerPosition | None]:
+        """Get left/right TP neighbors for a position.
+
+        "TP neighbors" vary tp_rank and keep (dp_rank, pp_stage) fixed.
+
+        Args:
+            dp_rank: DP rank of the reference worker.
+            tp_rank: TP rank of the reference worker.
+            pp_stage: PP stage of the reference worker.
+            wrap: If True, wrap around at the ends (ring neighbors). If False,
+                return None at the boundaries.
+
+        Returns:
+            Tuple of (left_neighbor, right_neighbor) as WorkerPosition objects.
+        """
+        tp_degree = self.parallel_config.tensor_parallel
+        if tp_degree <= 1:
+            return (None, None)
+
+        left_rank = (tp_rank - 1) % tp_degree if wrap else tp_rank - 1
+        right_rank = (tp_rank + 1) % tp_degree if wrap else tp_rank + 1
+
+        left = (
+            self.get_worker_at(dp_rank=dp_rank, tp_rank=left_rank, pp_stage=pp_stage)
+            if 0 <= left_rank < tp_degree
+            else None
+        )
+        right = (
+            self.get_worker_at(dp_rank=dp_rank, tp_rank=right_rank, pp_stage=pp_stage)
+            if 0 <= right_rank < tp_degree
+            else None
+        )
+        return (left, right)
+
+    def get_pp_neighbors(
+        self,
+        *,
+        dp_rank: int,
+        tp_rank: int,
+        pp_stage: int,
+    ) -> tuple[WorkerPosition | None, WorkerPosition | None]:
+        """Get left/right PP neighbors for a position.
+
+        "PP neighbors" vary pp_stage and keep (dp_rank, tp_rank) fixed.
+        PP is linear (no wrap): stage 0 has no left neighbor; last stage has
+        no right neighbor.
+
+        Args:
+            dp_rank: DP rank of the reference worker.
+            tp_rank: TP rank of the reference worker.
+            pp_stage: PP stage of the reference worker.
+
+        Returns:
+            Tuple of (left_neighbor, right_neighbor) as WorkerPosition objects.
+        """
+        pp_degree = self.parallel_config.pipeline_parallel
+        if pp_degree <= 1:
+            return (None, None)
+
+        left = (
+            self.get_worker_at(dp_rank=dp_rank, tp_rank=tp_rank, pp_stage=pp_stage - 1)
+            if pp_stage - 1 >= 0
+            else None
+        )
+        right = (
+            self.get_worker_at(dp_rank=dp_rank, tp_rank=tp_rank, pp_stage=pp_stage + 1)
+            if pp_stage + 1 < pp_degree
+            else None
+        )
+        return (left, right)
+
+    def neighbors_for(
+        self,
+        worker_id: str,
+        *,
+        wrap_dp: bool = True,
+        wrap_tp: bool = True,
+    ) -> dict[str, Any]:
+        """Get DP/TP/PP left/right neighbors for a worker.
+
+        Args:
+            worker_id: Worker identifier.
+            wrap_dp: Whether DP neighbors wrap (ring).
+            wrap_tp: Whether TP neighbors wrap (ring).
+
+        Returns:
+            Dict containing the worker position and neighbor worker IDs:
+            {
+              "position": {"worker_id": ..., "dp_rank": ..., "tp_rank": ..., "pp_stage": ...},
+              "dp": {"left": <worker_id|None>, "right": <worker_id|None>},
+              "tp": {"left": <worker_id|None>, "right": <worker_id|None>},
+              "pp": {"left": <worker_id|None>, "right": <worker_id|None>},
+            }
+        """
+        pos = self.get_position(worker_id)
+        if pos is None:
+            raise ConfigurationError("Worker not found in topology", {"worker_id": worker_id})
+
+        dp_left, dp_right = self.get_dp_neighbors(
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            pp_stage=pos.pp_stage,
+            wrap=wrap_dp,
+        )
+        tp_left, tp_right = self.get_tp_neighbors(
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            pp_stage=pos.pp_stage,
+            wrap=wrap_tp,
+        )
+        pp_left, pp_right = self.get_pp_neighbors(
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            pp_stage=pos.pp_stage,
+        )
+
+        return {
+            "position": pos.to_dict(),
+            "dp": {
+                "left": dp_left.worker_id if dp_left else None,
+                "right": dp_right.worker_id if dp_right else None,
+            },
+            "tp": {
+                "left": tp_left.worker_id if tp_left else None,
+                "right": tp_right.worker_id if tp_right else None,
+            },
+            "pp": {
+                "left": pp_left.worker_id if pp_left else None,
+                "right": pp_right.worker_id if pp_right else None,
+            },
+        }
+
     def get_tp_group(self, dp_rank: int, pp_stage: int) -> TPGroup:
         """Get TP group for a specific DP rank and PP stage.
 

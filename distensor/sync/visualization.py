@@ -47,8 +47,54 @@ def _node_id(pos: WorkerPosition) -> str:
     return f"D{pos.dp_rank}_P{pos.pp_stage}_T{pos.tp_rank}"
 
 
-def _node_label(pos: WorkerPosition) -> str:
-    return f"dp={pos.dp_rank} pp={pos.pp_stage} tp={pos.tp_rank}\\n{_short_worker_id(pos.worker_id)}"
+def _node_label(
+    topology: WorkerTopology,
+    pos: WorkerPosition,
+    *,
+    show_neighbors: bool = True,
+) -> str:
+    """Create a node label for Mermaid/DOT output.
+
+    Args:
+        topology: Worker topology used to compute neighbors.
+        pos: Worker position.
+        show_neighbors: Whether to include DP/TP/PP left/right neighbor IDs.
+
+    Returns:
+        Label string with embedded newlines (escaped for Mermaid/DOT).
+    """
+    lines = [
+        f"dp={pos.dp_rank} pp={pos.pp_stage} tp={pos.tp_rank}",
+        _short_worker_id(pos.worker_id),
+    ]
+
+    if show_neighbors:
+        dp_l, dp_r = topology.get_dp_neighbors(
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            pp_stage=pos.pp_stage,
+            wrap=True,
+        )
+        tp_l, tp_r = topology.get_tp_neighbors(
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            pp_stage=pos.pp_stage,
+            wrap=True,
+        )
+        pp_l, pp_r = topology.get_pp_neighbors(
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            pp_stage=pos.pp_stage,
+        )
+
+        def fmt(p: WorkerPosition | None) -> str:
+            return _short_worker_id(p.worker_id) if p is not None else "-"
+
+        lines.append(f"DP: L={fmt(dp_l)} R={fmt(dp_r)}")
+        lines.append(f"TP: L={fmt(tp_l)} R={fmt(tp_r)}")
+        lines.append(f"PP: L={fmt(pp_l)} R={fmt(pp_r)}")
+
+    return "\\n".join(lines)
 
 
 def _explicit_ok(topology: WorkerTopology, *, max_workers_explicit: int) -> bool:
@@ -63,6 +109,7 @@ def visualize_comm_pattern(
     layer_name: str | None = None,
     pp_boundary_semantics: PPBoundarySemantics | None = None,
     max_workers_explicit: int = 64,
+    show_neighbors: bool = True,
 ) -> CommPatternVisualization:
     """Generate comm-pattern previews for a topology.
 
@@ -88,6 +135,8 @@ def visualize_comm_pattern(
             TP_SHARDED (default when TP>1) or REPLICATED. Affects edge labels.
         max_workers_explicit: If total workers exceed this, render a summarized view
             (group-level) rather than per-worker edges.
+        show_neighbors: Whether to include DP/TP/PP left/right neighbors in per-worker
+            node labels (Mermaid and DOT). Has no effect in grouped view.
 
     Returns:
         CommPatternVisualization with ASCII, Mermaid, and DOT renderings.
@@ -235,6 +284,39 @@ def visualize_comm_pattern(
             ascii_lines.append(f"  tp={g.tp_rank} pp={g.pp_stage}: [{members}]")
         ascii_lines.append("")
 
+        if show_neighbors:
+            ascii_lines.append("Neighbors (left/right):")
+            for pos in topology.positions:
+                dp_l, dp_r = topology.get_dp_neighbors(
+                    dp_rank=pos.dp_rank,
+                    tp_rank=pos.tp_rank,
+                    pp_stage=pos.pp_stage,
+                    wrap=True,
+                )
+                tp_l, tp_r = topology.get_tp_neighbors(
+                    dp_rank=pos.dp_rank,
+                    tp_rank=pos.tp_rank,
+                    pp_stage=pos.pp_stage,
+                    wrap=True,
+                )
+                pp_l, pp_r = topology.get_pp_neighbors(
+                    dp_rank=pos.dp_rank,
+                    tp_rank=pos.tp_rank,
+                    pp_stage=pos.pp_stage,
+                )
+                ascii_lines.append(
+                    "  "
+                    f"{_short_worker_id(pos.worker_id)} "
+                    f"(dp={pos.dp_rank} pp={pos.pp_stage} tp={pos.tp_rank}): "
+                    f"DP[L={_short_worker_id(dp_l.worker_id) if dp_l else '-'} "
+                    f"R={_short_worker_id(dp_r.worker_id) if dp_r else '-'}], "
+                    f"TP[L={_short_worker_id(tp_l.worker_id) if tp_l else '-'} "
+                    f"R={_short_worker_id(tp_r.worker_id) if tp_r else '-'}], "
+                    f"PP[L={_short_worker_id(pp_l.worker_id) if pp_l else '-'} "
+                    f"R={_short_worker_id(pp_r.worker_id) if pp_r else '-'}]"
+                )
+            ascii_lines.append("")
+
     ascii_lines.append("PP links:")
     for d in range(dp):
         for t in range(tp):
@@ -268,7 +350,9 @@ def visualize_comm_pattern(
                     pos = topology.get_worker_at(d, t, s)
                     if pos is None:
                         continue
-                    mer_lines.append(f'      {_node_id(pos)}["{_node_label(pos)}"]')
+                    mer_lines.append(
+                        f'      {_node_id(pos)}["{_node_label(topology, pos, show_neighbors=show_neighbors)}"]'
+                    )
                 mer_lines.append("    end")
             mer_lines.append("  end")
 
@@ -342,7 +426,9 @@ def visualize_comm_pattern(
     if explicit:
         # Nodes
         for pos in topology.positions:
-            dot_lines.append(f'  "{_node_id(pos)}" [label="{_node_label(pos)}"];')
+            dot_lines.append(
+                f'  "{_node_id(pos)}" [label="{_node_label(topology, pos, show_neighbors=show_neighbors)}"];'
+            )
 
         # PP links
         for d in range(dp):

@@ -256,6 +256,63 @@ class TestWorkerTopology(absltest.TestCase):
         # TP=2, PP=2 -> 4 DP groups
         self.assertEqual(len(groups), 4)
 
+    def test_dp_neighbors_wrap_and_no_wrap(self):
+        config = ParallelConfig(data_parallel=3)
+        worker_ids = [f"w{i}" for i in range(3)]
+        topology = WorkerTopology.from_worker_ids(worker_ids, config)
+
+        left, right = topology.get_dp_neighbors(dp_rank=0, tp_rank=0, pp_stage=0, wrap=True)
+        self.assertEqual(left.worker_id if left else None, "w2")
+        self.assertEqual(right.worker_id if right else None, "w1")
+
+        left, right = topology.get_dp_neighbors(dp_rank=0, tp_rank=0, pp_stage=0, wrap=False)
+        self.assertIsNone(left)
+        self.assertEqual(right.worker_id if right else None, "w1")
+
+    def test_tp_neighbors_wrap_and_no_wrap(self):
+        config = ParallelConfig(tensor_parallel=3)
+        worker_ids = [f"w{i}" for i in range(3)]
+        topology = WorkerTopology.from_worker_ids(worker_ids, config)
+
+        left, right = topology.get_tp_neighbors(dp_rank=0, tp_rank=0, pp_stage=0, wrap=True)
+        self.assertEqual(left.worker_id if left else None, "w2")
+        self.assertEqual(right.worker_id if right else None, "w1")
+
+        left, right = topology.get_tp_neighbors(dp_rank=0, tp_rank=0, pp_stage=0, wrap=False)
+        self.assertIsNone(left)
+        self.assertEqual(right.worker_id if right else None, "w1")
+
+    def test_pp_neighbors_linear(self):
+        config = ParallelConfig(pipeline_parallel=3)
+        worker_ids = [f"w{i}" for i in range(3)]
+        topology = WorkerTopology.from_worker_ids(worker_ids, config)
+
+        left, right = topology.get_pp_neighbors(dp_rank=0, tp_rank=0, pp_stage=0)
+        self.assertIsNone(left)
+        self.assertEqual(right.worker_id if right else None, "w1")
+
+        left, right = topology.get_pp_neighbors(dp_rank=0, tp_rank=0, pp_stage=1)
+        self.assertEqual(left.worker_id if left else None, "w0")
+        self.assertEqual(right.worker_id if right else None, "w2")
+
+        left, right = topology.get_pp_neighbors(dp_rank=0, tp_rank=0, pp_stage=2)
+        self.assertEqual(left.worker_id if left else None, "w1")
+        self.assertIsNone(right)
+
+    def test_neighbors_for(self):
+        config = ParallelConfig(data_parallel=3)
+        worker_ids = [f"w{i}" for i in range(3)]
+        topology = WorkerTopology.from_worker_ids(worker_ids, config)
+
+        info = topology.neighbors_for("w0", wrap_dp=True, wrap_tp=True)
+        self.assertEqual(info["position"]["worker_id"], "w0")
+        self.assertEqual(info["dp"]["left"], "w2")
+        self.assertEqual(info["dp"]["right"], "w1")
+        self.assertIsNone(info["tp"]["left"])
+        self.assertIsNone(info["tp"]["right"])
+        self.assertIsNone(info["pp"]["left"])
+        self.assertIsNone(info["pp"]["right"])
+
 
 if __name__ == "__main__":
     absltest.main()

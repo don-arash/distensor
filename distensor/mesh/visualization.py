@@ -243,6 +243,7 @@ def generate_mesh_dot(
     pp_boundary_semantics: PPBoundarySemantics | None = None,
     param_bytes: int | None = None,
     show_burden: bool = True,
+    show_neighbors: bool = True,
 ) -> str:
     """Generate Graphviz DOT visualization combining mesh and comm pattern.
 
@@ -254,6 +255,7 @@ def generate_mesh_dot(
         pp_boundary_semantics: PP boundary semantics (TP_SHARDED or REPLICATED).
         param_bytes: Total model parameter bytes (for burden estimation).
         show_burden: Whether to include burden estimates in node labels.
+        show_neighbors: Whether to include DP/TP/PP left/right neighbors in node labels.
 
     Returns:
         DOT format string.
@@ -340,6 +342,39 @@ def generate_mesh_dot(
             burden_str = burden.summary()
             if burden_str != "no comm":
                 label_parts.append(burden_str)
+
+        # Add neighbor IDs (DP/TP are rings; PP is linear)
+        if show_neighbors:
+            dp_l, dp_r = topology.get_dp_neighbors(
+                dp_rank=pos.dp_rank,
+                tp_rank=pos.tp_rank,
+                pp_stage=pos.pp_stage,
+                wrap=True,
+            )
+            tp_l, tp_r = topology.get_tp_neighbors(
+                dp_rank=pos.dp_rank,
+                tp_rank=pos.tp_rank,
+                pp_stage=pos.pp_stage,
+                wrap=True,
+            )
+            pp_l, pp_r = topology.get_pp_neighbors(
+                dp_rank=pos.dp_rank,
+                tp_rank=pos.tp_rank,
+                pp_stage=pos.pp_stage,
+            )
+
+            def fmt(wid: str | None) -> str:
+                return short_id(wid, max_len=8) if wid else "-"
+
+            label_parts.append(
+                f"DP L={fmt(dp_l.worker_id if dp_l else None)} R={fmt(dp_r.worker_id if dp_r else None)}"
+            )
+            label_parts.append(
+                f"TP L={fmt(tp_l.worker_id if tp_l else None)} R={fmt(tp_r.worker_id if tp_r else None)}"
+            )
+            label_parts.append(
+                f"PP L={fmt(pp_l.worker_id if pp_l else None)} R={fmt(pp_r.worker_id if pp_r else None)}"
+            )
 
         label = "\\n".join(label_parts)
         lines.append(f'  "{nid}" [label="{label}"];')
@@ -525,6 +560,11 @@ def generate_mesh_dot(
     lines.append('    rankdir=TB;')
     lines.append("")
     lines.append('    legend_worker [shape=box, label="Worker node\\n(dp,tp,pp coords)"];')
+    if show_neighbors:
+        lines.append(
+            '    legend_neighbors [shape=plaintext, label="Node label includes neighbors:\\n'
+            'DP/TP are rings (wrap)\\nPP is linear (no wrap)"];'
+        )
     if pp > 1:
         lines.append(
             '    legend_pp_fwd [shape=plaintext, label="→ PP fwd: activations"];'

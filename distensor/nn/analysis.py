@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import torch
-import torch.nn as nn  # noqa: TC002
+import torch.nn as nn
 
 from distensor.graph import GraphAnalyzer
 from distensor.nn.sharding import StageMapping  # noqa: TC001

@@ -145,6 +145,20 @@ class ComputeServiceImpl(WorkerServiceServicer):
         stage_id = request.stage_id
 
         try:
+            # Guardrail: a single worker process is expected to host exactly one PP stage per job.
+            # If a caller attempts to load a different stage into the same worker/job_id, refuse
+            # to overwrite silently (this commonly presents as "wrong shard on node").
+            existing = self._shards.get(job_id)
+            if existing is not None and existing.metadata.stage_id != stage_id:
+                msg = (
+                    f"Shard already loaded for job={job_id} on this worker "
+                    f"(stage_id={existing.metadata.stage_id}). Refusing to load a different "
+                    f"stage_id={stage_id} into the same worker. Start a separate node process "
+                    "with a unique node_id for each pipeline stage."
+                )
+                logger.error("[LOAD_SHARD] %s", msg)
+                return LoadShardResponse(success=False, error_message=msg)
+
             logger.info(
                 "[LOAD_SHARD] job=%s stage_id=%d pos=(dp=%d/%d,tp=%d/%d,pp_stage=%d) first=%s last=%s layers=%d",
                 job_id,
@@ -267,6 +281,24 @@ class ComputeServiceImpl(WorkerServiceServicer):
             if request.model_state:
                 shard.load_from_bytes(request.model_state)
 
+            # Validate that the received module structure matches the declared stage mapping.
+            # ShardLoader extracts stages into nn.Sequential with child names derived from
+            # layer_names (dots replaced with underscores). If this doesn't match, the worker
+            # is executing an unexpected shard.
+            if shard.module is not None and request.layer_names and isinstance(shard.module, torch.nn.Sequential):
+                expected_children = [name.replace(".", "_") for name in request.layer_names]
+                actual_children = [name for name, _ in shard.module.named_children()]
+                if expected_children != actual_children:
+                    # Accept plain nn.Sequential serialized directly by users/tests, which uses
+                    # numeric child names ("0", "1", ...). Our production ShardLoader uses
+                    # sanitized module names ("layers_0", ...).
+                    numeric_children = [str(i) for i in range(len(expected_children))]
+                    if actual_children != numeric_children:
+                        raise ValueError(
+                            "Loaded shard module does not match requested layer_names. "
+                            f"expected_children={expected_children}, actual_children={actual_children}"
+                        )
+
             self._shards[job_id] = shard
 
             elapsed = time.time() - start
@@ -367,6 +399,17 @@ class ComputeServiceImpl(WorkerServiceServicer):
         job_id = fwd.job_id.uuid if fwd.HasField("job_id") else "default"
         shard = self._shards.get(job_id)
 
+        if shard is not None and shard.metadata.stage_id != fwd.target_stage:
+            return {
+                "success": False,
+                "error": (
+                    "Shard stage mismatch. "
+                    f"loaded_stage_id={shard.metadata.stage_id} "
+                    f"requested_target_stage={fwd.target_stage} "
+                    f"job_id={job_id}"
+                ),
+            }
+
         if shard is None or shard.module is None:
             # Pass through mode
             return {"success": True, "output_data": fwd.activations}
@@ -458,6 +501,17 @@ class ComputeServiceImpl(WorkerServiceServicer):
         """Process backward microbatch."""
         job_id = bwd.job_id.uuid if bwd.HasField("job_id") else "default"
         shard = self._shards.get(job_id)
+
+        if shard is not None and shard.metadata.stage_id != bwd.target_stage:
+            return {
+                "success": False,
+                "error": (
+                    "Shard stage mismatch. "
+                    f"loaded_stage_id={shard.metadata.stage_id} "
+                    f"requested_target_stage={bwd.target_stage} "
+                    f"job_id={job_id}"
+                ),
+            }
 
         if shard is None or shard.module is None:
             return {"success": True, "output_data": bwd.gradients}
