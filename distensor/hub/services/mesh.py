@@ -3,10 +3,19 @@
 Includes node registration APIs used by the sandbox docker mesh emulator.
 """
 
+from __future__ import annotations
+
 import logging
 import time
+from typing import TYPE_CHECKING
 
-from distensor.comm.messages import make_version_header
+from distensor.comm.messages import (
+    DISTENSOR_VERSION,
+    PROTOCOL_VERSION,
+    is_compatible,
+    is_distensor_version_compatible,
+    make_version_header,
+)
 from distensor.hub.connections import NodeConnectionPool
 from distensor.hub.registry.nodes import NodeRegistry
 from distensor.proto import (
@@ -39,6 +48,9 @@ from distensor.proto import (
 )
 from distensor.proto.services_pb2_grpc import MeshServiceServicer
 
+if TYPE_CHECKING:
+    from distensor.hub.config import HubConfig
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,15 +61,18 @@ class MeshServiceImpl(MeshServiceServicer):
         self,
         registry: NodeRegistry,
         connection_pool: NodeConnectionPool | None = None,
+        config: HubConfig | None = None,
     ) -> None:
         """Initialize the mesh service.
 
         Args:
             registry: Node registry to query.
             connection_pool: Optional connection pool for worker connections.
+            config: Hub configuration for version enforcement settings.
         """
         self._registry = registry
         self._connection_pool = connection_pool
+        self._config = config
 
     def QueryMesh(self, request: QueryMeshRequest, context) -> MeshInfo:
         """Query current mesh information."""
@@ -137,7 +152,13 @@ class MeshServiceImpl(MeshServiceServicer):
         )
 
     def RegisterNode(self, request: RegisterNodeRequest, context) -> RegisterNodeResponse:
-        """Register a node with the hub."""
+        """Register a node with the hub.
+
+        Validates:
+        - Required fields (node_id, endpoint)
+        - Protocol version compatibility (if enforcement enabled)
+        - Exact distensor version match (if enforcement enabled, cloud_v1 default)
+        """
         del context  # unused
         node = request.node
         if node is None or not node.node_id or not node.endpoint:
@@ -149,6 +170,66 @@ class MeshServiceImpl(MeshServiceServicer):
                     message="node_id and endpoint are required",
                 ),
             )
+
+        # Extract version information from request
+        client_protocol_version = request.version.protocol_version if request.version else 0
+        client_distensor_version = request.version.distensor_version if request.version else ""
+
+        # Version validation (if config is provided and enforcement is enabled)
+        if self._config is not None:
+            # Protocol version check
+            if (
+                self._config.enforce_protocol_version
+                and client_protocol_version > 0
+                and not is_compatible(client_protocol_version, PROTOCOL_VERSION)
+            ):
+                logger.warning(
+                    f"Rejecting node {node.node_id}: protocol version mismatch "
+                    f"(client={client_protocol_version:#x}, hub={PROTOCOL_VERSION:#x})"
+                )
+                return RegisterNodeResponse(
+                    version=make_version_header(),
+                    success=False,
+                    error=Error(
+                        code=ErrorCode.ERROR_CODE_FAILED_PRECONDITION,
+                        message=(
+                            f"Protocol version mismatch: node has {client_protocol_version:#x}, "
+                            f"hub requires compatible with {PROTOCOL_VERSION:#x}"
+                        ),
+                        details={
+                            "client_protocol_version": str(client_protocol_version),
+                            "hub_protocol_version": str(PROTOCOL_VERSION),
+                        },
+                    ),
+                )
+
+            # Exact distensor version match (cloud_v1 default policy)
+            if (
+                self._config.enforce_version_match
+                and client_distensor_version
+                and not is_distensor_version_compatible(
+                    client_distensor_version, DISTENSOR_VERSION, exact_match=True
+                )
+            ):
+                logger.warning(
+                    f"Rejecting node {node.node_id}: distensor version mismatch "
+                    f"(client={client_distensor_version}, hub={DISTENSOR_VERSION})"
+                )
+                return RegisterNodeResponse(
+                    version=make_version_header(),
+                    success=False,
+                    error=Error(
+                        code=ErrorCode.ERROR_CODE_FAILED_PRECONDITION,
+                        message=(
+                            f"disTensor version mismatch: node has {client_distensor_version}, "
+                            f"hub requires exactly {DISTENSOR_VERSION}"
+                        ),
+                        details={
+                            "client_distensor_version": client_distensor_version,
+                            "hub_distensor_version": DISTENSOR_VERSION,
+                        },
+                    ),
+                )
 
         # NodeRegistry stores NodeInfo (hub config type); keep mapping minimal.
         from distensor.hub.config import NodeInfo
@@ -163,6 +244,8 @@ class MeshServiceImpl(MeshServiceServicer):
             region=node.region or "unknown",
             status=node.status or "idle",
             capabilities=dict(node.capabilities),
+            distensor_version=client_distensor_version,
+            protocol_version=client_protocol_version,
         )
 
         # Register to both registry and connection pool
@@ -171,7 +254,8 @@ class MeshServiceImpl(MeshServiceServicer):
             self._connection_pool.register(node_info)
 
         logger.info(
-            f"Registered node {node.node_id} endpoint={node.endpoint} p2p={node.p2p_endpoint}"
+            f"Registered node {node.node_id} endpoint={node.endpoint} p2p={node.p2p_endpoint} "
+            f"distensor={client_distensor_version} protocol={client_protocol_version:#x}"
         )
         return RegisterNodeResponse(version=make_version_header(), success=True)
 
@@ -251,9 +335,7 @@ class MeshServiceImpl(MeshServiceServicer):
             ],
         )
 
-    def MeasureTopology(
-        self, request: MeasureTopologyRequest, context
-    ) -> MeasureTopologyResponse:
+    def MeasureTopology(self, request: MeasureTopologyRequest, context) -> MeasureTopologyResponse:
         """Measure network topology (latency/bandwidth) between workers.
 
         This method orchestrates P2P probing across all specified workers to build

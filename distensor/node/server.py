@@ -22,6 +22,7 @@ from distensor.comm import (
     P2PManager,
     load_credentials,
 )
+from distensor.comm.messages import make_version_header
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
 from distensor.node.config import NodeConfig, TPSyncConfig
 from distensor.node.services.compute import ComputeServiceImpl
@@ -530,7 +531,11 @@ class Node:
             logger.error(f"Failed to connect to hub at {self._config.hub_endpoint}: {e}")
 
     def _register_with_hub(self) -> None:
-        """Register this node with the hub MeshService."""
+        """Register this node with the hub MeshService.
+
+        Includes protocol and distensor version in the registration request
+        for compatibility verification by the hub.
+        """
         if self._hub_client is None:
             return
 
@@ -548,12 +553,20 @@ class Node:
         gpu_type = getattr(self._config, "gpu_type", "unknown")
         gpu_memory = getattr(self._config, "gpu_memory_gb", 0.0)
 
+        # Get version header with protocol and distensor versions
+        version_header = make_version_header()
+
         logger.info(f"Registering with hub as '{self._node_id}'...")
         logger.debug(f"  Endpoint: {endpoint}")
         logger.debug(f"  P2P endpoint: {p2p_endpoint}")
         logger.debug(f"  Backend: {compute_backend}, GPU: {gpu_type} ({gpu_memory}GB)")
+        logger.debug(
+            f"  Version: distensor={version_header.distensor_version}, "
+            f"protocol={version_header.protocol_version:#x}"
+        )
 
         req = RegisterNodeRequest(
+            version=version_header,
             node=NodeRegistration(
                 node_id=self._node_id,
                 endpoint=endpoint,
@@ -564,12 +577,16 @@ class Node:
                 region=self._config.region,
                 status="idle",
                 capabilities=dict(self._config.labels),
-            )
+            ),
         )
         resp = self._hub_client.mesh.register_node(req)
         if not resp.success:
             error_msg = resp.error.message if resp.error else "unknown error"
             logger.error(f"Registration failed: {error_msg}")
+            # Log version mismatch details if present
+            if resp.error and resp.error.details:
+                for key, value in resp.error.details.items():
+                    logger.error(f"  {key}: {value}")
             return
         logger.info(f"✓ Registered successfully: {self._node_id} @ {endpoint}")
         logger.info(f"  P2P endpoint: {p2p_endpoint}")
@@ -581,7 +598,11 @@ class Node:
             if self._hub_client is not None:
                 try:
                     self._hub_client.mesh.heartbeat_node(
-                        HeartbeatNodeRequest(node_id=self._node_id, status="idle")
+                        HeartbeatNodeRequest(
+                            version=make_version_header(),
+                            node_id=self._node_id,
+                            status="idle",
+                        )
                     )
                 except Exception as e:
                     logger.warning(f"Heartbeat failed: {e}")

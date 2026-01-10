@@ -44,11 +44,33 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Minimal dependencies for end users and trainers (SDK usage)
+trainer = []
+
+# Dependencies for the node daemon (telemetry, service mgmt helpers)
+worker = [
+    "psutil>=5.9",  # System telemetry
+]
+
+# Dependencies for production hub/cloud services (DB, HTTP API, metrics, tracing)
+cloud = [
+    "fastapi>=0.109",      # HTTP API for dashboards
+    "uvicorn>=0.27",       # ASGI server
+    "sqlalchemy>=2.0",     # Database ORM
+    "alembic>=1.13",       # Database migrations
+    "prometheus-client>=0.19",  # Metrics
+    "opentelemetry-api>=1.22",  # Tracing
+    "opentelemetry-sdk>=1.22",
+]
+
+# Local dev/testing/linting
 dev = [
     "absl-py>=2.0",
     "pytest>=8.0",
     "ruff>=0.8",
 ]
+
+# Sandbox/local testing with docker
 sandbox = [
     "docker>=7.0",
 ]
@@ -56,6 +78,7 @@ sandbox = [
 [project.scripts]
 distensor-hub = "distensor.hub:main"
 distensor-node = "distensor.node:main"
+distensor-node-daemon = "distensor.node.daemon:main"
 
 [project.urls]
 Homepage = "https://github.com/distensor/distensor"

@@ -96,7 +96,7 @@ class Hub:
 
         # Add services
         add_MeshServiceServicer_to_server(
-            MeshServiceImpl(self._node_registry, self._connection_pool),
+            MeshServiceImpl(self._node_registry, self._connection_pool, self._config),
             server,
         )
         add_JobServiceServicer_to_server(
@@ -265,8 +265,7 @@ class Hub:
         )
 
         node_endpoints = {
-            n.node_id: {"compute": n.endpoint, "p2p": getattr(n, "p2p_endpoint", "")}
-            for n in nodes
+            n.node_id: {"compute": n.endpoint, "p2p": getattr(n, "p2p_endpoint", "")} for n in nodes
         }
 
         # Create and return trainer

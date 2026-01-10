@@ -41,7 +41,13 @@ from distensor.comm.grpc_client import (
     TrainingClient,
     WorkerClient,
 )
-from distensor.comm.messages import PROTOCOL_VERSION, make_version_header
+from distensor.comm.messages import (
+    DISTENSOR_VERSION,
+    PROTOCOL_VERSION,
+    is_compatible,
+    is_distensor_version_compatible,
+    make_version_header,
+)
 from distensor.comm.p2p import (
     ConnectionType,
     P2PConfig,
@@ -78,6 +84,7 @@ from distensor.comm.transport import (
 from distensor.proto import P2PAck, P2PTensorTransfer, TransferType
 
 __all__ = [
+    "DISTENSOR_VERSION",
     "PROTOCOL_VERSION",
     "BackwardResult",
     "CheckpointClient",
@@ -119,6 +126,8 @@ __all__ = [
     "error_from_proto",
     "error_to_proto",
     "get_auth_metadata",
+    "is_compatible",
+    "is_distensor_version_compatible",
     "is_retryable",
     "job_config_from_proto",
     "job_config_to_proto",

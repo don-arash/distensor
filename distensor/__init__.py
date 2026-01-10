@@ -1,5 +1,6 @@
 """disTensor - Decentralized distributed training with explicit 4D parallelism control."""
 
+# Version from centralized module (single source of truth)
 # Data, neural network, profiling, training, and weights modules for distributed training
 from distensor import checkpoint, data, nn, profiling, results, training, weights
 from distensor.checkpoint import (
@@ -68,8 +69,7 @@ from distensor.results import (
     TensorStats,
     Timing,
 )
-
-__version__ = "0.1.0"
+from distensor.version import __version__
 
 __all__ = [
     # Graph analysis
@@ -125,6 +125,8 @@ __all__ = [
     "TraceabilityError",
     "TrainingError",
     "ValidationError",
+    # Version
+    "__version__",
     "analyze_config_feasibility",
     "check_availability",
     # Checkpoint module

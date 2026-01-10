@@ -1,43 +1,56 @@
-"""Message utilities and protocol version handling."""
+"""Message utilities and protocol version handling.
+
+This module re-exports version constants from distensor.version (single source of truth)
+and provides utilities for creating VersionHeader messages with both protocol and
+distensor package versions.
+"""
 
 from typing import TYPE_CHECKING
+
+from distensor.version import (
+    PROTOCOL_VERSION,
+    PROTOCOL_VERSION_MAJOR,
+    PROTOCOL_VERSION_MINOR,
+    encode_protocol_version,
+    is_distensor_version_compatible,
+    is_protocol_compatible,
+    parse_protocol_version,
+)
+from distensor.version import (
+    __version__ as DISTENSOR_VERSION,
+)
 
 if TYPE_CHECKING:
     from distensor.proto import common_pb2
 
-PROTOCOL_VERSION_MAJOR = 1
-PROTOCOL_VERSION_MINOR = 0
-PROTOCOL_VERSION = (PROTOCOL_VERSION_MAJOR << 16) | PROTOCOL_VERSION_MINOR
+# Re-export for backwards compatibility
+parse_version = parse_protocol_version
+encode_version = encode_protocol_version
+is_compatible = is_protocol_compatible
+
+# Re-export version constants
+__all__ = [
+    "DISTENSOR_VERSION",
+    "PROTOCOL_VERSION",
+    "PROTOCOL_VERSION_MAJOR",
+    "PROTOCOL_VERSION_MINOR",
+    "encode_version",
+    "is_compatible",
+    "is_distensor_version_compatible",
+    "make_version_header",
+    "parse_version",
+]
 
 
 def make_version_header() -> "common_pb2.VersionHeader":
-    """Create a VersionHeader with the current protocol version."""
+    """Create a VersionHeader with the current protocol and distensor versions.
+
+    Returns:
+        VersionHeader with protocol_version and distensor_version fields set.
+    """
     from distensor.proto import common_pb2
 
-    return common_pb2.VersionHeader(protocol_version=PROTOCOL_VERSION)
-
-
-def parse_version(encoded: int) -> tuple[int, int]:
-    """Parse encoded version into (major, minor) tuple."""
-    major = (encoded >> 16) & 0xFFFF
-    minor = encoded & 0xFFFF
-    return major, minor
-
-
-def encode_version(major: int, minor: int) -> int:
-    """Encode (major, minor) version into uint32."""
-    return (major << 16) | minor
-
-
-def is_compatible(client_version: int, server_version: int) -> bool:
-    """Check if client and server versions are compatible.
-
-    Compatibility rules:
-    - Same major version required
-    - Client minor version can be <= server minor version
-    """
-    client_major, client_minor = parse_version(client_version)
-    server_major, server_minor = parse_version(server_version)
-    if client_major != server_major:
-        return False
-    return client_minor <= server_minor
+    return common_pb2.VersionHeader(
+        protocol_version=PROTOCOL_VERSION,
+        distensor_version=DISTENSOR_VERSION,
+    )

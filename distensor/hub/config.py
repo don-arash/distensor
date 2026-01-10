@@ -24,6 +24,8 @@ class HubConfig:
         tls_config: TLS configuration for secure connections.
         platform_webhook_url: URL for platform event webhooks.
         platform_api_key: API key for platform integration.
+        enforce_version_match: Require exact distensor version match for nodes.
+        enforce_protocol_version: Require protocol version compatibility.
     """
 
     port: int = 50051
@@ -38,6 +40,8 @@ class HubConfig:
     tls_config: TLSConfig | None = None
     platform_webhook_url: str | None = None
     platform_api_key: str | None = None
+    enforce_version_match: bool = True  # Exact distensor version match (cloud_v1 default)
+    enforce_protocol_version: bool = True  # Protocol compatibility check
 
 
 @dataclass
@@ -55,6 +59,8 @@ class NodeInfo:
         status: Current node status.
         last_heartbeat: Timestamp of last heartbeat.
         capabilities: Additional capability flags.
+        distensor_version: disTensor package version reported by the node.
+        protocol_version: Protocol version reported by the node.
     """
 
     node_id: str
@@ -67,3 +73,5 @@ class NodeInfo:
     status: str = "idle"
     last_heartbeat: float = field(default_factory=time.time)
     capabilities: dict[str, str] = field(default_factory=dict)
+    distensor_version: str = ""
+    protocol_version: int = 0

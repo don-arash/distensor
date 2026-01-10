@@ -7,8 +7,10 @@ option java_multiple_files = true;
 
 // Protocol version: (major << 16) | minor
 // Current: 1.0 = 0x00010000 = 65536
+// distensor_version: semver string (e.g., "0.1.0") for exact version matching
 message VersionHeader {
   uint32 protocol_version = 1;
+  string distensor_version = 2;  // Package version for exact match enforcement
 }
 
 // UTC timestamp with nanosecond precision
