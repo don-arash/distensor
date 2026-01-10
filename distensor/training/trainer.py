@@ -758,7 +758,6 @@ class Trainer:
             job_id=self._job_id,
             node_endpoints=self._node_endpoints,
             tp_spec=tp_spec,
-            parallel_config=self._model.parallel_config,
         )
 
         # Load shards using stage mapping
