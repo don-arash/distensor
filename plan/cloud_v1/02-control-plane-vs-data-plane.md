@@ -1,5 +1,57 @@
 # Production Plan 02: Control Plane vs Data Plane
 
+## Context: Where This Fits in disTensor
+
+**disTensor's core architectural innovation** is the separation of control plane and data plane in distributed training. This separation is what makes a decentralized compute marketplace viable—the cloud handles coordination, billing, and trust while the actual tensor operations happen directly between workers at maximum speed.
+
+### The Distributed Training Challenge
+
+Traditional distributed training (Megatron-LM, DeepSpeed) runs in controlled datacenters with:
+- Homogeneous hardware (all identical GPUs)
+- Reliable, high-bandwidth interconnects (NVLink, InfiniBand)
+- Centralized orchestration (SLURM, Kubernetes)
+
+disTensor operates in a fundamentally different environment:
+- **Heterogeneous hardware**: RTX 4090s, M3 Ultras, cloud A100s mixed in one job
+- **Internet connectivity**: Variable latency, NAT traversal, public IPs
+- **Untrusted providers**: Workers may be malicious, unreliable, or fraudulent
+
+This plan defines how the cloud layer enables reliable training in this adversarial environment without becoming a bottleneck.
+
+### The Critical Insight: Trainer-Authoritative Execution
+
+The key design decision: **the trainer process (not the cloud) is the real-time coordinator during training**. This means:
+
+- **Cloud off the hot path**: The cloud doesn't execute scheduling loops for every microbatch. It provides discovery, allocation, and billing—not per-step orchestration.
+- **Low latency**: Worker-to-worker tensor transfers (TP AllReduce, PP activations) bypass the cloud entirely via P2P networking.
+- **Iteration velocity**: Training logic changes ship with `distensor` releases and immediately affect trainers, without cloud deployments.
+
+### Relationship to Existing Architecture
+
+The current codebase already embodies this split:
+
+| Component | Role | Code Location |
+|-----------|------|---------------|
+| **Control Plane** | Discovery, allocation, lifecycle | `distensor.hub` (gRPC services) |
+| **Data Plane (Trainer↔Worker)** | Shard loading, forward/backward | `distensor.training.Trainer`, `distensor.node.services.compute` |
+| **Data Plane (Worker↔Worker)** | Tensor transfers, collectives | `distensor.node.services.p2p.P2PServiceImpl` |
+
+The sandbox (`sandbox/`) demonstrates this: the coordinator container runs the hub, workers run nodes, and the runner executes training scenarios. Production scales this across the internet with authentication and billing.
+
+### Why This Matters for Performance
+
+The 4D parallelism modes have vastly different latency requirements:
+
+| Parallelism | Latency Budget | Communication Pattern |
+|-------------|----------------|----------------------|
+| **Tensor Parallel (TP)** | <1ms | AllReduce every layer (critical path) |
+| **Pipeline Parallel (PP)** | 1-10ms | Point-to-point between stages |
+| **Data Parallel (DP)** | 10-100ms | AllReduce at step end |
+
+If the cloud sat on the TP critical path, training would be 100-1000x slower. By keeping the cloud on the control plane only, disTensor achieves datacenter-comparable training speeds on consumer hardware.
+
+---
+
 ## Goal
 Design a cloud layer such that:
 - Training execution stays on the **fast path** (low latency, high bandwidth).

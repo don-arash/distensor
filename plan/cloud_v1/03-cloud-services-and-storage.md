@@ -1,5 +1,64 @@
 # Production Plan 03: Cloud Services and Storage
 
+## Context: Where This Fits in disTensor
+
+This document transforms disTensor from an open-source training framework into a **production cloud service for a compute marketplace**. The existing hub (`distensor.hub`) provides the right abstractions; this plan replaces ephemeral in-memory state with durable, multi-tenant infrastructure.
+
+### The Marketplace Vision
+
+disTensor's long-term goal is democratized access to large-scale ML training:
+
+- **For trainers**: Submit a training job, pay for compute, get results—without managing infrastructure
+- **For providers**: Contribute idle GPU/CPU cycles, earn revenue, no expertise required
+- **For the ecosystem**: Lower the barrier to training large models, reduce compute monopolization
+
+This requires a cloud layer that goes far beyond the current hub:
+
+| Current Hub | Production Cloud |
+|-------------|------------------|
+| Single-tenant | Multi-tenant with isolation |
+| In-memory registries | Postgres + Redis persistence |
+| No authentication | API keys, OAuth, machine identity |
+| No billing | Usage metering, pricing, payouts |
+| No history | Audit logs, run history, analytics |
+
+### Why "Evolve, Don't Rebuild"
+
+A key architectural decision: **we evolve `distensor.hub` rather than building a separate cloud system**. Benefits:
+
+1. **One codebase**: The same gRPC services handle both local sandbox and production cloud
+2. **Tested patterns**: The hub's service decomposition (Mesh, Job, Training, Checkpoint, Sync) is already validated
+3. **Faster iteration**: Changes to orchestration logic ship with the Python package, not cloud deployments
+4. **Consistency**: Trainer SDK, cloud, and workers all use identical message types and protocols
+
+The production work is primarily about **replacing backing stores** (in-memory → Postgres/Redis) and **adding multi-tenant authorization**, not reimplementing business logic.
+
+### Relationship to Existing Architecture
+
+The current hub services map directly to production services:
+
+| Current Hub Service | Production Service | Added Responsibilities |
+|--------------------|-------------------|----------------------|
+| `MeshServiceImpl` | Worker Registry | Durable records, heartbeat TTLs, trust scores |
+| `JobServiceImpl` | Run Service | Multi-tenant, progress tracking, artifact pointers |
+| `TrainingServiceImpl` | (merged into Run) | Status lifecycle, checkpoint coordination |
+| (new) | Allocation Service | Matchmaking, leasing, drain/evict policies |
+| (new) | Identity/Auth Service | API keys, OAuth, machine identity, run credentials |
+| (new) | Accounting/Ledger | Usage events, pricing rules, invoices, payouts |
+
+### Why This Matters for Trust
+
+A paid marketplace requires trust infrastructure that doesn't exist in the current codebase:
+
+- **Identity**: Who is this trainer? Who owns this worker?
+- **Authorization**: Can this trainer access this worker? Can this worker claim this allocation?
+- **Accountability**: How much compute was used? Was the provider honest? Did the trainer pay?
+- **Auditability**: What happened during a disputed run?
+
+This plan establishes the data model and service boundaries to support these requirements while preserving the training execution performance achieved through the control/data plane separation.
+
+---
+
 ## Goal
 Turn the existing hub concept (`distensor.hub`) into a real cloud control plane that supports:
 - multi-tenancy (many trainers and providers)

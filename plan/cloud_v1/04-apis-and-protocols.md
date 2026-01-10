@@ -1,5 +1,91 @@
 # Production Plan 04: APIs and Protocols
 
+## Context: Where This Fits in disTensor
+
+This document defines the **external contracts** that make disTensor a viable platform for third-party trainers and providers. While previous plans focused on internal architecture, this plan addresses the public-facing APIs that developers and operators will build against.
+
+### The Integration Surface
+
+disTensor exposes functionality to multiple audiences with different needs:
+
+| Audience | Primary Interface | Concerns |
+|----------|------------------|----------|
+| **ML Practitioners** | Python SDK (`distensor` package) | Familiar PyTorch semantics, minimal complexity |
+| **Automation/CI** | CLI + programmatic SDK | Scriptable, machine-readable output |
+| **Dashboards** | HTTP API | Browser-friendly, real-time updates, pagination |
+| **Compute Providers** | Daemon + HTTP API | Easy onboarding, earnings visibility |
+| **Internal Services** | gRPC | Strong typing, streaming, performance |
+
+### The Protocol Hierarchy
+
+disTensor uses a layered protocol strategy that balances performance with usability:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    HTTP/REST (Dashboards)                    │
+│        Browser-friendly, JSON, WebSocket for live updates   │
+├─────────────────────────────────────────────────────────────┤
+│              gRPC (Control Plane: Trainer↔Hub↔Worker)        │
+│         Strongly typed, streaming, protocol buffers          │
+├─────────────────────────────────────────────────────────────┤
+│                   P2P (Data Plane: Worker↔Worker)            │
+│         Direct tensor transfers, ring collectives            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+Each layer exists for a reason:
+- **P2P**: Maximum bandwidth for tensor operations (GB/s throughput requirement)
+- **gRPC**: Reliable RPC for orchestration (existing `distensor.proto` definitions)
+- **HTTP**: Universal accessibility for web UIs and integrations
+
+### Relationship to Existing Architecture
+
+The current codebase is already gRPC-first with well-defined services:
+
+| Proto File | Services | Purpose |
+|------------|----------|---------|
+| `services.proto` | MeshService, JobService, TrainingService | Hub control plane |
+| `worker.proto` | WorkerService | Trainer→Worker execution commands |
+| `sync.proto` | SyncService | Coordination primitives |
+| `checkpoint.proto` | CheckpointService | Distributed checkpoint operations |
+
+This plan extends (not replaces) these definitions with:
+- **Version enforcement fields** for compatibility checking
+- **Authentication metadata** for multi-tenant access control
+- **Metering events** for usage tracking and billing
+
+The HTTP API is a **new addition** specifically for dashboards and integrations that cannot speak gRPC.
+
+### Why Compatibility Is Non-Negotiable
+
+In a marketplace with independently deployed components:
+
+```
+Trainer (v1.2.3) ─────┐
+                      ├───→ Cloud Hub (v1.2.5) ───→ Worker A (v1.2.3)
+Trainer (v1.1.0) ─────┘                          └→ Worker B (v1.2.0)
+```
+
+Version mismatches cause subtle bugs:
+- Protobuf field changes may silently drop data
+- Algorithm changes may produce incorrect gradients
+- Capability assumptions may cause runtime failures
+
+This plan establishes **explicit version contracts** enforced at connection time, not discovered during training.
+
+### The Authentication Challenge
+
+Unlike datacenter training where all components share a trust boundary, disTensor must authenticate:
+
+1. **Trainers to Cloud**: "I am a paying customer with permission to use compute"
+2. **Workers to Cloud**: "I am a legitimate provider registered to earn revenue"
+3. **Trainers to Workers**: "I have a valid allocation for this run"
+4. **Workers to each other**: "We are part of the same authorized run"
+
+Each relationship has different security properties (long-lived vs. ephemeral, revocable vs. cached). This plan specifies the credential types and flows for each.
+
+---
+
 ## Goal
 Define a clean contract so:
 - trainers can coordinate runs
