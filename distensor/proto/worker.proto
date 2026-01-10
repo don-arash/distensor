@@ -194,6 +194,7 @@ message LoadShardRequest {
   int32 tp_degree = 14;   // Total TP degree
   TPSyncConfig tp_sync_config = 15;  // TP sync config with peer endpoints
   DPSyncConfig dp_sync_config = 16;  // DP sync config with peer endpoints
+  PPSyncConfig pp_sync_config = 17;  // PP transfer config with prev/next endpoints
 }
 
 // Response from loading a model shard
@@ -228,6 +229,17 @@ message DPSyncConfig {
   map<int32, string> peer_endpoints = 4;    // DP peer rank -> endpoint
   string allreduce_algorithm = 5;            // Algorithm for DP AllReduce: "ring", "tree", etc.
   string optimizer_strategy = 6;             // Optimizer strategy: "dp", "zero1", "zero2", "zero3"
+}
+
+// Configuration for pipeline parallel activation/gradient transfers
+message PPSyncConfig {
+  bool enabled = 1;                          // Whether PP transfers are enabled
+  int32 pp_stage = 2;                        // This node's pipeline stage
+  int32 pp_degree = 3;                       // Total pipeline stages
+  int32 dp_rank = 4;                         // Data parallel rank
+  int32 tp_rank = 5;                         // Tensor parallel rank
+  string prev_stage_endpoint = 6;            // P2P endpoint of previous stage (empty if first)
+  string next_stage_endpoint = 7;            // P2P endpoint of next stage (empty if last)
 }
 
 // Optimizer configuration sent from coordinator to workers.

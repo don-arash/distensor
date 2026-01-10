@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from distensor.comm import ClientManager
     from distensor.hub.registry.topology import NodePosition, TopologyAssignment
     from distensor.nn.sharding import ShardingSpec
-    from distensor.proto import DPSyncConfig, OptimizerConfig, TPSyncConfig
+    from distensor.proto import DPSyncConfig, OptimizerConfig, PPSyncConfig, TPSyncConfig
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +213,67 @@ class ShardLoader:
             dp_rank=pos.dp_rank,
             dp_degree=self._topology.dp_degree,
             peer_endpoints=peer_endpoints,
+        )
+
+    def _build_pp_sync_config_for_worker(
+        self,
+        pos: NodePosition,  # type: ignore[name-defined]
+    ) -> PPSyncConfig | None:
+        """Build PPSyncConfig proto for a worker.
+
+        PP uses point-to-point transfers between adjacent pipeline stages for
+        activations (forward) and gradients (backward). We provide the P2P
+        endpoints of the prev/next stage worker at the same (dp_rank, tp_rank).
+
+        Args:
+            pos: NodePosition for the worker.
+
+        Returns:
+            PPSyncConfig proto or None if PP is disabled (pp_degree <= 1).
+        """
+        from distensor.proto import PPSyncConfig
+
+        pp_degree = self._topology.pp_degree
+        if pp_degree <= 1:
+            return None
+
+        prev_endpoint = ""
+        next_endpoint = ""
+
+        # Find prev stage worker at same (dp_rank, tp_rank)
+        if pos.pp_stage > 0:
+            for other_pos in self._topology.positions:
+                if (
+                    other_pos.pp_stage == (pos.pp_stage - 1)
+                    and other_pos.dp_rank == pos.dp_rank
+                    and other_pos.tp_rank == pos.tp_rank
+                ):
+                    node_info = self._node_endpoints.get(other_pos.node_id)
+                    if node_info and node_info.get("p2p"):
+                        prev_endpoint = node_info["p2p"]
+                    break
+
+        # Find next stage worker at same (dp_rank, tp_rank)
+        if pos.pp_stage < (pp_degree - 1):
+            for other_pos in self._topology.positions:
+                if (
+                    other_pos.pp_stage == (pos.pp_stage + 1)
+                    and other_pos.dp_rank == pos.dp_rank
+                    and other_pos.tp_rank == pos.tp_rank
+                ):
+                    node_info = self._node_endpoints.get(other_pos.node_id)
+                    if node_info and node_info.get("p2p"):
+                        next_endpoint = node_info["p2p"]
+                    break
+
+        return PPSyncConfig(
+            enabled=True,
+            pp_stage=pos.pp_stage,
+            pp_degree=pp_degree,
+            dp_rank=pos.dp_rank,
+            tp_rank=pos.tp_rank,
+            prev_stage_endpoint=prev_endpoint,
+            next_stage_endpoint=next_endpoint,
         )
 
     def _shard_module_for_tp_rank(
@@ -442,6 +503,11 @@ class ShardLoader:
                     dp_config = self._build_dp_sync_config_for_worker(pos)
                     if dp_config is not None:
                         request.dp_sync_config.CopyFrom(dp_config)
+
+                    # Add PP transfer config if PP is enabled
+                    pp_config = self._build_pp_sync_config_for_worker(pos)
+                    if pp_config is not None:
+                        request.pp_sync_config.CopyFrom(pp_config)
 
                     manager.worker.load_model_shard(request)
                     result.shards_loaded += 1

@@ -53,7 +53,8 @@ from distensor.proto.worker_pb2 import (
     PipelineCommand,
     SyncGradients,
 )
-from distensor.sync.groups import TPGroup, WorkerPosition
+from distensor.sync.groups import PPStage, TPGroup, WorkerPosition
+from distensor.sync.pp_transfer import PPTransferExecutor
 from distensor.sync.tp_sync import TPSyncExecutor
 from distensor.training.loss import LossConfig
 
@@ -275,12 +276,70 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 )
                 logger.info("TP peer endpoints: %s", dict(sorted(tp_config.peer_endpoints.items())))
 
+            # Parse PP sync config and create executor if enabled
+            pp_executor = None
+            if request.HasField("pp_sync_config") and request.pp_sync_config.enabled:
+                pp_cfg = request.pp_sync_config
+
+                pp_p2p_managers: dict[str, ClientManager] = {}
+                if pp_cfg.prev_stage_endpoint:
+                    try:
+                        pp_p2p_managers["prev"] = ClientManager(
+                            ClientConfig(endpoint=pp_cfg.prev_stage_endpoint, insecure=True)
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            f"Failed to connect to prev stage endpoint {pp_cfg.prev_stage_endpoint}: {e}"
+                        )
+                if pp_cfg.next_stage_endpoint:
+                    try:
+                        pp_p2p_managers["next"] = ClientManager(
+                            ClientConfig(endpoint=pp_cfg.next_stage_endpoint, insecure=True)
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            f"Failed to connect to next stage endpoint {pp_cfg.next_stage_endpoint}: {e}"
+                        )
+
+                pp_stage = PPStage(
+                    stage_id=int(pp_cfg.pp_stage),
+                    dp_rank=int(pp_cfg.dp_rank),
+                    workers=(
+                        WorkerPosition(
+                            worker_id=self._node_id,
+                            dp_rank=int(pp_cfg.dp_rank),
+                            tp_rank=int(pp_cfg.tp_rank),
+                            pp_stage=int(pp_cfg.pp_stage),
+                        ),
+                    ),
+                    prev_stage=int(pp_cfg.pp_stage) - 1 if int(pp_cfg.pp_stage) > 0 else None,
+                    next_stage=int(pp_cfg.pp_stage) + 1
+                    if int(pp_cfg.pp_stage) < int(pp_cfg.pp_degree) - 1
+                    else None,
+                )
+
+                # Only enable distributed PP when we have at least one neighbor manager.
+                pp_executor = PPTransferExecutor(
+                    stage=pp_stage,
+                    topology=None,
+                    p2p_managers=pp_p2p_managers if pp_p2p_managers else None,
+                    tensor_buffer=self._buffer,
+                )
+                logger.info(
+                    "PP sync enabled: stage=%d/%d prev=%s next=%s",
+                    int(pp_cfg.pp_stage),
+                    int(pp_cfg.pp_degree),
+                    bool(pp_cfg.prev_stage_endpoint),
+                    bool(pp_cfg.next_stage_endpoint),
+                )
+
             shard = ModelShard(
                 metadata=metadata,
                 device=self._device,
                 optimizer_spec=optimizer_spec,
                 dp_sync_config=dp_sync_config,
                 tp_executor=tp_executor,
+                pp_executor=pp_executor,
                 sync_point_patterns=sync_patterns,
                 allgather_point_patterns=allgather_patterns,
             )
@@ -434,6 +493,15 @@ class ComputeServiceImpl(WorkerServiceServicer):
         elif fwd.activations:
             # Legacy: single tensor input
             input_data = deserialize_tensor(fwd.activations, self._device)
+        elif shard.pp_executor is not None and not shard.metadata.is_first_stage:
+            # PP distributed mode: activation arrives via P2P from previous stage.
+            act = shard.pp_executor.recv_activation(
+                micro_batch_id=fwd.micro_batch_id,
+                tp_rank=int(getattr(shard.metadata, "tp_rank", 0)),
+            )
+            if act is None:
+                return {"success": False, "error": "No activation received from previous stage"}
+            input_data = act.to(self._device)
         else:
             return {"success": False, "error": "No input activations or named_inputs"}
 

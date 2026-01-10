@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from torch import Tensor
 
     from distensor.optim.zero3 import Zero3ShardHandle
+    from distensor.sync.pp_transfer import PPTransferExecutor
     from distensor.sync.tp_sync import TPSyncExecutor
 
 from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
@@ -96,6 +97,7 @@ class ModelShard:
         metadata: ShardMetadata | None = None,
         device: str = "cpu",
         tp_executor: TPSyncExecutor | None = None,
+        pp_executor: PPTransferExecutor | None = None,
         sync_point_patterns: list[str] | None = None,
         allgather_point_patterns: list[str] | None = None,
         optimizer_spec: OptimizerSpec | None = None,
@@ -107,6 +109,7 @@ class ModelShard:
             metadata: Shard metadata.
             device: Device to place the shard on.
             tp_executor: Optional TPSyncExecutor for TP AllReduce/AllGather during forward.
+            pp_executor: Optional PPTransferExecutor for P2P activation/gradient transfers.
             sync_point_patterns: Layer name patterns requiring TP AllReduce.
             allgather_point_patterns: Layer name patterns requiring TP AllGather.
             optimizer_spec: Optimizer configuration for local updates.
@@ -130,6 +133,9 @@ class ModelShard:
         self._sync_patterns = sync_point_patterns or []
         self._allgather_patterns = allgather_point_patterns or []
 
+        # PP transfer executor (activations/gradients between stages)
+        self._pp_executor = pp_executor
+
         # ZeRO-3 state
         self._zero3_handle: Zero3ShardHandle | None = None
         self._zero3_materialized: bool = False
@@ -143,6 +149,11 @@ class ModelShard:
     def module(self) -> nn.Module | None:
         """Get the underlying PyTorch module."""
         return self._module
+
+    @property
+    def pp_executor(self) -> PPTransferExecutor | None:
+        """Get the PP transfer executor (if configured)."""
+        return self._pp_executor
 
     @property
     def device(self) -> torch.device:
@@ -749,6 +760,16 @@ class ModelShard:
         # Save output for backward pass
         self._saved_outputs[micro_batch_id] = output
 
+        # If PP is enabled and this is not the last stage, proactively send the activation
+        # to the next stage via P2P. We still return output to the caller for backward
+        # compatibility with orchestrated pipelines.
+        if self._pp_executor is not None and not self.metadata.is_last_stage:
+            self._pp_executor.send_activation(
+                output.detach(),
+                micro_batch_id=micro_batch_id,
+                tp_rank=int(getattr(self.metadata, "tp_rank", 0)),
+            )
+
         # Compute loss if this is the last stage and labels provided
         loss = None
         if self.metadata.is_last_stage and labels is not None:
@@ -826,6 +847,18 @@ class ModelShard:
         if output is None or input_tensor is None:
             raise RuntimeError(f"No saved activations for micro_batch {micro_batch_id}")
 
+        # If PP is enabled and this is not the last stage, gradients can be received
+        # from the next stage via P2P when not provided by the caller.
+        if (
+            grad_output is None
+            and self._pp_executor is not None
+            and not self.metadata.is_last_stage
+        ):
+            grad_output = self._pp_executor.recv_gradient(
+                micro_batch_id=micro_batch_id,
+                tp_rank=int(getattr(self.metadata, "tp_rank", 0)),
+            )
+
         # Backward pass (skip if already done during loss computation)
         if backward_already_done:
             # Last stage with loss: backward already executed in _compute_loss
@@ -841,6 +874,19 @@ class ModelShard:
 
         # Get gradient w.r.t. input (to send to previous stage)
         grad_input = input_tensor.grad
+
+        # If PP is enabled and this is not the first stage, proactively send the gradient
+        # upstream via P2P (if available).
+        if (
+            grad_input is not None
+            and self._pp_executor is not None
+            and not self.metadata.is_first_stage
+        ):
+            self._pp_executor.send_gradient(
+                grad_input.detach(),
+                micro_batch_id=micro_batch_id,
+                tp_rank=int(getattr(self.metadata, "tp_rank", 0)),
+            )
 
         # Compute gradient norms
         grad_norms = {}
