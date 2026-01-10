@@ -144,7 +144,12 @@ class ParallelConfig:
     input_sharding_policy: InputShardingPolicy | None = None
 
     def __post_init__(self) -> None:
-        """Validate parallelism configuration."""
+        """Validate parallelism configuration.
+
+        Note: Algorithm names (allreduce_op, pipeline_schedule, optimizer_strategy)
+        are validated against their registries in the training compiler, not here.
+        This allows the registries to be the single source of truth for valid names.
+        """
         if self.data_parallel < 1:
             raise ConfigurationError(
                 "data_parallel must be >= 1",
@@ -165,33 +170,22 @@ class ParallelConfig:
                 "sequence_parallel must be >= 1",
                 {"sequence_parallel": self.sequence_parallel},
             )
-        valid_ops = [
-            "ring",
-            "tree",
-            "butterfly",
-            "direct",
-            "hierarchical",
-            "recursive_halving_doubling",
-        ]
-        if self.allreduce_op not in valid_ops:
+        # Algorithm names are validated at compile time via registries.
+        # Basic string type check only.
+        if not isinstance(self.allreduce_op, str) or not self.allreduce_op:
             raise ConfigurationError(
-                f"allreduce_op must be one of: {', '.join(valid_ops)}",
-                {"allreduce_op": self.allreduce_op, "valid": valid_ops},
+                "allreduce_op must be a non-empty string",
+                {"allreduce_op": self.allreduce_op},
             )
-        valid_schedules = {"gpipe", "1f1b", "interleaved"}
-        if self.pipeline_schedule not in valid_schedules:
+        if not isinstance(self.pipeline_schedule, str) or not self.pipeline_schedule:
             raise ConfigurationError(
-                f"pipeline_schedule must be one of: {', '.join(sorted(valid_schedules))}",
-                {"pipeline_schedule": self.pipeline_schedule, "valid": list(valid_schedules)},
+                "pipeline_schedule must be a non-empty string",
+                {"pipeline_schedule": self.pipeline_schedule},
             )
-        valid_opt_strategies = {"dp", "zero1", "zero2", "zero3"}
-        if self.optimizer_strategy not in valid_opt_strategies:
+        if not isinstance(self.optimizer_strategy, str) or not self.optimizer_strategy:
             raise ConfigurationError(
-                f"optimizer_strategy must be one of: {', '.join(sorted(valid_opt_strategies))}",
-                {
-                    "optimizer_strategy": self.optimizer_strategy,
-                    "valid": list(valid_opt_strategies),
-                },
+                "optimizer_strategy must be a non-empty string",
+                {"optimizer_strategy": self.optimizer_strategy},
             )
 
     @property

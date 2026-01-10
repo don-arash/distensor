@@ -55,6 +55,8 @@ message SyncGradients {
   ReductionOp reduction_op = 2;
   repeated string param_names = 3;
   JobId job_id = 4;  // Job for gradient sync
+  string allreduce_algorithm = 5;  // Algorithm for gradient sync: "ring", "tree", etc.
+  string optimizer_strategy = 6;   // Optimizer strategy: "dp", "zero1", "zero2", "zero3"
 }
 
 enum ReductionOp {
@@ -215,6 +217,7 @@ message TPSyncConfig {
   repeated string sync_point_patterns = 6;  // Layer patterns requiring AllReduce (row-parallel)
   map<int32, string> peer_endpoints = 7;    // TP peer rank -> endpoint
   repeated string allgather_point_patterns = 8;  // Layer patterns requiring AllGather (column-parallel)
+  string allreduce_algorithm = 9;            // Algorithm for TP AllReduce: "ring", "tree", etc.
 }
 
 // Configuration for data parallel gradient synchronization
@@ -223,6 +226,8 @@ message DPSyncConfig {
   int32 dp_rank = 2;                         // This node's DP rank
   int32 dp_degree = 3;                       // Total DP replicas
   map<int32, string> peer_endpoints = 4;    // DP peer rank -> endpoint
+  string allreduce_algorithm = 5;            // Algorithm for DP AllReduce: "ring", "tree", etc.
+  string optimizer_strategy = 6;             // Optimizer strategy: "dp", "zero1", "zero2", "zero3"
 }
 
 // Optimizer configuration sent from coordinator to workers.

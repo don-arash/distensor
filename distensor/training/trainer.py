@@ -758,6 +758,7 @@ class Trainer:
             job_id=self._job_id,
             node_endpoints=self._node_endpoints,
             tp_spec=tp_spec,
+            parallel_config=self._model.parallel_config,
         )
 
         # Load shards using stage mapping
@@ -1014,7 +1015,7 @@ class Trainer:
         """Execute distributed optimizer step on all worker nodes.
 
         This method:
-        1. Sends SyncGradients command to trigger DP gradient AllReduce
+        1. Sends SyncGradients command to trigger DP gradient AllReduce (or ZeRO collectives)
         2. Sends OptimizerStepCommand to apply local optimizer updates
 
         Each node has a local optimizer matching the user's DistributedOptimizer
@@ -1026,11 +1027,19 @@ class Trainer:
         """
         job_id = self._job_id or "default"
         grad_clip = self._optimizer.grad_clip if self._optimizer.grad_clip else 0.0
+
+        # Get algorithm selections from execution plan or model config
+        cfg = self._model.parallel_config
+        allreduce_algorithm = cfg.allreduce_op
+        optimizer_strategy = cfg.optimizer_strategy
+
         max_grad_norm = distributed_optimizer_step(
             self._client_managers,
             current_step=self._current_step,
             job_id=job_id,
             grad_clip=grad_clip,
+            allreduce_algorithm=allreduce_algorithm,
+            optimizer_strategy=optimizer_strategy,
         )
         logger.debug(
             f"[DISTRIBUTED_OPT_STEP] step={self._current_step + 1} "

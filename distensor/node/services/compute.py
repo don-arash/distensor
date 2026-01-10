@@ -194,21 +194,28 @@ class ComputeServiceImpl(WorkerServiceServicer):
 
             # Parse DP sync config
             dp_peer_endpoints: dict[int, str] = {}
+            dp_allreduce_algo = "ring"
+            dp_opt_strategy = "dp"
             if request.HasField("dp_sync_config") and request.dp_sync_config.enabled:
                 dp_cfg = request.dp_sync_config
                 for dp_rank_str, endpoint in dp_cfg.peer_endpoints.items():
                     dp_rank_key = int(dp_rank_str) if isinstance(dp_rank_str, str) else dp_rank_str
                     dp_peer_endpoints[dp_rank_key] = endpoint
+                dp_allreduce_algo = dp_cfg.allreduce_algorithm or "ring"
+                dp_opt_strategy = dp_cfg.optimizer_strategy or "dp"
 
             dp_sync_config = DPSyncConfig(
                 dp_rank=request.dp_rank,
                 dp_degree=request.dp_degree if request.dp_degree > 0 else 1,
                 peer_endpoints=dp_peer_endpoints,
+                allreduce_algorithm=dp_allreduce_algo,
+                optimizer_strategy=dp_opt_strategy,
             )
             if dp_sync_config.requires_sync:
                 logger.info(
                     f"DP sync enabled: rank={dp_sync_config.dp_rank}/{dp_sync_config.dp_degree}, "
-                    f"peers={list(dp_peer_endpoints.keys())}"
+                    f"peers={list(dp_peer_endpoints.keys())}, algo={dp_allreduce_algo}, "
+                    f"strategy={dp_opt_strategy}"
                 )
                 logger.info("DP peer endpoints: %s", dict(sorted(dp_peer_endpoints.items())))
 
@@ -475,6 +482,10 @@ class ComputeServiceImpl(WorkerServiceServicer):
             )
             logger.debug(f"[FORWARD] using loss_config: {loss_config.loss_type}")
 
+        # ZeRO-3: Materialize full params before forward if not already done
+        if shard.is_zero3 and not shard._zero3_materialized:
+            self._zero3_materialize_for_shard(shard, job_id, fwd.micro_batch_id)
+
         result = shard.forward(
             input_tensor=input_data,
             labels=labels,
@@ -496,6 +507,76 @@ class ComputeServiceImpl(WorkerServiceServicer):
             "output_data": serialize_tensor(result.output),
             "loss": result.loss,
         }
+
+    def _zero3_materialize_for_shard(
+        self,
+        shard: ModelShard,
+        job_id: str,
+        micro_batch_id: int,
+    ) -> None:
+        """Materialize ZeRO-3 params via DP AllGather.
+
+        Sets up P2P managers if needed and calls the shard's materialize method.
+
+        Args:
+            shard: The model shard.
+            job_id: Job identifier.
+            micro_batch_id: Micro-batch ID for sync_id generation.
+        """
+        if not shard._dp_sync_config.requires_sync:
+            return
+
+        dp_degree = shard._dp_sync_config.dp_degree
+        my_rank = shard._dp_sync_config.dp_rank
+
+        if dp_degree <= 1:
+            return
+
+        # Build or reuse P2P managers for DP peers
+        group_key = (job_id, shard.metadata.pp_stage, shard.metadata.tp_rank)
+        managers = self._dp_peer_managers.get(group_key)
+        if managers is None:
+            managers = {}
+            for peer_rank, endpoint in shard._dp_sync_config.peer_endpoints.items():
+                managers[peer_rank] = ClientManager(
+                    ClientConfig(endpoint=endpoint, insecure=True)
+                )
+            self._dp_peer_managers[group_key] = managers
+
+        def send_chunk(
+            target_rank: int, chunk_sync_id: str, payload: bytes, step: int
+        ) -> None:
+            del step  # unused for ZeRO-3 materialize
+            mgr = managers.get(target_rank)
+            if mgr is None:
+                raise RuntimeError(f"Missing DP p2p manager for dp_rank={target_rank}")
+            from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
+
+            req = P2PTensorTransfer(
+                version=make_version_header(),
+                sync_id=chunk_sync_id,
+                source_worker=str(my_rank),
+                target_worker=str(target_rank),
+                tensor_data=payload,
+                transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
+                micro_batch_id=micro_batch_id,
+            )
+            ack = mgr.p2p.transfer_tensor(req)
+            if not ack.success:
+                raise RuntimeError(f"ZeRO-3 materialize send failed: sync_id={chunk_sync_id}")
+
+        def recv_chunk(chunk_sync_id: str, timeout_seconds: float) -> bytes | None:
+            return self._buffer.get_allreduce_chunk(chunk_sync_id, timeout=timeout_seconds)
+
+        sync_id = f"zero3_mat_{job_id}_mb{micro_batch_id}"
+        shard.zero3_materialize(
+            send_chunk=send_chunk,
+            recv_chunk=recv_chunk,
+            sync_id=sync_id,
+            timeout_seconds=30.0,
+        )
+
+        logger.debug(f"[FORWARD] ZeRO-3 params materialized for job={job_id} mb={micro_batch_id}")
 
     def _process_backward(self, bwd: BackwardMicrobatch) -> dict[str, Any]:
         """Process backward microbatch."""
@@ -554,6 +635,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
 
         For DP sync, performs a true AllReduce (SUM or MEAN) across DP replicas
         for this shard's DP group (same tp_rank and pp_stage, varying dp_rank).
+
+        For ZeRO-2/3, this will use ReduceScatter instead of AllReduce (not yet implemented).
         """
         from distensor.primitives import ReduceOp
         from distensor.proto import ReductionOp as ProtoReductionOp
@@ -564,6 +647,15 @@ class ComputeServiceImpl(WorkerServiceServicer):
         job_id = sync.job_id.uuid if sync.HasField("job_id") else "default"
         sync_id = sync.sync_id if sync.sync_id else f"dp_sync_{job_id}"
         shard = self._shards.get(job_id)
+
+        # Parse algorithm config from sync command (defaults to shard config if unset)
+        allreduce_algo = sync.allreduce_algorithm or "ring"
+        opt_strategy = sync.optimizer_strategy or "dp"
+
+        # Log sync algorithm selection
+        logger.debug(
+            f"[SYNC] job={job_id} sync_id={sync_id} algo={allreduce_algo} strategy={opt_strategy}"
+        )
 
         total_grad_bytes = 0
         grad_norm = 0.0
@@ -621,47 +713,74 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 else:
                     return {"success": False, "error": f"Unsupported reduction_op: {reduce}"}
 
-                # Select which params to sync.
-                selected = set(sync.param_names) if sync.param_names else None
+                # ZeRO-3 path: use ReduceScatter instead of AllReduce
+                if opt_strategy == "zero3" and shard.is_zero3:
+                    logger.debug(f"[SYNC] Using ZeRO-3 reduce-scatter for sync_id={sync_id}")
 
-                grads_by_dtype: dict[torch.dtype, list[torch.Tensor]] = {}
-                grads_meta: dict[torch.dtype, list[torch.Tensor]] = {}
+                    # Count gradient bytes for logging
+                    for _, param in shard.module.named_parameters():
+                        if param.grad is not None:
+                            total_grad_bytes += param.grad.numel() * param.grad.element_size()
 
-                for name, param in shard.module.named_parameters():
-                    if selected is not None and name not in selected:
-                        continue
-                    if param.grad is None:
-                        continue
-                    grad = param.grad
-                    total_grad_bytes += grad.numel() * grad.element_size()
-                    grads_by_dtype.setdefault(grad.dtype, []).append(grad.detach().flatten())
-                    grads_meta.setdefault(grad.dtype, []).append(grad)
-
-                # AllReduce each dtype group separately to preserve dtype fidelity.
-                for dtype, flat_grads in grads_by_dtype.items():
-                    flat = torch.cat(flat_grads) if flat_grads else None
-                    if flat is None:
-                        continue
-                    reduced = ring_allreduce(
-                        flat,
-                        group_size=dp_degree,
-                        my_rank=my_rank,
+                    # Delegate to shard's ZeRO-3 handler
+                    shard.zero3_reduce_scatter_grads(
                         send_chunk=send_chunk,
                         recv_chunk=recv_chunk,
-                        reduce_op=op,
-                        sync_id=f"{sync_id}:{dtype}",
+                        sync_id=sync_id,
+                        timeout_seconds=30.0,
                     )
-                    offset = 0
-                    for grad in grads_meta[dtype]:
-                        n = grad.numel()
-                        grad.copy_(reduced[offset : offset + n].view_as(grad))
-                        offset += n
+
+                    # Release materialized params after backward sync
+                    shard.zero3_release()
+
+                else:
+                    # Standard AllReduce path
+                    # Select which params to sync.
+                    selected = set(sync.param_names) if sync.param_names else None
+
+                    grads_by_dtype: dict[torch.dtype, list[torch.Tensor]] = {}
+                    grads_meta: dict[torch.dtype, list[torch.Tensor]] = {}
+
+                    for name, param in shard.module.named_parameters():
+                        if selected is not None and name not in selected:
+                            continue
+                        if param.grad is None:
+                            continue
+                        grad = param.grad
+                        total_grad_bytes += grad.numel() * grad.element_size()
+                        grads_by_dtype.setdefault(grad.dtype, []).append(grad.detach().flatten())
+                        grads_meta.setdefault(grad.dtype, []).append(grad)
+
+                    # AllReduce each dtype group separately to preserve dtype fidelity.
+                    for dtype, flat_grads in grads_by_dtype.items():
+                        flat = torch.cat(flat_grads) if flat_grads else None
+                        if flat is None:
+                            continue
+                        reduced = ring_allreduce(
+                            flat,
+                            group_size=dp_degree,
+                            my_rank=my_rank,
+                            send_chunk=send_chunk,
+                            recv_chunk=recv_chunk,
+                            reduce_op=op,
+                            sync_id=f"{sync_id}:{dtype}",
+                        )
+                        offset = 0
+                        for grad in grads_meta[dtype]:
+                            n = grad.numel()
+                            grad.copy_(reduced[offset : offset + n].view_as(grad))
+                            offset += n
 
             # Compute grad norm after sync for reporting.
-            for _, param in shard.module.named_parameters():
-                if param.grad is not None:
-                    grad_norm += param.grad.norm().pow(2).item()
-            grad_norm = grad_norm**0.5
+            if shard.is_zero3 and shard._zero3_handle is not None:
+                # For ZeRO-3, compute norm from local gradient shard
+                if shard._zero3_handle.local_flat_grads is not None:
+                    grad_norm = shard._zero3_handle.local_flat_grads.norm().item()
+            else:
+                for _, param in shard.module.named_parameters():
+                    if param.grad is not None:
+                        grad_norm += param.grad.norm().pow(2).item()
+                grad_norm = grad_norm**0.5
 
         elapsed_ms = (time.time() - start_time) * 1000
 

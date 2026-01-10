@@ -513,6 +513,84 @@ class CommBackend:
         backend = self.get_allreduce_backend(group_key, worker_ids, local_rank)
         return backend.allreduce(tensor, worker_ids, reduce_op)
 
+    def dp_allgather(
+        self,
+        shard: torch.Tensor,
+        dp_group: DPGroup,
+    ) -> torch.Tensor:
+        """Execute DP AllGather.
+
+        Each rank starts with a shard and ends with the full concatenated tensor.
+        Used by ZeRO-3 to materialize full parameters.
+
+        Args:
+            shard: Local tensor shard.
+            dp_group: Data parallel group.
+
+        Returns:
+            Full concatenated tensor (all shards from all ranks).
+        """
+        if dp_group.size == 1:
+            return shard.flatten()
+
+        worker_ids = dp_group.worker_ids
+        local_rank = self._find_local_rank(worker_ids)
+        if local_rank is None:
+            raise CollectiveError(
+                "Local worker not in DP group",
+                {"local_worker": self.local_worker_id, "group": worker_ids},
+            )
+
+        # Note: This uses the same ring algorithm but only the all-gather phase.
+        # For now, we use the full allreduce infrastructure.
+        # A dedicated AllGather backend could be added for better efficiency.
+        group_key = f"dp_ag_{dp_group.tp_rank}_{dp_group.pp_stage}"
+        backend = self.get_allreduce_backend(group_key, worker_ids, local_rank)
+        # AllGather is not directly supported by DistributedAllReduce; for now
+        # we fall back to a simple gather pattern using allreduce infrastructure.
+        # This is a placeholder - real ZeRO-3 will use ring_allgather directly.
+        raise NotImplementedError(
+            "dp_allgather is not yet implemented in CommBackend. "
+            "Use ring_allgather directly with P2P callbacks for ZeRO-3."
+        )
+
+    def dp_reducescatter(
+        self,
+        tensor: torch.Tensor,
+        dp_group: DPGroup,
+        reduce_op: ReduceOp = ReduceOp.SUM,
+    ) -> torch.Tensor:
+        """Execute DP ReduceScatter.
+
+        Each rank ends with 1/n of the fully reduced tensor.
+        Used by ZeRO-2/3 for gradient sharding.
+
+        Args:
+            tensor: Full tensor to reduce and scatter.
+            dp_group: Data parallel group.
+            reduce_op: Reduction operation.
+
+        Returns:
+            Local shard of the reduced tensor (1/n of the full result).
+        """
+        if dp_group.size == 1:
+            return tensor.clone()
+
+        worker_ids = dp_group.worker_ids
+        local_rank = self._find_local_rank(worker_ids)
+        if local_rank is None:
+            raise CollectiveError(
+                "Local worker not in DP group",
+                {"local_worker": self.local_worker_id, "group": worker_ids},
+            )
+
+        # Note: This uses the same ring algorithm but only the reduce-scatter phase.
+        # For now, this is a placeholder - real ZeRO-2/3 will use ring_reducescatter directly.
+        raise NotImplementedError(
+            "dp_reducescatter is not yet implemented in CommBackend. "
+            "Use ring_reducescatter directly with P2P callbacks for ZeRO-2/3."
+        )
+
     def _find_local_rank(self, worker_ids: list[str]) -> int | None:
         """Find local worker's rank in a list of worker IDs."""
         for i, wid in enumerate(worker_ids):

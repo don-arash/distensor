@@ -50,6 +50,9 @@ from distensor.sync.pp_transfer import (
     deserialize_tensor,
     serialize_tensor,
 )
+from distensor.sync.ring_allgather import ring_allgather
+from distensor.sync.ring_allreduce import ring_allreduce
+from distensor.sync.ring_reducescatter import ring_reducescatter
 from distensor.sync.tp_sync import (
     TPSyncExecutor,
     TPSyncPoint,
@@ -78,6 +81,9 @@ __all__ = [
     "create_sync_coordinator",
     "deserialize_tensor",
     "detect_tp_sync_points",
+    "ring_allgather",
+    "ring_allreduce",
+    "ring_reducescatter",
     "serialize_tensor",
     "tensor_from_bytes",
     "tensor_to_bytes",

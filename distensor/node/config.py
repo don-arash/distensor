@@ -219,13 +219,22 @@ class DPSyncConfig:
         dp_rank: This node's data parallel rank.
         dp_degree: Total number of DP replicas.
         peer_endpoints: Mapping of dp_rank to P2P endpoint for gradient sync.
+        allreduce_algorithm: Algorithm for collective operations (e.g., "ring", "tree").
+        optimizer_strategy: Optimizer strategy ("dp", "zero1", "zero2", "zero3").
     """
 
     dp_rank: int = 0
     dp_degree: int = 1
     peer_endpoints: dict[int, str] = field(default_factory=dict)
+    allreduce_algorithm: str = "ring"
+    optimizer_strategy: str = "dp"
 
     @property
     def requires_sync(self) -> bool:
         """Check if gradient sync is required (dp_degree > 1)."""
         return self.dp_degree > 1
+
+    @property
+    def is_zero(self) -> bool:
+        """Check if using a ZeRO optimizer strategy."""
+        return self.optimizer_strategy in ("zero1", "zero2", "zero3")

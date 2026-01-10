@@ -7,6 +7,7 @@ Usage:
     python -m sandbox.runner --scenario dp_only
     python -m sandbox.runner --scenario tp_only
     python -m sandbox.runner --scenario dp_tp_pp
+    python -m sandbox.runner --scenario zero3_dp
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import logging
 import os
 import sys
 
-from sandbox.scenarios import dp_only, dp_tp_pp, tp_only
+from sandbox.scenarios import dp_only, dp_tp_pp, tp_only, zero3_dp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,6 +41,9 @@ Examples:
 
     # Run full 3D parallelism scenario (8 workers)
     python -m sandbox.runner --scenario dp_tp_pp
+
+    # Run ZeRO-3 + 3D parallelism scenario (8 workers: DP=2, TP=2, PP=2)
+    python -m sandbox.runner --scenario zero3_dp
         """,
     )
     parser.add_argument(
@@ -58,7 +62,7 @@ Examples:
         "--scenario",
         type=str,
         required=True,
-        choices=["dp_only", "tp_only", "dp_tp_pp"],
+        choices=["dp_only", "tp_only", "dp_tp_pp", "zero3_dp"],
         help="Training scenario to run",
     )
     args = parser.parse_args()
@@ -74,6 +78,8 @@ Examples:
             tp_only.run(args.hub, args.checkpoint_dir)
         elif args.scenario == "dp_tp_pp":
             dp_tp_pp.run(args.hub, args.checkpoint_dir)
+        elif args.scenario == "zero3_dp":
+            zero3_dp.run(args.hub, args.checkpoint_dir)
 
         logger.info(f"Scenario {args.scenario} completed successfully")
         return 0

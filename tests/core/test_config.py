@@ -57,10 +57,16 @@ class ParallelConfigTest(absltest.TestCase):
             ParallelConfig(sequence_parallel=0)
         self.assertIn("sequence_parallel must be >= 1", str(cm.exception))
 
-    def test_invalid_allreduce_op(self) -> None:
+    def test_allreduce_op_accepts_any_string(self) -> None:
+        # Algorithm name validation is deferred to compile time (registries are source of truth)
+        # Config creation only ensures it's a non-empty string
+        config = ParallelConfig(allreduce_op="any_valid_string")
+        self.assertEqual(config.allreduce_op, "any_valid_string")
+
+    def test_empty_allreduce_op_raises(self) -> None:
         with self.assertRaises(ConfigurationError) as cm:
-            ParallelConfig(allreduce_op="invalid")
-        self.assertIn("allreduce_op must be one of", str(cm.exception))
+            ParallelConfig(allreduce_op="")
+        self.assertIn("allreduce_op must be a non-empty string", str(cm.exception))
 
     def test_config_is_frozen(self) -> None:
         config = ParallelConfig(data_parallel=4)

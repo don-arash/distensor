@@ -76,6 +76,11 @@ from distensor.optim.state_dict import (
     extract_state_dict,
     restore_state_dict,
 )
+from distensor.optim.zero3 import (
+    ParamShardSpec,
+    Zero3ShardHandle,
+    create_zero3_handle,
+)
 
 __all__ = [
     "ClipType",
@@ -85,7 +90,9 @@ __all__ = [
     "GradientBucket",
     "GradientSynchronizer",
     "OptimizerStateMetadata",
+    "ParamShardSpec",
     "SyncStats",
+    "Zero3ShardHandle",
     "build_param_id_mapping",
     "check_grad_health",
     "clip_grad_norm",
@@ -98,6 +105,7 @@ __all__ = [
     "create_one_cycle_lr",
     "create_step_lr",
     "create_warmup_cosine_lr",
+    "create_zero3_handle",
     "estimate_optimizer_state_size",
     "extract_state_dict",
     "restore_state_dict",

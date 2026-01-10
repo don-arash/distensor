@@ -155,6 +155,41 @@ def _validate_algorithms(config: ParallelConfig) -> list[str]:
     return errors
 
 
+def _validate_cross_constraints(config: ParallelConfig) -> list[str]:
+    """Validate cross-constraints between algorithm choices and parallelism config.
+
+    Returns:
+        List of validation error messages (empty if valid).
+    """
+    errors: list[str] = []
+
+    # ZeRO-3 requires DP > 1 (otherwise there's nothing to shard across)
+    if config.optimizer_strategy == "zero3" and config.data_parallel <= 1:
+        errors.append(
+            f"optimizer_strategy='zero3' requires data_parallel > 1 "
+            f"(got data_parallel={config.data_parallel}). "
+            "ZeRO-3 shards parameters across DP ranks."
+        )
+
+    # ZeRO-3 currently only supports ring collectives for AllGather/ReduceScatter
+    if config.optimizer_strategy == "zero3" and config.allreduce_op != "ring":
+        errors.append(
+            f"optimizer_strategy='zero3' currently requires allreduce_op='ring' "
+            f"(got allreduce_op={config.allreduce_op!r}). "
+            "Ring-based AllGather/ReduceScatter is the only implemented backend for ZeRO-3."
+        )
+
+    # ZeRO-2 also requires ring for reduce-scatter
+    if config.optimizer_strategy == "zero2" and config.allreduce_op != "ring":
+        errors.append(
+            f"optimizer_strategy='zero2' currently requires allreduce_op='ring' "
+            f"(got allreduce_op={config.allreduce_op!r}). "
+            "Ring-based ReduceScatter is the only implemented backend for ZeRO-2."
+        )
+
+    return errors
+
+
 def compile_execution_plan(
     *,
     job_id: str,
@@ -242,6 +277,14 @@ def compile_execution_plan(
         raise ConfigurationError(
             "Algorithm selection validation failed",
             {"errors": algo_errors},
+        )
+
+    # Validate cross-constraints between algorithms and parallelism
+    cross_errors = _validate_cross_constraints(parallel_config)
+    if cross_errors:
+        raise ConfigurationError(
+            "Algorithm cross-constraint validation failed",
+            {"errors": cross_errors},
         )
 
     # Build algorithm selection from parallel_config

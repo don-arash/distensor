@@ -14,6 +14,7 @@ import torch.optim as optim
 if TYPE_CHECKING:
     from torch import Tensor
 
+    from distensor.optim.zero3 import Zero3ShardHandle
     from distensor.sync.tp_sync import TPSyncExecutor
 
 from distensor.node.config import DPSyncConfig, OptimizerSpec, ShardMetadata
@@ -129,6 +130,10 @@ class ModelShard:
         self._sync_patterns = sync_point_patterns or []
         self._allgather_patterns = allgather_point_patterns or []
 
+        # ZeRO-3 state
+        self._zero3_handle: Zero3ShardHandle | None = None
+        self._zero3_materialized: bool = False
+
         # Activation storage for backward pass
         self._saved_activations: dict[int, Tensor] = {}  # micro_batch_id -> input
         self._saved_outputs: dict[int, Tensor] = {}  # micro_batch_id -> output
@@ -234,6 +239,9 @@ class ModelShard:
         """Create local optimizer for this shard's parameters.
 
         Uses the optimizer_spec to create a matching PyTorch optimizer.
+        For ZeRO-3, creates a Zero3ShardHandle instead which manages
+        sharded parameters and a shard-local optimizer.
+
         Restores optimizer state if previously set via set_optimizer_state.
         """
         if self._module is None or self._optimizer_spec is None:
@@ -247,6 +255,11 @@ class ModelShard:
             return
 
         opt_type = spec.optimizer_type.lower()
+
+        # Check if ZeRO-3 is enabled
+        if self._dp_sync_config.optimizer_strategy == "zero3":
+            self._create_zero3_optimizer(spec, opt_type)
+            return
 
         if opt_type == "adam":
             self._optimizer = optim.Adam(
@@ -289,6 +302,58 @@ class ModelShard:
             f"params={len(params)}, device={self._device}"
         )
 
+    def _create_zero3_optimizer(self, spec: OptimizerSpec, opt_type: str) -> None:
+        """Create ZeRO-3 sharded optimizer.
+
+        Args:
+            spec: Optimizer specification.
+            opt_type: Optimizer type string (lowercase).
+        """
+        from distensor.optim.zero3 import Zero3ShardHandle
+
+        if self._module is None:
+            return
+
+        if self._dp_sync_config.dp_degree <= 1:
+            logger.warning("ZeRO-3 requires dp_degree > 1, falling back to standard optimizer")
+            # Fall back to standard optimizer
+            self._dp_sync_config = DPSyncConfig(
+                dp_rank=self._dp_sync_config.dp_rank,
+                dp_degree=self._dp_sync_config.dp_degree,
+                peer_endpoints=self._dp_sync_config.peer_endpoints,
+                allreduce_algorithm=self._dp_sync_config.allreduce_algorithm,
+                optimizer_strategy="dp",
+            )
+            self._create_optimizer()
+            return
+
+        # Create ZeRO-3 handle
+        self._zero3_handle = Zero3ShardHandle(
+            module=self._module,
+            dp_rank=self._dp_sync_config.dp_rank,
+            dp_degree=self._dp_sync_config.dp_degree,
+        )
+
+        # Create optimizer on the shard
+        self._zero3_handle.create_optimizer(
+            optimizer_type=opt_type,
+            lr=spec.learning_rate,
+            weight_decay=spec.weight_decay,
+            betas=spec.betas,
+            eps=spec.eps,
+        )
+
+        logger.info(
+            f"Created ZeRO-3 {opt_type} optimizer: lr={spec.learning_rate}, "
+            f"dp_rank={self._dp_sync_config.dp_rank}/{self._dp_sync_config.dp_degree}, "
+            f"device={self._device}"
+        )
+
+    @property
+    def is_zero3(self) -> bool:
+        """Check if ZeRO-3 is enabled."""
+        return self._zero3_handle is not None
+
     def configure_optimizer(self, spec: OptimizerSpec) -> None:
         """Configure or reconfigure the optimizer.
 
@@ -307,10 +372,81 @@ class ModelShard:
         """
         self._dp_sync_config = config
 
+    def zero3_materialize(
+        self,
+        send_chunk: Any,
+        recv_chunk: Any,
+        sync_id: str,
+        timeout_seconds: float = 30.0,
+    ) -> None:
+        """Materialize full parameters via DP AllGather for ZeRO-3.
+
+        Must be called before forward/backward when using ZeRO-3.
+        No-op if ZeRO-3 is not enabled or already materialized.
+
+        Args:
+            send_chunk: Callback to send bytes to target rank.
+            recv_chunk: Callback to receive bytes.
+            sync_id: Unique sync ID for this operation.
+            timeout_seconds: Timeout per chunk.
+        """
+        if self._zero3_handle is None:
+            return
+        if self._zero3_materialized:
+            return
+
+        self._zero3_handle.materialize(
+            send_chunk=send_chunk,
+            recv_chunk=recv_chunk,
+            sync_id=sync_id,
+            timeout_seconds=timeout_seconds,
+        )
+        self._zero3_materialized = True
+
+    def zero3_reduce_scatter_grads(
+        self,
+        send_chunk: Any,
+        recv_chunk: Any,
+        sync_id: str,
+        timeout_seconds: float = 30.0,
+    ) -> None:
+        """Reduce-scatter gradients for ZeRO-3.
+
+        Called after backward to partition gradients across DP ranks.
+        No-op if ZeRO-3 is not enabled.
+
+        Args:
+            send_chunk: Callback to send bytes to target rank.
+            recv_chunk: Callback to receive bytes.
+            sync_id: Unique sync ID for this operation.
+            timeout_seconds: Timeout per chunk.
+        """
+        if self._zero3_handle is None:
+            return
+
+        self._zero3_handle.reduce_scatter_grads(
+            send_chunk=send_chunk,
+            recv_chunk=recv_chunk,
+            sync_id=sync_id,
+            timeout_seconds=timeout_seconds,
+        )
+
+    def zero3_release(self) -> None:
+        """Release transient full parameters for ZeRO-3.
+
+        Call after forward/backward to reclaim memory.
+        No-op if ZeRO-3 is not enabled.
+        """
+        if self._zero3_handle is None:
+            return
+
+        self._zero3_handle.release()
+        self._zero3_materialized = False
+
     @property
     def has_optimizer(self) -> bool:
         """Check if optimizer is configured."""
-        return self._optimizer is not None
+        return self._optimizer is not None or self._zero3_handle is not None
 
     @property
     def step_count(self) -> int:
@@ -331,7 +467,9 @@ class ModelShard:
         4. Optionally zeros gradients
 
         Note: DP gradient sync should happen BEFORE calling this method.
-        The SyncGradients command handles DP AllReduce.
+        The SyncGradients command handles DP AllReduce (or ReduceScatter for ZeRO).
+
+        For ZeRO-3, this method operates on the local param shard only.
 
         Args:
             grad_clip_norm: Maximum gradient norm for clipping (None = no clipping).
@@ -343,6 +481,25 @@ class ModelShard:
         Raises:
             RuntimeError: If no optimizer is configured.
         """
+        # ZeRO-3 path: use the shard handle's optimizer
+        if self._zero3_handle is not None:
+            grad_norm = self._zero3_handle.optimizer_step()
+            self._step_count += 1
+
+            # Get learning rate from ZeRO-3 optimizer
+            lr = 0.0
+            if self._zero3_handle.optimizer is not None:
+                lr = self._zero3_handle.optimizer.param_groups[0].get("lr", 0.0)
+
+            return OptimizerStepResult(
+                success=True,
+                grad_norm_before_clip=grad_norm,
+                grad_norm_after_clip=grad_norm,
+                learning_rate=lr,
+                step_count=self._step_count,
+            )
+
+        # Standard optimizer path
         if self._optimizer is None:
             raise RuntimeError(
                 "No optimizer configured. Set optimizer_spec when creating ModelShard."

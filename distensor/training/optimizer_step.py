@@ -19,12 +19,22 @@ def distributed_optimizer_step(
     current_step: int,
     job_id: str,
     grad_clip: float,
+    allreduce_algorithm: str = "ring",
+    optimizer_strategy: str = "dp",
 ) -> float:
     """Execute distributed optimizer step across workers.
 
     Steps:
-    1. SyncGradients with reduction_op=MEAN (DP AllReduce).
+    1. SyncGradients with reduction_op=MEAN (DP AllReduce or ZeRO ReduceScatter).
     2. OptimizerStepCommand with optional gradient clipping and zero_grad_after.
+
+    Args:
+        client_managers: Map of worker_id to ClientManager.
+        current_step: Current training step.
+        job_id: Job identifier.
+        grad_clip: Gradient clipping norm (0 = no clipping).
+        allreduce_algorithm: Algorithm for collective ops (e.g., "ring", "tree").
+        optimizer_strategy: Optimizer strategy ("dp", "zero1", "zero2", "zero3").
 
     Returns:
         Maximum gradient norm reported by workers.
@@ -38,6 +48,8 @@ def distributed_optimizer_step(
             reduction_op=ReductionOp.REDUCTION_OP_MEAN,
             param_names=[],
             job_id=JobId(uuid=job_id),
+            allreduce_algorithm=allreduce_algorithm,
+            optimizer_strategy=optimizer_strategy,
         )
     )
 

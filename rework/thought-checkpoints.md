@@ -490,3 +490,97 @@ This was fixed by switching the reduction step to **out-of-place addition** for 
 - `a4367d3` — feat(training): DP-correct execution + real DP allreduce + sandbox topology logging
 - `1c4db03` — fix(sync): avoid in-place ops on chunk views in ring allreduce
 
+
+## 2026-01-09 — checkpoint 5: Algorithm selection + ZeRO-3 COMPLETED ✅
+
+This checkpoint implements the "Future — checkpoint 4" design for algorithm selection and ZeRO-3 optimizer sharding.
+
+### What was implemented
+
+**1. Algorithm validation unification**
+- Removed hardcoded algorithm allow-lists from `ParallelConfig.__post_init__`
+- Algorithm name validation now happens at compile time via registries in `training/compiler.py`
+- Added `_validate_cross_constraints()` for ZeRO-specific requirements:
+  - ZeRO-3 requires `dp_degree > 1`
+  - ZeRO-3/2 requires `allreduce_op == "ring"` (until other backends implemented)
+
+**2. Proto & plumbing for algorithm selection**
+- Extended `worker.proto` with algorithm fields:
+  - `TPSyncConfig.allreduce_algorithm`
+  - `DPSyncConfig.allreduce_algorithm`, `DPSyncConfig.optimizer_strategy`
+  - `SyncGradients.allreduce_algorithm`, `SyncGradients.optimizer_strategy`
+- `ShardLoader` populates fields from `ParallelConfig`
+- `distributed_optimizer_step` passes selections to workers
+- Worker-side parsing extracts and logs algorithm config
+
+**3. Ring DP AllGather + ReduceScatter**
+- `distensor/sync/ring_allgather.py` — ring all-gather for ZeRO-3 param materialization
+- `distensor/sync/ring_reducescatter.py` — ring reduce-scatter for ZeRO-2/3 gradient sharding
+- Uses same P2P + `TensorBuffer` infrastructure as `ring_allreduce`
+- Exported from `distensor.sync` module
+
+**4. ZeRO-3 implementation (Adam/AdamW)**
+- `distensor/optim/zero3.py`:
+  - `Zero3ShardHandle` — manages sharded params/grads/state
+  - Parameter flattening and partitioning across DP ranks
+  - `materialize()` — DP AllGather to restore full params before forward/backward
+  - `reduce_scatter_grads()` — DP ReduceScatter to partition gradients
+  - `optimizer_step()` — shard-local optimizer step
+  - `release()` — free transient full params to reclaim memory
+- `distensor/node/shard.py` (`ModelShard`):
+  - Creates `Zero3ShardHandle` when `optimizer_strategy == "zero3"`
+  - Added `zero3_materialize`, `zero3_reduce_scatter_grads`, `zero3_release` methods
+  - `optimizer_step` handles ZeRO-3 path
+- `distensor/node/services/compute.py`:
+  - `_zero3_materialize_for_shard` helper for forward pass
+  - `_process_sync` uses ReduceScatter for ZeRO-3 (not AllReduce)
+
+**5. Sandbox ZeRO-3 scenario**
+- `sandbox/scenarios/zero3_dp.py` — full 3D parallelism with ZeRO-3
+  - Configuration: `DP=2, TP=2, PP=2` (8 workers)
+  - `optimizer_strategy="zero3"`, `allreduce_op="ring"`
+- Run via: `python -m sandbox.runner --scenario zero3_dp`
+
+**6. Tests**
+- `tests/training/test_compiler_constraints.py` — compiler validation
+- `tests/sync/test_ring_collectives.py` — ring allgather/reducescatter
+- `tests/optim/test_zero3.py` — Zero3ShardHandle unit tests
+
+### Algorithm registry status
+
+| Family | Location | Algorithms |
+|--------|----------|------------|
+| Pipeline schedule | `training/algorithms/pipeline.py` | gpipe, 1f1b, interleaved |
+| Optimizer strategy | `training/algorithms/optimizer.py` | dp, zero1, zero2, zero3 ✅ |
+| Comm algorithm | `training/algorithms/comm.py` | ring, tree, butterfly, etc. |
+
+### Config surface (as designed in checkpoint 4)
+
+```python
+ParallelConfig(
+    data_parallel=2,
+    tensor_parallel=2,
+    pipeline_parallel=2,
+    pipeline_schedule="1f1b",        # Pipeline algorithm
+    optimizer_strategy="zero3",      # ZeRO-3 sharding
+    allreduce_op="ring",             # Required for ZeRO
+)
+```
+
+### ZeRO-3 communication pattern
+
+For each training step:
+1. **Materialize** (before forward): DP AllGather to restore full params
+2. **Forward**: Normal forward pass with TP sync
+3. **Backward**: Normal backward pass with TP sync
+4. **Reduce-scatter grads**: DP ReduceScatter to partition gradients
+5. **Optimizer step**: Update local param shard only
+6. **Release**: Free transient full params
+
+### What's next
+
+- **ZeRO-1/2**: Implement gradient-only (ZeRO-1) and gradient+optimizer-state (ZeRO-2) sharding
+- **Non-ring collectives for ZeRO**: Tree-based AllGather/ReduceScatter
+- **Activation checkpointing**: Memory optimization for large models
+- **Interleaved 1F1B**: True interleaved pipeline schedule
+
