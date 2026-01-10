@@ -52,7 +52,7 @@ class TestZero3ShardHandle:
     def test_param_specs_cover_all_params(self) -> None:
         """Param specs should cover all model parameters."""
         model = _create_simple_model()
-        param_names = set(name for name, _ in model.named_parameters())
+        param_names = {name for name, _ in model.named_parameters()}
 
         handle = Zero3ShardHandle(
             module=model,
@@ -60,7 +60,7 @@ class TestZero3ShardHandle:
             dp_degree=2,
         )
 
-        spec_names = set(spec.name for spec in handle.param_specs)
+        spec_names = {spec.name for spec in handle.param_specs}
         assert spec_names == param_names
 
     def test_different_ranks_get_different_shards(self) -> None:

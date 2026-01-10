@@ -61,7 +61,6 @@ def ring_allgather(
 
     # Work on a flat view.
     flat_shard = shard.flatten()
-    chunk_size = flat_shard.numel()
 
     # Initialize chunks list with None, placing my shard at my_rank.
     chunks: list[torch.Tensor | None] = [None] * group_size

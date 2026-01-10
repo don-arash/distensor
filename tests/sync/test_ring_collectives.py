@@ -22,8 +22,10 @@ class MockP2PNetwork:
 
     def create_send_fn(self, my_rank: int):
         """Create a send function for a specific rank."""
+        del my_rank
 
         def send_chunk(target_rank: int, sync_id: str, payload: bytes, step: int) -> None:
+            del target_rank
             del step  # unused
             # Store payload keyed by sync_id
             self._buffers[sync_id] = payload
@@ -32,6 +34,7 @@ class MockP2PNetwork:
 
     def create_recv_fn(self, my_rank: int):
         """Create a receive function for a specific rank."""
+        del my_rank
 
         def recv_chunk(sync_id: str, timeout_seconds: float) -> bytes | None:
             del timeout_seconds  # We don't actually wait in the mock
@@ -72,7 +75,7 @@ def _run_ring_allgather_simulation(
             my_rank=rank,
             send_chunk=network.create_send_fn(rank),
             recv_chunk=network.create_recv_fn(rank),
-            sync_id=f"test_ag",
+            sync_id="test_ag",
             timeout_seconds=5.0,
         )
         results.append(result)
@@ -106,7 +109,7 @@ def _run_ring_reducescatter_simulation(
             send_chunk=network.create_send_fn(rank),
             recv_chunk=network.create_recv_fn(rank),
             reduce_op=reduce_op,
-            sync_id=f"test_rs",
+            sync_id="test_rs",
             timeout_seconds=5.0,
         )
         results.append(result)

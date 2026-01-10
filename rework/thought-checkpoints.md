@@ -495,6 +495,15 @@ This was fixed by switching the reduction step to **out-of-place addition** for 
 
 This checkpoint implements the "Future — checkpoint 4" design for algorithm selection and ZeRO-3 optimizer sharding.
 
+### Quick note (status as of this commit)
+
+- **Algorithm selection is now real plumbing, not just design**: selection/validation happens at compile time and is carried through to workers via protos and runtime commands.
+- **ZeRO-3 is implemented end-to-end for DP optimizer sharding** using:
+  - **DP AllGather** to materialize full params before forward/backward
+  - **DP ReduceScatter** to shard gradients before the optimizer step
+  - **Shard-local optimizer step** on each DP rank’s param shard
+- **Ring is the only supported backend** for ZeRO collectives right now (by design constraints).
+
 ### What was implemented
 
 **1. Algorithm validation unification**
@@ -577,7 +586,31 @@ For each training step:
 5. **Optimizer step**: Update local param shard only
 6. **Release**: Free transient full params
 
-### What's next
+### What to do next (clear checklist)
+
+1. **Correctness / invariants**
+   - Add an integration test that runs a tiny model through **DP×TP×PP with `optimizer_strategy="zero3"`** and asserts:
+     - loss decreases for a few steps (sanity),
+     - weights update consistently,
+     - no leftover materialized params after `release()`.
+
+2. **Finish the ZeRO family**
+   - Implement **ZeRO-1** (optimizer state replicated, grads replicated, DP AllReduce grads).
+   - Implement **ZeRO-2** (optimizer state sharded, grads sharded with ReduceScatter or equivalent).
+   - Decide whether ZeRO-2 uses ReduceScatter grads + AllGather state, or a different layout.
+
+3. **Backend expansion**
+   - Add **non-ring** (tree / hierarchical) AllGather + ReduceScatter backends for ZeRO.
+   - Keep compile-time constraints until alternative backends are implemented.
+
+4. **Performance / memory**
+   - Add **activation checkpointing** and measure peak memory improvements.
+   - Add overlap opportunities (materialize prefetch, async collectives) once correctness is stable.
+
+5. **Pipeline scheduling**
+   - Implement **true interleaved 1F1B** (not the current simplified fallback) using explicit dependency tracking.
+
+### What's next (ideas backlog)
 
 - **ZeRO-1/2**: Implement gradient-only (ZeRO-1) and gradient+optimizer-state (ZeRO-2) sharding
 - **Non-ring collectives for ZeRO**: Tree-based AllGather/ReduceScatter

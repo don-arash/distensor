@@ -541,14 +541,8 @@ class CommBackend:
                 {"local_worker": self.local_worker_id, "group": worker_ids},
             )
 
-        # Note: This uses the same ring algorithm but only the all-gather phase.
-        # For now, we use the full allreduce infrastructure.
-        # A dedicated AllGather backend could be added for better efficiency.
-        group_key = f"dp_ag_{dp_group.tp_rank}_{dp_group.pp_stage}"
-        backend = self.get_allreduce_backend(group_key, worker_ids, local_rank)
-        # AllGather is not directly supported by DistributedAllReduce; for now
-        # we fall back to a simple gather pattern using allreduce infrastructure.
-        # This is a placeholder - real ZeRO-3 will use ring_allgather directly.
+        # NOTE: dp_allgather is not implemented in CommBackend today.
+        # ZeRO-3 uses ring_allgather directly with P2P callbacks from the worker.
         raise NotImplementedError(
             "dp_allgather is not yet implemented in CommBackend. "
             "Use ring_allgather directly with P2P callbacks for ZeRO-3."
@@ -573,6 +567,7 @@ class CommBackend:
         Returns:
             Local shard of the reduced tensor (1/n of the full result).
         """
+        del reduce_op
         if dp_group.size == 1:
             return tensor.clone()
 
