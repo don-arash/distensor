@@ -149,7 +149,7 @@ class Trainer:
         ...     optimizer=optimizer,
         ...     hub_endpoint="localhost:50051",
         ... )
-        >>> result = trainer.fit(data_loader, epochs=10)
+        >>> result = trainer.run(data_loader, epochs=10)
         >>> print(f"Final loss: {result.final_loss:.4f}")
 
         # Or step-by-step:
@@ -369,7 +369,7 @@ class Trainer:
 
             try:
                 with self._managed_hub() as hub:
-                    resp = hub.mesh.MeasureTopology(
+                    resp = hub.mesh.measure_topology(
                         MeasureTopologyRequest(
                             worker_ids=candidate_ids,
                             payload_bytes=probe_payload_bytes,
@@ -388,10 +388,7 @@ class Trainer:
                         logger.info(
                             "Measured mesh topology: %d workers, avg latency=%.1fms",
                             len(mesh_topology.participant_ids),
-                            sum(
-                                sum(row) / len(row)
-                                for row in mesh_topology.latency_matrix
-                            )
+                            sum(sum(row) / len(row) for row in mesh_topology.latency_matrix)
                             / len(mesh_topology.latency_matrix)
                             if mesh_topology.latency_matrix
                             else 0,
@@ -480,8 +477,7 @@ class Trainer:
 
         # Extract compute endpoints for logging
         compute_endpoints = {
-            node_id: info["compute"]
-            for node_id, info in self._node_endpoints.items()
+            node_id: info["compute"] for node_id, info in self._node_endpoints.items()
         }
 
         logger.info(
@@ -1046,7 +1042,7 @@ class Trainer:
         )
         return max_grad_norm
 
-    def fit(
+    def run(
         self,
         data_loader: DataLoader | Iterable,
         epochs: int = 1,
@@ -1063,7 +1059,7 @@ class Trainer:
             TrainingResult with final metrics.
 
         Example:
-            >>> result = trainer.fit(data_loader, epochs=10)
+            >>> result = trainer.run(data_loader, epochs=10)
             >>> print(f"Trained for {result.total_steps} steps")
         """
         start_time = time.time()

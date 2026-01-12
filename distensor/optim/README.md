@@ -166,11 +166,11 @@ trainer = Trainer(
     hub_endpoint="localhost:50051",
 )
 
-# Trainer.fit() internally:
+# Trainer.run() internally:
 # 1. Extracts optimizer config via extract_optimizer_config()
 # 2. Sends to nodes via LoadShardRequest.optimizer_config
 # 3. Calls _distributed_optimizer_step() after backward passes
-result = trainer.fit(data_loader, epochs=10)
+result = trainer.run(data_loader, epochs=10)
 ```
 
 ### 2. ModelShard (`distensor/node/shard.py`)

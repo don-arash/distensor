@@ -14,6 +14,7 @@ from distensor.nn.sharding import StageMapping  # noqa: TC001
 
 logger = logging.getLogger(__name__)
 
+
 @dataclass
 class Analysis:
     """Analysis results for a model with user-defined sharding.

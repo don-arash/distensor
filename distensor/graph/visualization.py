@@ -26,13 +26,13 @@ if TYPE_CHECKING:
 
 # Color scheme for node categories
 _CATEGORY_COLORS = {
-    "linear": "#4A90D9",      # Blue
-    "attention": "#E74C3C",   # Red
-    "embedding": "#9B59B6",   # Purple
-    "norm": "#2ECC71",        # Green
+    "linear": "#4A90D9",  # Blue
+    "attention": "#E74C3C",  # Red
+    "embedding": "#9B59B6",  # Purple
+    "norm": "#2ECC71",  # Green
     "activation": "#F39C12",  # Orange
-    "memory": "#95A5A6",      # Gray
-    "other": "#BDC3C7",       # Light gray
+    "memory": "#95A5A6",  # Gray
+    "other": "#BDC3C7",  # Light gray
 }
 
 
@@ -85,7 +85,7 @@ def generate_graph_dot(
         "  node [shape=box, fontsize=10, style=filled];",
         "  edge [fontsize=8];",
         f'  label="Analyzed Graph ({len(analyzed.nodes)} nodes, '
-        f'{format_flops(analyzed.total_flops)}, '
+        f"{format_flops(analyzed.total_flops)}, "
         f'{analyzed.total_params:,} params)";',
         "  labelloc=t;",
         "",
@@ -130,7 +130,7 @@ def generate_graph_dot(
     # Create subgraphs for stages
     if stage_mapping is not None and stages_present:
         for stage_id in sorted(stages_present):
-            lines.append(f'  subgraph cluster_stage{stage_id} {{')
+            lines.append(f"  subgraph cluster_stage{stage_id} {{")
             lines.append(f'    label="PP Stage {stage_id}";')
             lines.append("    style=dashed;")
             lines.append(f"    color=gray{50 + stage_id * 10};")
@@ -225,7 +225,7 @@ def generate_graph_dot(
 
     # Add legend
     lines.append("  // Legend")
-    lines.append('  subgraph cluster_legend {')
+    lines.append("  subgraph cluster_legend {")
     lines.append('    label="Legend";')
     lines.append("    style=solid;")
     lines.append("    color=black;")

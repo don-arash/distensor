@@ -225,7 +225,7 @@ class Hub:
             >>> hub.start()
             >>> # Register nodes...
             >>> trainer = hub.get_trainer(model, optimizer)
-            >>> trainer.fit(data_loader, epochs=10)
+            >>> trainer.run(data_loader, epochs=10)
         """
         from distensor.core.exceptions import ConfigurationError
         from distensor.training import Trainer

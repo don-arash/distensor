@@ -351,7 +351,11 @@ class ComputeServiceImpl(WorkerServiceServicer):
             # ShardLoader extracts stages into nn.Sequential with child names derived from
             # layer_names (dots replaced with underscores). If this doesn't match, the worker
             # is executing an unexpected shard.
-            if shard.module is not None and request.layer_names and isinstance(shard.module, torch.nn.Sequential):
+            if (
+                shard.module is not None
+                and request.layer_names
+                and isinstance(shard.module, torch.nn.Sequential)
+            ):
                 expected_children = [name.replace(".", "_") for name in request.layer_names]
                 actual_children = [name for name, _ in shard.module.named_children()]
                 if expected_children != actual_children:
@@ -606,14 +610,10 @@ class ComputeServiceImpl(WorkerServiceServicer):
         if managers is None:
             managers = {}
             for peer_rank, endpoint in shard._dp_sync_config.peer_endpoints.items():
-                managers[peer_rank] = ClientManager(
-                    ClientConfig(endpoint=endpoint, insecure=True)
-                )
+                managers[peer_rank] = ClientManager(ClientConfig(endpoint=endpoint, insecure=True))
             self._dp_peer_managers[group_key] = managers
 
-        def send_chunk(
-            target_rank: int, chunk_sync_id: str, payload: bytes, step: int
-        ) -> None:
+        def send_chunk(target_rank: int, chunk_sync_id: str, payload: bytes, step: int) -> None:
             del step  # unused for ZeRO-3 materialize
             mgr = managers.get(target_rank)
             if mgr is None:
@@ -1272,7 +1272,9 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     # Effective bandwidth: payload round-trip / avg RTT
                     # payload_bytes * 2 (sent + echoed size measurement) / (avg_rtt_ms / 1000) = bytes/s
                     # Convert to Gbps: * 8 / 1e9
-                    effective_bw_gbps = (payload_bytes * 8) / (avg_rtt * 1e6) if avg_rtt > 0 else 0.0
+                    effective_bw_gbps = (
+                        (payload_bytes * 8) / (avg_rtt * 1e6) if avg_rtt > 0 else 0.0
+                    )
                 else:
                     avg_rtt = min_rtt = max_rtt = 0.0
                     effective_bw_gbps = 0.0

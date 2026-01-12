@@ -126,9 +126,7 @@ def profile_model(model: "nn.Module") -> ModelProfile:  # type: ignore[name-defi
     # Deduplicate: only count parameters from leaf modules
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    param_memory_bytes = sum(
-        p.numel() * get_dtype_bytes(p.dtype) for p in model.parameters()
-    )
+    param_memory_bytes = sum(p.numel() * get_dtype_bytes(p.dtype) for p in model.parameters())
 
     # Estimate activation memory (rough heuristic: 2x param memory per sample)
     estimated_activation_memory = param_memory_bytes * 2

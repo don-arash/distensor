@@ -143,7 +143,7 @@ sequenceDiagram
     participant N as Nodes
     participant S as Sync
 
-    U->>T: trainer.fit(dataloader)
+    U->>T: trainer.run(dataloader)
     T->>H: Request topology assignment
     H->>T: Return TopologyAssignment
     T->>N: Load model shards via ShardLoader

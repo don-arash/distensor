@@ -371,7 +371,7 @@ class SandboxOrchestrator:
         import time
 
         training_start_time = time.time()
-        result = trainer.fit(loader, epochs=epochs)
+        result = trainer.run(loader, epochs=epochs)
 
         logger.info(
             f"Training complete: final_loss={result.final_loss:.4f}, "

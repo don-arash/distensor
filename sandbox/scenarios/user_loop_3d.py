@@ -4,7 +4,7 @@ Demonstrates how a user who has `pip install distensor` would integrate
 disTensor into their own training workflow using all three parallelism strategies.
 
 This scenario shows both API styles with the most complex configuration:
-1. High-level API: Using ds.init() and Trainer.fit()
+1. High-level API: Using ds.init() and Trainer.run()
 2. Explicit API: Manual train_step() with StageMapping and TensorParallelSpec
 
 Config: ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
@@ -175,7 +175,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
         gradient_accumulation_steps=1,
     )
 
-    result = trainer.fit(loader, epochs=2)
+    result = trainer.run(loader, epochs=2)
 
     logger.info(
         f"High-level 3D training complete: "

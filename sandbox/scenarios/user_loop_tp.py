@@ -4,7 +4,7 @@ Demonstrates how a user who has `pip install distensor` would integrate
 disTensor into their own training workflow using Tensor Parallelism.
 
 This scenario shows both API styles:
-1. High-level API: Using ds.init() and Trainer.fit()
+1. High-level API: Using ds.init() and Trainer.run()
 2. Explicit API: Manual train_step() loop with TensorParallelSpec
 
 Config: ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1)
@@ -157,7 +157,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
         gradient_accumulation_steps=1,
     )
 
-    result = trainer.fit(loader, epochs=5)
+    result = trainer.run(loader, epochs=5)
 
     logger.info(
         f"High-level TP training complete: "

@@ -50,6 +50,8 @@ from distensor.proto import (
     LoadShardResponse,
     LossConfigProto,
     LossResult,
+    MeasureTopologyRequest,
+    MeasureTopologyResponse,
     MeshInfo,
     OptimizerStepRequest,
     OptimizerStepResponse,
@@ -359,6 +361,18 @@ class MeshClient:
             )
 
         return retry_call(call, self._manager._retry_config())
+
+    def measure_topology(self, request: MeasureTopologyRequest) -> MeasureTopologyResponse:
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> MeasureTopologyResponse:
+            return self._stub.MeasureTopology(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
 
 
 @dataclass

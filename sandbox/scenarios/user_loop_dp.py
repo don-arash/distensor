@@ -4,7 +4,7 @@ Demonstrates how a user who has `pip install distensor` would integrate
 disTensor into their own training workflow using Data Parallelism.
 
 This scenario shows both API styles:
-1. High-level API: Using ds.init() and Trainer.fit()
+1. High-level API: Using ds.init() and Trainer.run()
 2. Explicit API: Manual train_step() loop for fine-grained control
 
 Config: ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1)
@@ -78,7 +78,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     This demonstrates the recommended pattern for most users:
     - Initialize disTensor with ds.init()
     - Create model/optimizer and wrap with Distributed* classes
-    - Use Trainer.fit() for automatic training loop
+    - Use Trainer.run() for automatic training loop
 
     Args:
         hub_endpoint: Hub gRPC endpoint (e.g., "coordinator:50051").
@@ -181,7 +181,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
         gradient_accumulation_steps=1,
     )
 
-    result = trainer.fit(loader, epochs=5)
+    result = trainer.run(loader, epochs=5)
 
     logger.info(
         f"High-level training complete: "

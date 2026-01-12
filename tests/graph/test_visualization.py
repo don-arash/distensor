@@ -65,10 +65,12 @@ class GenerateGraphDotTest(absltest.TestCase):
         analyzer = GraphAnalyzer(model)
         analyzed = analyzer.analyze()
 
-        tp_spec = ShardingSpec.from_dict({
-            "0.weight": Shard(dim=0),
-            "2.weight": Shard(dim=1),
-        })
+        tp_spec = ShardingSpec.from_dict(
+            {
+                "0.weight": Shard(dim=0),
+                "2.weight": Shard(dim=1),
+            }
+        )
 
         dot = generate_graph_dot(analyzed, tp_spec=tp_spec)
 

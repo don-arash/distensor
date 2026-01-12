@@ -337,7 +337,7 @@ def visualize_comm_pattern(
     mer_lines: list[str] = [
         "```mermaid",
         "flowchart LR",
-        f'  %% DP={dp} TP={tp} PP={pp} workers={topology.num_workers}',
+        f"  %% DP={dp} TP={tp} PP={pp} workers={topology.num_workers}",
     ]
 
     if explicit:
@@ -469,4 +469,3 @@ def visualize_comm_pattern(
     dot = "\n".join(dot_lines)
 
     return CommPatternVisualization(ascii=ascii, mermaid=mermaid, dot=dot)
-

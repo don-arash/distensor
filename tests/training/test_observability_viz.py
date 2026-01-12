@@ -8,7 +8,9 @@ from distensor.training.plan import PPBoundarySemantics
 
 
 def test_visualize_comm_pattern_contains_pp_links_and_collectives() -> None:
-    cfg = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -26,7 +28,9 @@ def test_visualize_comm_pattern_contains_pp_links_and_collectives() -> None:
 
 
 def test_visualize_comm_pattern_includes_layer_aware_tp_annotations() -> None:
-    cfg = ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -55,7 +59,9 @@ def test_visualize_comm_pattern_includes_layer_aware_tp_annotations() -> None:
 
 def test_visualize_comm_pattern_pp_boundary_semantics_tp_sharded() -> None:
     """Test that TP_SHARDED semantics produces correct edge labels."""
-    cfg = ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -78,7 +84,9 @@ def test_visualize_comm_pattern_pp_boundary_semantics_tp_sharded() -> None:
 
 def test_visualize_comm_pattern_pp_boundary_semantics_replicated() -> None:
     """Test that REPLICATED semantics produces correct edge labels."""
-    cfg = ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -102,7 +110,9 @@ def test_visualize_comm_pattern_pp_boundary_semantics_replicated() -> None:
 def test_visualize_comm_pattern_pp_boundary_semantics_default() -> None:
     """Test that default semantics is TP_SHARDED when TP>1, REPLICATED when TP=1."""
     # TP > 1 -> default is TP_SHARDED
-    cfg_tp = ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg_tp = ParallelConfig(
+        data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids_tp = [f"w{i}" for i in range(cfg_tp.total_workers)]
     topo_tp = WorkerTopology.from_worker_ids(worker_ids_tp, cfg_tp)
 
@@ -110,7 +120,9 @@ def test_visualize_comm_pattern_pp_boundary_semantics_default() -> None:
     assert "acts(tp_sharded)" in viz_tp.mermaid
 
     # TP = 1 -> default is REPLICATED
-    cfg_no_tp = ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=2, sequence_parallel=1)
+    cfg_no_tp = ParallelConfig(
+        data_parallel=2, tensor_parallel=1, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids_no_tp = [f"w{i}" for i in range(cfg_no_tp.total_workers)]
     topo_no_tp = WorkerTopology.from_worker_ids(worker_ids_no_tp, cfg_no_tp)
 
@@ -120,7 +132,9 @@ def test_visualize_comm_pattern_pp_boundary_semantics_default() -> None:
 
 def test_visualize_comm_pattern_dot_structure() -> None:
     """Test DOT output has correct structure (nodes, edges, directives)."""
-    cfg = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -146,7 +160,9 @@ def test_visualize_comm_pattern_dot_structure() -> None:
 
 def test_visualize_comm_pattern_dot_explicit_workers() -> None:
     """Test DOT output includes explicit worker nodes when under threshold."""
-    cfg = ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=1, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"worker-{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -158,7 +174,9 @@ def test_visualize_comm_pattern_dot_explicit_workers() -> None:
 
 def test_visualize_comm_pattern_dot_grouped_view() -> None:
     """Test DOT output falls back to grouped view when too many workers."""
-    cfg = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1)
+    cfg = ParallelConfig(
+        data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=1
+    )
     worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
     topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
@@ -167,4 +185,3 @@ def test_visualize_comm_pattern_dot_grouped_view() -> None:
 
     # Should have grouped view indicator
     assert "Grouped" in viz.dot or "too many workers" in viz.dot
-

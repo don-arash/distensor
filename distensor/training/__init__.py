@@ -34,7 +34,7 @@ Example:
     ...     optimizer=optimizer,
     ...     hub_endpoint="localhost:50051",
     ... )
-    >>> result = trainer.fit(loader, epochs=10)
+    >>> result = trainer.run(loader, epochs=10)
 
     Low-level step-by-step training:
 

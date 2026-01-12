@@ -100,7 +100,7 @@ make sandbox-scenario SCENARIO=dp_tp_pp
 ### User Integration Scenarios
 
 These scenarios demonstrate how end-users integrate disTensor into their training workflows.
-They show **both API styles**: high-level (`ds.init()` + `Trainer.fit()`) and explicit
+They show **both API styles**: high-level (`ds.init()` + `Trainer.run()`) and explicit
 (`train_step()` loop for fine control).
 
 #### user_loop_dp: User Training Loop with Data Parallel

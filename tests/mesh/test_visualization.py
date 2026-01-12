@@ -559,14 +559,14 @@ class GenerateExecutionSequenceDotTest(absltest.TestCase):
         worker_ids = [f"w{i}" for i in range(cfg.total_workers)]
         topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
 
-        tp_spec = ShardingSpec.from_dict({
-            "layer0.weight": Shard(dim=1),  # Row-parallel -> AllReduce
-        })
+        tp_spec = ShardingSpec.from_dict(
+            {
+                "layer0.weight": Shard(dim=1),  # Row-parallel -> AllReduce
+            }
+        )
         stage_mapping = StageMapping.from_dict({0: ["layer0"]})
 
-        dot = generate_execution_sequence_dot(
-            topo, stage_mapping=stage_mapping, tp_spec=tp_spec
-        )
+        dot = generate_execution_sequence_dot(topo, stage_mapping=stage_mapping, tp_spec=tp_spec)
 
         self.assertIn("TP AllReduce", dot)
         self.assertIn("sum", dot.lower())

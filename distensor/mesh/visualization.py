@@ -129,8 +129,6 @@ class MeshTopologySnapshot:
         return self.bandwidth_matrix[i][j]
 
 
-
-
 def compute_node_burdens(
     topology: WorkerTopology,
     *,
@@ -501,7 +499,7 @@ def generate_mesh_dot(
                             if bw is not None and bw > 0 and bw != float("inf"):
                                 bws.append(bw)
                 if lats:
-                    label_parts.append(f"avg lat: {sum(lats)/len(lats):.1f}ms")
+                    label_parts.append(f"avg lat: {sum(lats) / len(lats):.1f}ms")
                 if bws:
                     label_parts.append(f"min bw: {min(bws):.1f}Gbps")
 
@@ -540,7 +538,7 @@ def generate_mesh_dot(
                             if bw is not None and bw > 0 and bw != float("inf"):
                                 bws.append(bw)
                 if lats:
-                    label_parts.append(f"avg lat: {sum(lats)/len(lats):.1f}ms")
+                    label_parts.append(f"avg lat: {sum(lats) / len(lats):.1f}ms")
                 if bws:
                     label_parts.append(f"min bw: {min(bws):.1f}Gbps")
 
@@ -553,11 +551,11 @@ def generate_mesh_dot(
 
     # Legend
     lines.append("  // Legend")
-    lines.append('  subgraph cluster_legend {')
+    lines.append("  subgraph cluster_legend {")
     lines.append('    label="Legend";')
     lines.append("    style=solid;")
     lines.append("    color=black;")
-    lines.append('    rankdir=TB;')
+    lines.append("    rankdir=TB;")
     lines.append("")
     lines.append('    legend_worker [shape=box, label="Worker node\\n(dp,tp,pp coords)"];')
     if show_neighbors:
@@ -566,26 +564,25 @@ def generate_mesh_dot(
             'DP/TP are rings (wrap)\\nPP is linear (no wrap)"];'
         )
     if pp > 1:
-        lines.append(
-            '    legend_pp_fwd [shape=plaintext, label="→ PP fwd: activations"];'
-        )
-        lines.append(
-            '    legend_pp_bwd [shape=plaintext, label="⇢ PP bwd: gradients (dashed)"];'
-        )
+        lines.append('    legend_pp_fwd [shape=plaintext, label="→ PP fwd: activations"];')
+        lines.append('    legend_pp_bwd [shape=plaintext, label="⇢ PP bwd: gradients (dashed)"];')
     if tp > 1:
         lines.append(
             '    legend_tp [shape=ellipse, label="TP collective\\n(blue, symmetric)", '
             'fillcolor="#E6F3FF", style=filled];'
         )
-        lines.append('    legend_tp_note [shape=plaintext, label='
-                     '"AllReduce(SUM): row-par layers\\nAllGather: col-par layers"];')
+        lines.append(
+            "    legend_tp_note [shape=plaintext, label="
+            '"AllReduce(SUM): row-par layers\\nAllGather: col-par layers"];'
+        )
     if dp > 1:
         lines.append(
             '    legend_dp [shape=ellipse, label="DP collective\\n(green, symmetric)", '
             'fillcolor="#E6FFE6", style=filled];'
         )
-        lines.append('    legend_dp_note [shape=plaintext, label='
-                     '"AllReduce(SUM) grads\\nthen ÷DP for avg"];')
+        lines.append(
+            '    legend_dp_note [shape=plaintext, label="AllReduce(SUM) grads\\nthen ÷DP for avg"];'
+        )
     lines.append("  }")
     lines.append("")
 
@@ -680,19 +677,19 @@ def generate_execution_sequence_dot(
         "  node [fontsize=10];",
         "  edge [fontsize=9];",
         "  compound=true;",
-        f'  label="Execution Sequence (DP={dp} TP={tp} PP={pp})\\n'
-        f'Forward Pass → Backward Pass";',
+        f'  label="Execution Sequence (DP={dp} TP={tp} PP={pp})\\nForward Pass → Backward Pass";',
         "  labelloc=t;",
         "",
     ]
 
     # Legend
     lines.append("  // Legend")
-    lines.append('  subgraph cluster_legend {')
+    lines.append("  subgraph cluster_legend {")
     lines.append('    label="Legend - Collective Operations";')
     lines.append("    style=solid;")
-    lines.append('    legend_op [shape=box, label="Layer/Op execution", '
-                 'fillcolor="#E8E8E8", style=filled];')
+    lines.append(
+        '    legend_op [shape=box, label="Layer/Op execution", fillcolor="#E8E8E8", style=filled];'
+    )
     lines.append(
         '    legend_ar [shape=diamond, label="TP AllReduce(SUM)\\n'
         'after row-parallel layer\\nall TP ranks sum partials", '
@@ -720,7 +717,7 @@ def generate_execution_sequence_dot(
     prev_stage_end_nodes: list[str] = []
 
     for stage_id in range(pp):
-        lines.append(f'  subgraph cluster_stage{stage_id}_fwd {{')
+        lines.append(f"  subgraph cluster_stage{stage_id}_fwd {{")
         lines.append(f'    label="PP Stage {stage_id} - Forward Pass";')
         lines.append("    style=rounded;")
         lines.append('    color="#4A90D9";')
@@ -775,7 +772,7 @@ def generate_execution_sequence_dot(
                 if layer == mod:
                     ar_nid = f"s{stage_id}_ar{stage_node_id}"
                     lines.append(
-                        f'    {ar_nid} [shape=diamond, '
+                        f"    {ar_nid} [shape=diamond, "
                         f'label="TP AllReduce(SUM)\\nall {tp} TP ranks\\nsum partial outputs", '
                         'fillcolor="#FFD700", style=filled];'
                     )
@@ -788,7 +785,7 @@ def generate_execution_sequence_dot(
                 if layer == mod:
                     ag_nid = f"s{stage_id}_ag{stage_node_id}"
                     lines.append(
-                        f'    {ag_nid} [shape=diamond, '
+                        f"    {ag_nid} [shape=diamond, "
                         f'label="TP AllGather\\nall {tp} TP ranks\\nconcat output shards", '
                         'fillcolor="#98FB98", style=filled];'
                     )
@@ -818,14 +815,13 @@ def generate_execution_sequence_dot(
         if prev_stage_end_nodes:
             for prev_node in prev_stage_end_nodes:
                 lines.append(
-                    f'  {prev_node} -> {input_nid} [style=bold, color=blue, '
-                    f'label="PP transfer"];'
+                    f'  {prev_node} -> {input_nid} [style=bold, color=blue, label="PP transfer"];'
                 )
 
         prev_stage_end_nodes = [output_nid]
 
     # Add backward pass info
-    lines.append('  subgraph cluster_backward {')
+    lines.append("  subgraph cluster_backward {")
     lines.append('    label="Backward Pass";')
     lines.append("    style=rounded;")
     lines.append('    color="#E74C3C";')
@@ -848,8 +844,7 @@ def generate_execution_sequence_dot(
         lines.append("    bwd_dp_sync -> bwd_update;")
     else:
         lines.append(
-            '    bwd_update [shape=box, label="Update weights", '
-            'fillcolor="#E8E8E8", style=filled];'
+            '    bwd_update [shape=box, label="Update weights", fillcolor="#E8E8E8", style=filled];'
         )
         lines.append("    bwd_compute -> bwd_update;")
 

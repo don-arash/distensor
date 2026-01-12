@@ -416,7 +416,7 @@ trainer = Trainer(
     optimizer=dist_optimizer,
     hub_endpoint="coordinator:50051",
 )
-result = trainer.fit(loader, epochs=10)
+result = trainer.run(loader, epochs=10)
 
 # Explicit API with custom loss
 loss_config = LossConfig(label_smoothing=0.1)
@@ -450,7 +450,7 @@ worker_topology = topology_from_assignment(hub_assignment)
 
 ## Usage Examples
 
-### High-Level API (`Trainer.fit`)
+### High-Level API (`Trainer.run`)
 
 ```python
 from distensor.training import Trainer
@@ -463,7 +463,7 @@ trainer = Trainer(
     gradient_accumulation_steps=4,
 )
 
-result = trainer.fit(data_loader, epochs=10)
+result = trainer.run(data_loader, epochs=10)
 print(f"Final loss: {result.final_loss:.4f}")
 ```
 

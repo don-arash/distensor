@@ -37,7 +37,6 @@ def meta() -> Iterator[torch.device]:
         >>>
         >>> with meta():
         ...     model = MyLargeTransformer()
-        ...
         >>> # model.parameters() are on meta device (no memory used)
     """
     meta_device = torch.device("meta")

@@ -80,6 +80,4 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
         final_loss = result.final_loss
         logger.info(f"Loss progression: {initial_loss:.4f} -> {final_loss:.4f}")
 
-    logger.info(
-        f"ZeRO-3 3D scenario complete: final_loss={result.final_loss:.4f}"
-    )
+    logger.info(f"ZeRO-3 3D scenario complete: final_loss={result.final_loss:.4f}")

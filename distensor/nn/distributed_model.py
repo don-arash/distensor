@@ -523,6 +523,7 @@ class DistributedModel:
         """String representation."""
         worker_ids = [f"w{i}" for i in range(self._parallel_config.total_workers)]
         topo = WorkerTopology.from_worker_ids(worker_ids, self._parallel_config)
-        viz = visualize_comm_pattern(topo, stage_mapping=self._stage_mapping,
-                                    tp_spec=self._tensor_parallel_spec)
+        viz = visualize_comm_pattern(
+            topo, stage_mapping=self._stage_mapping, tp_spec=self._tensor_parallel_spec
+        )
         return viz.ascii
