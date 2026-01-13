@@ -42,8 +42,12 @@ services:
       retries: 5
       start_period: 15s
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   # ==========================================================================
   # Cloud API (HTTP for dashboards)
@@ -65,8 +69,32 @@ services:
       - OBJECT_STORAGE_URL=${OBJECT_STORAGE_URL:-http://minio:9000}
       - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # ==========================================================================
+  # Database migrations (runs once, required for hub/api)
+  # ==========================================================================
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    container_name: distensor_migrate
+    networks:
+      - cloud_net
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    command: ["sh", "-c", "cd /app/distensor/cloud/db && alembic upgrade head"]
 
   # ==========================================================================
   # Infrastructure (from parent docker-compose.cloud.yml)
@@ -371,8 +399,5 @@ volumes:
 networks:
   mesh_net:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.29.0.0/16
   cloud_net:
     driver: bridge

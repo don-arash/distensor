@@ -13,6 +13,15 @@ import docker
 if TYPE_CHECKING:
     from docker.models.containers import Container
 
+CLOUD_COMPOSE_FILE = Path(__file__).parent / "docker-compose.cloud.yml"
+API_PORT = 8000
+LOCAL_COORDINATOR_PORT = 50051
+COORDINATOR_PORT = 50051
+
+LOCALHOST_COORDINATOR_URL = f"localhost:{LOCAL_COORDINATOR_PORT}"
+LOCALHOST_API_URL = f"http://localhost:{API_PORT}"
+CLOUD_COORDINATOR_URL = f"hub.distensor.com:{COORDINATOR_PORT}"
+CLOUD_API_URL = f"https://api.distensor.com:{API_PORT}"
 
 @dataclass
 class HarnessConfig:
@@ -49,7 +58,7 @@ class HarnessConfig:
     def __post_init__(self) -> None:
         """Auto-configure compose file for cloud mode."""
         if self.cloud_mode and "cloud" not in str(self.compose_file):
-            self.compose_file = Path(__file__).parent / "docker-compose.cloud.yml"
+            self.compose_file = CLOUD_COMPOSE_FILE
 
 
 class MeshHarness:
@@ -149,7 +158,7 @@ class MeshHarness:
 
     def api_endpoint(self) -> str:
         """Get the Cloud API HTTP endpoint (cloud mode only)."""
-        return f"http://localhost:{self._config.api_port}"
+        return CLOUD_API_URL if self._config.cloud_mode else LOCALHOST_API_URL
 
     def wait_ready(self, timeout: float | None = None) -> bool:
         timeout = timeout or self._config.startup_timeout
