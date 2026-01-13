@@ -1,0 +1,24 @@
+{
+  "name": "distensor-ui",
+  "private": true,
+  "version": "1.0.0",
+  "description": "disTensor Cloud UI - Dashboards and Provider App",
+  "scripts": {
+    "dev": "pnpm --filter './apps/*' run dev",
+    "dev:admin": "pnpm --filter @distensor/admin-dashboard run dev",
+    "dev:trainer": "pnpm --filter @distensor/trainer-dashboard run dev",
+    "dev:provider": "pnpm --filter @distensor/provider-app run dev",
+    "build": "pnpm --filter './apps/*' run build",
+    "lint": "pnpm --filter './apps/*' --filter './packages/*' run lint",
+    "typecheck": "pnpm --filter './apps/*' --filter './packages/*' run typecheck",
+    "generate-client": "pnpm --filter @distensor/api-client run generate",
+    "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  }
+}

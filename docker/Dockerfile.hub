@@ -1,0 +1,23 @@
+# Dockerfile for disTensor Hub (gRPC control plane)
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+COPY pyproject.toml .
+RUN pip install --no-cache-dir uv && \
+    uv pip install --system ".[cloud]"
+
+# Copy source code
+COPY distensor/ distensor/
+
+# Run migrations and start hub
+CMD ["sh", "-c", "python -m distensor.hub"]
+
+EXPOSE 50051 9091

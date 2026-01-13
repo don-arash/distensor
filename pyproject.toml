@@ -58,9 +58,16 @@ cloud = [
     "uvicorn>=0.27",       # ASGI server
     "sqlalchemy>=2.0",     # Database ORM
     "alembic>=1.13",       # Database migrations
+    "asyncpg>=0.29",       # Async Postgres driver
+    "psycopg2-binary>=2.9",  # Sync Postgres driver (for Alembic)
+    "redis>=5.0",          # Redis client
     "prometheus-client>=0.19",  # Metrics
     "opentelemetry-api>=1.22",  # Tracing
     "opentelemetry-sdk>=1.22",
+    "pydantic>=2.0",       # Data validation (FastAPI dependency)
+    "pydantic-settings>=2.0",  # Settings management
+    "python-multipart>=0.0.6",  # Form data support
+    "websockets>=12.0",    # WebSocket support
 ]
 
 # Local dev/testing/linting

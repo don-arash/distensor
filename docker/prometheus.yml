@@ -1,0 +1,22 @@
+# Prometheus configuration for disTensor cloud
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Hub metrics
+  - job_name: 'distensor-hub'
+    static_configs:
+      - targets: ['hub:9091']
+    metrics_path: /metrics
+
+  # API metrics (if enabled)
+  - job_name: 'distensor-api'
+    static_configs:
+      - targets: ['api:8000']
+    metrics_path: /metrics
+
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']

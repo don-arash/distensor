@@ -1,0 +1,406 @@
+"""Run service for disTensor cloud.
+
+Manages training run lifecycle.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from distensor.cloud.db.models import Run, RunStatus
+
+if TYPE_CHECKING:
+    from distensor.cloud.cache.redis_client import RedisClient
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class RunConfig:
+    """Configuration for a training run."""
+
+    total_steps: int = 0
+    parallel_config: dict | None = None
+    required_distensor_version: str = ""
+    required_protocol_version: int = 0
+    metadata: dict | None = None
+
+
+@dataclass
+class RunFilters:
+    """Filters for listing runs."""
+
+    statuses: list[str] | None = None
+    created_after: datetime | None = None
+    created_before: datetime | None = None
+    limit: int = 100
+    offset: int = 0
+
+
+@dataclass
+class RunInfo:
+    """Run information for API responses."""
+
+    id: str
+    user_id: str
+    status: str
+    current_step: int
+    total_steps: int
+    progress: float
+    error_message: str
+    checkpoint_uri: str | None
+    logs_uri: str | None
+    parallel_config: dict
+    created_at: float
+    started_at: float | None
+    completed_at: float | None
+    metadata: dict
+
+
+class RunService:
+    """Service for training run lifecycle management.
+
+    Handles run creation, status updates, progress tracking, and multi-tenant access.
+    """
+
+    def __init__(
+        self,
+        session: Session,
+        redis: RedisClient | None = None,
+    ) -> None:
+        """Initialize the run service.
+
+        Args:
+            session: Database session.
+            redis: Optional Redis client for events.
+        """
+        self._session = session
+        self._redis = redis
+
+    def create_run(self, user_id: str, config: RunConfig) -> RunInfo:
+        """Create a new training run.
+
+        Args:
+            user_id: User ID (trainer).
+            config: Run configuration.
+
+        Returns:
+            RunInfo for the created run.
+        """
+        user_uuid = uuid.UUID(user_id)
+
+        run = Run(
+            user_id=user_uuid,
+            total_steps=config.total_steps,
+            parallel_config=config.parallel_config or {},
+            required_distensor_version=config.required_distensor_version,
+            required_protocol_version=config.required_protocol_version,
+            metadata_=config.metadata or {},
+            status=RunStatus.PENDING,
+        )
+
+        self._session.add(run)
+        self._session.flush()
+
+        logger.info(f"Created run {run.id} for user {user_id}")
+
+        # Publish event
+        if self._redis:
+            self._redis.publish_run_event(
+                str(run.id),
+                "created",
+                {"status": "PENDING"},
+            )
+
+        return self._to_run_info(run)
+
+    def get_run(self, run_id: str, user_id: str | None = None) -> RunInfo | None:
+        """Get a run by ID.
+
+        Args:
+            run_id: Run ID.
+            user_id: Optional user ID for access control.
+
+        Returns:
+            RunInfo or None if not found/unauthorized.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+        except ValueError:
+            return None
+
+        stmt = select(Run).where(Run.id == run_uuid)
+
+        # Multi-tenant access control
+        if user_id:
+            user_uuid = uuid.UUID(user_id)
+            stmt = stmt.where(Run.user_id == user_uuid)
+
+        run = self._session.execute(stmt).scalar_one_or_none()
+
+        if not run:
+            return None
+
+        return self._to_run_info(run)
+
+    def list_runs(
+        self,
+        user_id: str,
+        filters: RunFilters | None = None,
+    ) -> list[RunInfo]:
+        """List runs for a user.
+
+        Args:
+            user_id: User ID.
+            filters: Optional filters.
+
+        Returns:
+            List of runs.
+        """
+        user_uuid = uuid.UUID(user_id)
+        filters = filters or RunFilters()
+
+        stmt = select(Run).where(Run.user_id == user_uuid)
+
+        if filters.statuses:
+            status_enums = [RunStatus[s.upper()] for s in filters.statuses]
+            stmt = stmt.where(Run.status.in_(status_enums))
+        if filters.created_after:
+            stmt = stmt.where(Run.created_at >= filters.created_after)
+        if filters.created_before:
+            stmt = stmt.where(Run.created_at <= filters.created_before)
+
+        stmt = stmt.order_by(Run.created_at.desc())
+        stmt = stmt.offset(filters.offset).limit(filters.limit)
+
+        runs = self._session.execute(stmt).scalars().all()
+        return [self._to_run_info(r) for r in runs]
+
+    def update_status(
+        self,
+        run_id: str,
+        status: str,
+        error_message: str = "",
+    ) -> bool:
+        """Update run status.
+
+        Args:
+            run_id: Run ID.
+            status: New status (e.g., "RUNNING", "COMPLETED").
+            error_message: Optional error message.
+
+        Returns:
+            True if updated.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+            new_status = RunStatus[status.upper()]
+        except (ValueError, KeyError):
+            return False
+
+        stmt = select(Run).where(Run.id == run_uuid)
+        run = self._session.execute(stmt).scalar_one_or_none()
+
+        if not run:
+            return False
+
+        old_status = run.status
+        run.status = new_status
+        run.error_message = error_message
+
+        now = datetime.now(timezone.utc)
+
+        if new_status == RunStatus.RUNNING and run.started_at is None:
+            run.started_at = now
+        elif new_status in (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED):
+            run.completed_at = now
+
+        self._session.flush()
+
+        logger.info(f"Run {run_id} status: {old_status.name} -> {new_status.name}")
+
+        # Publish event
+        if self._redis:
+            self._redis.publish_run_event(
+                run_id,
+                "status_change",
+                {
+                    "old_status": old_status.name,
+                    "new_status": new_status.name,
+                    "error_message": error_message,
+                },
+            )
+
+        return True
+
+    def update_progress(
+        self,
+        run_id: str,
+        step: int,
+        checkpoint_uri: str | None = None,
+    ) -> bool:
+        """Update run progress.
+
+        Args:
+            run_id: Run ID.
+            step: Current training step.
+            checkpoint_uri: Optional latest checkpoint URI.
+
+        Returns:
+            True if updated.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+        except ValueError:
+            return False
+
+        stmt = select(Run).where(Run.id == run_uuid)
+        run = self._session.execute(stmt).scalar_one_or_none()
+
+        if not run:
+            return False
+
+        run.current_step = step
+        if checkpoint_uri:
+            run.checkpoint_uri = checkpoint_uri
+
+        self._session.flush()
+
+        # Publish event
+        if self._redis:
+            self._redis.publish_run_event(
+                run_id,
+                "progress",
+                {
+                    "step": step,
+                    "total_steps": run.total_steps,
+                    "progress": run.progress,
+                    "checkpoint_uri": checkpoint_uri,
+                },
+            )
+
+        return True
+
+    def set_checkpoint_uri(self, run_id: str, uri: str) -> bool:
+        """Set the latest checkpoint URI.
+
+        Args:
+            run_id: Run ID.
+            uri: Checkpoint URI.
+
+        Returns:
+            True if updated.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+        except ValueError:
+            return False
+
+        stmt = select(Run).where(Run.id == run_uuid)
+        run = self._session.execute(stmt).scalar_one_or_none()
+
+        if not run:
+            return False
+
+        run.checkpoint_uri = uri
+        self._session.flush()
+        return True
+
+    def set_logs_uri(self, run_id: str, uri: str) -> bool:
+        """Set the logs URI.
+
+        Args:
+            run_id: Run ID.
+            uri: Logs URI.
+
+        Returns:
+            True if updated.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+        except ValueError:
+            return False
+
+        stmt = select(Run).where(Run.id == run_uuid)
+        run = self._session.execute(stmt).scalar_one_or_none()
+
+        if not run:
+            return False
+
+        run.logs_uri = uri
+        self._session.flush()
+        return True
+
+    def cancel_run(self, run_id: str, user_id: str) -> bool:
+        """Cancel a run.
+
+        Args:
+            run_id: Run ID.
+            user_id: User ID (for access control).
+
+        Returns:
+            True if cancelled.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+            user_uuid = uuid.UUID(user_id)
+        except ValueError:
+            return False
+
+        stmt = select(Run).where(
+            Run.id == run_uuid,
+            Run.user_id == user_uuid,
+            Run.status.in_([RunStatus.PENDING, RunStatus.QUEUED, RunStatus.RUNNING]),
+        )
+        run = self._session.execute(stmt).scalar_one_or_none()
+
+        if not run:
+            return False
+
+        run.status = RunStatus.CANCELLED
+        run.completed_at = datetime.now(timezone.utc)
+        self._session.flush()
+
+        logger.info(f"Cancelled run {run_id}")
+
+        if self._redis:
+            self._redis.publish_run_event(
+                run_id,
+                "cancelled",
+                {"user_id": user_id},
+            )
+
+        return True
+
+    def _to_run_info(self, run: Run) -> RunInfo:
+        """Convert Run model to RunInfo.
+
+        Args:
+            run: Run model.
+
+        Returns:
+            RunInfo.
+        """
+        return RunInfo(
+            id=str(run.id),
+            user_id=str(run.user_id),
+            status=run.status.name,
+            current_step=run.current_step,
+            total_steps=run.total_steps,
+            progress=run.progress,
+            error_message=run.error_message,
+            checkpoint_uri=run.checkpoint_uri,
+            logs_uri=run.logs_uri,
+            parallel_config=run.parallel_config or {},
+            created_at=run.created_at.timestamp() if run.created_at else 0,
+            started_at=run.started_at.timestamp() if run.started_at else None,
+            completed_at=run.completed_at.timestamp() if run.completed_at else None,
+            metadata=run.metadata_ or {},
+        )

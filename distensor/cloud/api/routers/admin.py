@@ -1,0 +1,232 @@
+"""Admin API router."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import func, select
+
+from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
+from distensor.cloud.api.schemas import (
+    AdminWorkerListResponse,
+    AdminWorkerResponse,
+    ProviderListResponse,
+    ProviderResponse,
+)
+from distensor.cloud.db.models import Provider, Worker
+
+router = APIRouter()
+
+
+@router.get("/providers", response_model=ProviderListResponse)
+async def list_providers(
+    auth: RequireAdmin,
+    db: DBSession,
+    active_only: bool = Query(default=True),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> ProviderListResponse:
+    """List all providers (admin only)."""
+    stmt = select(Provider)
+    if active_only:
+        stmt = stmt.where(Provider.is_active == True)  # noqa: E712
+    stmt = stmt.offset(offset).limit(limit)
+
+    providers = db.execute(stmt).scalars().all()
+
+    # Get worker counts
+    items = []
+    for p in providers:
+        worker_count = db.execute(
+            select(func.count(Worker.id)).where(
+                Worker.provider_id == p.id,
+                Worker.is_active == True,  # noqa: E712
+            )
+        ).scalar()
+        items.append(
+            ProviderResponse(
+                id=str(p.id),
+                email=p.email,
+                name=p.name,
+                is_active=p.is_active,
+                trust_score=p.trust_score,
+                worker_count=worker_count or 0,
+                created_at=p.created_at,
+            )
+        )
+
+    total = db.execute(select(func.count(Provider.id))).scalar()
+    return ProviderListResponse(items=items, total=total or 0)
+
+
+@router.get("/workers", response_model=AdminWorkerListResponse)
+async def list_all_workers(
+    auth: RequireAdmin,
+    db: DBSession,
+    active_only: bool = Query(default=True),
+    compute_backend: str | None = Query(default=None),
+    region: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> AdminWorkerListResponse:
+    """List all workers (admin only)."""
+    stmt = select(Worker)
+    if active_only:
+        stmt = stmt.where(Worker.is_active == True)  # noqa: E712
+    if compute_backend:
+        stmt = stmt.where(Worker.compute_backend == compute_backend)
+    if region:
+        stmt = stmt.where(Worker.region == region)
+    stmt = stmt.offset(offset).limit(limit)
+
+    workers = db.execute(stmt).scalars().all()
+
+    items = []
+    for w in workers:
+        provider = db.execute(
+            select(Provider).where(Provider.id == w.provider_id)
+        ).scalar_one_or_none()
+        items.append(
+            AdminWorkerResponse(
+                id=str(w.id),
+                node_id=w.node_id,
+                provider_id=str(w.provider_id),
+                provider_email=provider.email if provider else "unknown",
+                endpoint=w.endpoint,
+                gpu_type=w.gpu_type,
+                compute_backend=w.compute_backend,
+                region=w.region,
+                status=w.status,
+                trust_score=w.trust_score,
+                distensor_version=w.distensor_version,
+                is_active=w.is_active,
+                created_at=w.created_at,
+            )
+        )
+
+    total = db.execute(select(func.count(Worker.id))).scalar()
+    return AdminWorkerListResponse(items=items, total=total or 0)
+
+
+@router.post("/workers/{node_id}/revoke")
+async def revoke_worker(
+    node_id: str,
+    auth: RequireAdmin,
+    worker_svc: WorkerRegistrySvc,
+) -> dict:
+    """Revoke a worker identity (admin only)."""
+    success = worker_svc.unregister_worker(node_id)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Worker not found",
+        )
+    return {"status": "revoked", "node_id": node_id}
+
+
+@router.post("/providers/{provider_id}/suspend")
+async def suspend_provider(
+    provider_id: str,
+    auth: RequireAdmin,
+    db: DBSession,
+) -> dict:
+    """Suspend a provider (admin only)."""
+    try:
+        provider_uuid = uuid.UUID(provider_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid provider ID",
+        )
+
+    provider = db.execute(
+        select(Provider).where(Provider.id == provider_uuid)
+    ).scalar_one_or_none()
+
+    if not provider:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Provider not found",
+        )
+
+    provider.is_active = False
+
+    # Also deactivate all workers
+    workers = db.execute(
+        select(Worker).where(Worker.provider_id == provider_uuid)
+    ).scalars().all()
+
+    for w in workers:
+        w.is_active = False
+
+    db.flush()
+
+    return {
+        "status": "suspended",
+        "provider_id": provider_id,
+        "workers_deactivated": len(workers),
+    }
+
+
+@router.post("/providers/{provider_id}/activate")
+async def activate_provider(
+    provider_id: str,
+    auth: RequireAdmin,
+    db: DBSession,
+) -> dict:
+    """Activate a provider (admin only)."""
+    try:
+        provider_uuid = uuid.UUID(provider_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid provider ID",
+        )
+
+    provider = db.execute(
+        select(Provider).where(Provider.id == provider_uuid)
+    ).scalar_one_or_none()
+
+    if not provider:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Provider not found",
+        )
+
+    provider.is_active = True
+    db.flush()
+
+    return {"status": "activated", "provider_id": provider_id}
+
+
+@router.get("/runs/{run_id}/audit")
+async def export_audit_trail(
+    run_id: str,
+    auth: RequireAdmin,
+    accounting_svc: AccountingSvc,
+) -> dict:
+    """Export complete audit trail for a run (admin only)."""
+    events = accounting_svc.export_audit_trail(run_id)
+    return {
+        "run_id": run_id,
+        "events": events,
+        "total": len(events),
+    }
+
+
+@router.post("/workers/{node_id}/trust-score")
+async def update_trust_score(
+    node_id: str,
+    delta: float,
+    auth: RequireAdmin,
+    worker_svc: WorkerRegistrySvc,
+) -> dict:
+    """Update worker trust score (admin only)."""
+    new_score = worker_svc.update_trust_score(node_id, delta)
+    if new_score is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Worker not found",
+        )
+    return {"node_id": node_id, "trust_score": new_score}

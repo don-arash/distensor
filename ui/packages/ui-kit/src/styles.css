@@ -1,0 +1,4 @@
+/* Base Tailwind imports - apps should import this */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

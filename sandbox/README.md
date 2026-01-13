@@ -4,6 +4,8 @@ Docker-based distributed training sandbox using production `distensor` modules.
 
 ## Quick Start
 
+### Standalone Mode (no external dependencies)
+
 ```bash
 # Start all containers
 make sandbox-up
@@ -23,6 +25,58 @@ make sandbox-logs
 
 # Cleanup
 make sandbox-down
+```
+
+### Cloud Mode (with full control plane)
+
+Cloud mode runs the sandbox with the full cloud control plane including:
+- **PostgreSQL**: Persistent storage for runs, workers, allocations
+- **Redis**: Heartbeats, leases, pub/sub events
+- **MinIO**: S3-compatible checkpoint/log storage
+- **Cloud Hub**: Production gRPC control plane
+- **Cloud API**: HTTP API for dashboards
+
+```bash
+# Start sandbox with cloud infrastructure
+make sandbox-cloud-up
+
+# Run database migrations (first time only)
+make sandbox-cloud-migrate
+
+# Run scenarios against cloud hub
+make sandbox-cloud-scenario SCENARIO=dp_only
+
+# View logs
+make sandbox-cloud-logs
+
+# Cleanup
+make sandbox-cloud-down
+```
+
+#### Cloud Mode Endpoints
+
+| Service | Port | Description |
+|---------|------|-------------|
+| Hub (gRPC) | 50051 | Cloud control plane |
+| API (HTTP) | 8000 | Dashboard API, WebSocket |
+| Postgres | 5432 | Database |
+| Redis | 6379 | Cache, pub/sub |
+| MinIO | 9000 | Object storage |
+| MinIO Console | 9001 | MinIO web UI |
+
+#### Configuration
+
+Copy `sandbox/env.example` to `sandbox/.env` and customize:
+
+```bash
+# For local dev (default)
+DISTENSOR_ENV=dev
+
+# For staging (connect to remote staging)
+DISTENSOR_ENV=staging
+DISTENSOR_API_ENDPOINT=https://api.staging.distensor.io
+DISTENSOR_HUB_ENDPOINT=hub.staging.distensor.io:50051
+DISTENSOR_API_KEY=dst_your_api_key
 ```
 
 ## Architecture
@@ -346,12 +400,24 @@ with MeshHarness(config) as harness:
 
 ## Makefile Targets
 
+### Standalone Mode
+
 | Target | Description |
 |--------|-------------|
 | `make sandbox-up` | Start coordinator + 8 workers + runner |
 | `make sandbox-down` | Stop all containers and clean up volumes |
 | `make sandbox-logs` | Tail logs from all containers |
-| `make sandbox-scenario SCENARIO=X` | Run a scenario (see list below) |
+| `make sandbox-scenario SCENARIO=X` | Run a scenario |
+
+### Cloud Mode
+
+| Target | Description |
+|--------|-------------|
+| `make sandbox-cloud-up` | Start cloud hub + API + workers + infrastructure |
+| `make sandbox-cloud-down` | Stop all containers and clean up volumes |
+| `make sandbox-cloud-logs` | Tail logs from all containers |
+| `make sandbox-cloud-migrate` | Run database migrations |
+| `make sandbox-cloud-scenario SCENARIO=X` | Run a scenario against cloud hub |
 
 **Available Scenarios:**
 - `dp_only`, `tp_only`, `dp_tp_pp` — Internal scenarios using SandboxOrchestrator

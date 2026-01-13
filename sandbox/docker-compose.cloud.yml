@@ -1,0 +1,378 @@
+# Docker Compose for disTensor Sandbox with Cloud Control Plane
+# 8 workers connecting to the cloud hub (Postgres, Redis, MinIO-backed)
+#
+# Usage:
+#   # Start cloud infrastructure first
+#   docker compose -f docker-compose.cloud.yml up -d postgres redis minio minio-setup
+#
+#   # Then start sandbox with cloud mode
+#   docker compose -f sandbox/docker-compose.cloud.yml up -d
+#
+# Or use the Makefile:
+#   make cloud-up
+#   make sandbox-cloud-up
+
+services:
+  # ==========================================================================
+  # Cloud Hub (uses external cloud infrastructure)
+  # ==========================================================================
+
+  hub:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.hub
+    container_name: distensor_hub
+    ports:
+      - "50051:50051"
+      - "9091:9091"
+    networks:
+      - mesh_net
+      - cloud_net
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - OBJECT_STORAGE_URL=${OBJECT_STORAGE_URL:-http://minio:9000}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      - DISTENSOR_AUTH_ENABLED=${DISTENSOR_AUTH_ENABLED:-0}
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      - postgres
+      - redis
+
+  # ==========================================================================
+  # Cloud API (HTTP for dashboards)
+  # ==========================================================================
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    container_name: distensor_api
+    ports:
+      - "8000:8000"
+    networks:
+      - mesh_net
+      - cloud_net
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - OBJECT_STORAGE_URL=${OBJECT_STORAGE_URL:-http://minio:9000}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    depends_on:
+      - postgres
+      - redis
+
+  # ==========================================================================
+  # Infrastructure (from parent docker-compose.cloud.yml)
+  # ==========================================================================
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: distensor-postgres
+    environment:
+      POSTGRES_USER: distensor
+      POSTGRES_PASSWORD: distensor
+      POSTGRES_DB: distensor
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - cloud_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U distensor"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: distensor-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - cloud_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: distensor-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - cloud_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  minio-setup:
+    image: minio/mc:latest
+    container_name: distensor-minio-setup
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - cloud_net
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set minio http://minio:9000 minioadmin minioadmin;
+      mc mb --ignore-existing minio/checkpoints;
+      mc mb --ignore-existing minio/logs;
+      exit 0;
+      "
+
+  # ==========================================================================
+  # Runner (scenario execution container)
+  # ==========================================================================
+
+  runner:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_runner
+    networks:
+      - mesh_net
+    environment:
+      - DISTENSOR_HUB_ENDPOINT=hub:50051
+      - DISTENSOR_API_ENDPOINT=${DISTENSOR_API_ENDPOINT:-http://api:8000}
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_CHECKPOINT_DIR=/checkpoints
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+    command: ["sh", "-c", "echo 'Runner container ready' && sleep infinity"]
+
+  # ==========================================================================
+  # Workers (8 workers in 2x2x2 topology)
+  # ==========================================================================
+
+  worker_0:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_0
+    hostname: worker_0
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_0
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50060:50052"
+      - "50070:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_1:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_1
+    hostname: worker_1
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_1
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50061:50052"
+      - "50071:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_2:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_2
+    hostname: worker_2
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_2
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50062:50052"
+      - "50072:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_3:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_3
+    hostname: worker_3
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_3
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50063:50052"
+      - "50073:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_4:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_4
+    hostname: worker_4
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_4
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50064:50052"
+      - "50074:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_5:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_5
+    hostname: worker_5
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_5
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50065:50052"
+      - "50075:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_6:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_6
+    hostname: worker_6
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_6
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50066:50052"
+      - "50076:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  worker_7:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.worker
+    container_name: distensor_worker_7
+    hostname: worker_7
+    environment:
+      - COORDINATOR_ENDPOINT=hub:50051
+      - WORKER_ID=worker_7
+      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+    ports:
+      - "50067:50052"
+      - "50077:50053"
+    networks:
+      - mesh_net
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - sandbox_checkpoints:/checkpoints
+    depends_on:
+      hub:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  sandbox_checkpoints:
+
+networks:
+  mesh_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
+  cloud_net:
+    driver: bridge

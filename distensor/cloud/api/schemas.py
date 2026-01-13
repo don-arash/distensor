@@ -1,0 +1,261 @@
+"""Pydantic schemas for API request/response models."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+# ============================================================================
+# Common
+# ============================================================================
+
+
+class ErrorResponse(BaseModel):
+    """Standard error response."""
+
+    detail: str
+    code: str | None = None
+
+
+class PaginatedResponse(BaseModel):
+    """Paginated list response."""
+
+    items: list
+    total: int
+    limit: int
+    offset: int
+
+
+# ============================================================================
+# Runs
+# ============================================================================
+
+
+class RunCreate(BaseModel):
+    """Request to create a run."""
+
+    total_steps: int = Field(default=0, ge=0)
+    parallel_config: dict | None = None
+    metadata: dict | None = None
+
+
+class RunResponse(BaseModel):
+    """Run information."""
+
+    id: str
+    user_id: str
+    status: str
+    current_step: int
+    total_steps: int
+    progress: float
+    error_message: str
+    checkpoint_uri: str | None
+    logs_uri: str | None
+    parallel_config: dict
+    created_at: float
+    started_at: float | None
+    completed_at: float | None
+    metadata: dict
+
+
+class RunProgressUpdate(BaseModel):
+    """Request to update run progress."""
+
+    step: int = Field(ge=0)
+    checkpoint_uri: str | None = None
+
+
+class RunStatusUpdate(BaseModel):
+    """Request to update run status."""
+
+    status: str
+    error_message: str = ""
+
+
+class RunListResponse(BaseModel):
+    """List of runs."""
+
+    items: list[RunResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+# ============================================================================
+# Workers
+# ============================================================================
+
+
+class WorkerRegister(BaseModel):
+    """Request to register a worker."""
+
+    node_id: str
+    endpoint: str
+    p2p_endpoint: str = ""
+    gpu_type: str = "unknown"
+    gpu_memory_gb: float = 0.0
+    compute_backend: str = "cpu"
+    region: str = "unknown"
+    capabilities: dict | None = None
+    distensor_version: str = ""
+    protocol_version: int = 0
+
+
+class WorkerResponse(BaseModel):
+    """Worker information."""
+
+    id: str
+    node_id: str
+    provider_id: str
+    endpoint: str
+    p2p_endpoint: str
+    gpu_type: str
+    gpu_memory_gb: float
+    compute_backend: str
+    region: str
+    status: str
+    trust_score: float
+    distensor_version: str
+    is_alive: bool
+    capabilities: dict
+
+
+class WorkerListResponse(BaseModel):
+    """List of workers."""
+
+    items: list[WorkerResponse]
+    total: int
+
+
+# ============================================================================
+# Allocations
+# ============================================================================
+
+
+class AllocationRequest(BaseModel):
+    """Request for worker allocation."""
+
+    run_id: str
+    compute_backends: list[str] | None = None
+    min_gpu_memory_gb: float | None = None
+    regions: list[str] | None = None
+    min_trust_score: float = 0.5
+    worker_count: int = Field(default=1, ge=1)
+    lease_duration_seconds: int = Field(default=3600, ge=60)
+
+
+class AllocationResponse(BaseModel):
+    """Allocation information."""
+
+    id: str
+    run_id: str
+    worker_id: str
+    node_id: str
+    endpoint: str
+    p2p_endpoint: str
+    status: str
+    lease_expires_at: float
+    role: str
+    dp_rank: int
+    tp_rank: int
+    pp_rank: int
+
+
+class AllocationListResponse(BaseModel):
+    """List of allocations."""
+
+    items: list[AllocationResponse]
+    total: int
+
+
+# ============================================================================
+# Usage
+# ============================================================================
+
+
+class UsageEventCreate(BaseModel):
+    """Request to record a usage event."""
+
+    run_id: str
+    worker_id: str
+    event_type: str
+    duration_seconds: float = 0.0
+    steps_completed: int = 0
+    bytes_transferred: int = 0
+    worker_signature: str | None = None
+    metadata: dict | None = None
+
+
+class UsageSummaryResponse(BaseModel):
+    """Usage summary."""
+
+    run_id: str
+    total_duration_seconds: float
+    total_steps: int
+    total_bytes_transferred: int
+    worker_count: int
+    event_count: int
+
+
+class ProviderUsageResponse(BaseModel):
+    """Provider usage summary."""
+
+    provider_id: str
+    total_duration_seconds: float
+    total_steps: int
+    total_bytes_transferred: int
+    run_count: int
+    worker_count: int
+
+
+# ============================================================================
+# Admin
+# ============================================================================
+
+
+class ProviderResponse(BaseModel):
+    """Provider information."""
+
+    id: str
+    email: str
+    name: str
+    is_active: bool
+    trust_score: float
+    worker_count: int
+    created_at: datetime | None
+
+
+class ProviderListResponse(BaseModel):
+    """List of providers."""
+
+    items: list[ProviderResponse]
+    total: int
+
+
+class AdminWorkerResponse(BaseModel):
+    """Worker information for admin."""
+
+    id: str
+    node_id: str
+    provider_id: str
+    provider_email: str
+    endpoint: str
+    gpu_type: str
+    compute_backend: str
+    region: str
+    status: str
+    trust_score: float
+    distensor_version: str
+    is_active: bool
+    created_at: datetime | None
+
+
+class AdminWorkerListResponse(BaseModel):
+    """List of workers for admin."""
+
+    items: list[AdminWorkerResponse]
+    total: int
