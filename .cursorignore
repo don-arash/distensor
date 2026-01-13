@@ -7,4 +7,6 @@ uv.lock
 .distensor_cache/
 *_todo.md
 my_todo.md
-plan/*.md
+plan/v1/*.md
+plan/rework/*.md
+plan/thoughts/*.md

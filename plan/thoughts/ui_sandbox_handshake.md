@@ -1,5 +1,5 @@
 1. api and cloud must be cleaned up in terms of DB and schemas. constans
-    1.1 clear migration rules controlled throught make, or whateve.
+    1.1 clear migration rules controlled throught make, or whateve. (done).
 
 2. the sandbox can connect to both the ckoud api/either prod or dev
     2.1 or run with its own coordinator to add modules that dont need actual networking or auth to the cloud service
