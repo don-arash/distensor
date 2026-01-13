@@ -10,14 +10,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-COPY pyproject.toml .
+COPY pyproject.toml README.md ./
+COPY distensor/ distensor/
 RUN pip install --no-cache-dir uv && \
     uv pip install --system ".[cloud]"
 
-# Copy source code
-COPY distensor/ distensor/
+# Auth configuration (disabled by default for sandbox/local dev)
+ENV DISTENSOR_AUTH_ENABLED=0
+ENV DISTENSOR_API_KEY=
 
-# Run migrations and start hub
-CMD ["sh", "-c", "python -m distensor.hub"]
+# Start hub (optionally require API key auth)
+CMD python -m distensor.cloud.db.migrate --wait-timeout-seconds 90 && \
+    if [ "${DISTENSOR_AUTH_ENABLED}" = "1" ]; then \
+            python -m distensor.hub --port 50051; \
+        else \
+            python -m distensor.hub --port 50051 --no-auth; \
+        fi
 
 EXPOSE 50051 9091

@@ -10,14 +10,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-COPY pyproject.toml .
+COPY pyproject.toml README.md ./
+COPY distensor/ distensor/
 RUN pip install --no-cache-dir uv && \
     uv pip install --system ".[cloud]"
 
-# Copy source code
-COPY distensor/ distensor/
-
-# Run API server
-CMD ["python", "-m", "distensor.cloud.api.main", "--host", "0.0.0.0", "--port", "8000"]
+# Run migrations then start API server
+CMD ["sh", "-c", "python -m distensor.cloud.db.migrate --wait-timeout-seconds 90 && python -m distensor.cloud.api.main --host 0.0.0.0 --port 8000"]
 
 EXPOSE 8000
