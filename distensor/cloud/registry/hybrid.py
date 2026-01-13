@@ -1,0 +1,371 @@
+"""Hybrid node registry for production deployments.
+
+This registry combines Redis (fast, ephemeral) with Postgres (durable) for
+scalable worker management:
+
+- **Redis**: Active worker state (endpoint, status, heartbeat)
+  - O(1) lookups for millions of workers
+  - TTL-based automatic stale worker cleanup
+  - Index sets for fast filtering by region/backend/status
+
+- **Postgres**: Durable records (provider ownership, capabilities, trust)
+  - Provider→Worker relationships
+  - Trust scores and capability metadata
+  - Audit trail and billing data
+
+Flow:
+    RegisterNode → Redis (active state) + Postgres (durable record)
+    HeartbeatNode → Redis only (fast path)
+    GetWorker → Redis (active) joined with Postgres (provider info)
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+
+from distensor.cloud.db.models import Provider, Worker
+from distensor.hub.config import NodeInfo
+from distensor.hub.registry.base import NodeRegistryInterface
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from distensor.cloud.cache.redis_client import RedisClient
+
+logger = logging.getLogger(__name__)
+
+
+class HybridNodeRegistry(NodeRegistryInterface):
+    """Hybrid Redis + Postgres node registry for production.
+
+    Implements NodeRegistryInterface with Redis for hot path operations
+    and Postgres for durable state.
+    """
+
+    def __init__(
+        self,
+        session: Session,
+        redis: RedisClient,
+        stale_timeout: float = 30.0,
+        default_provider_id: uuid.UUID | None = None,
+    ) -> None:
+        """Initialize the hybrid registry.
+
+        Args:
+            session: SQLAlchemy database session.
+            redis: Redis client for active state.
+            stale_timeout: Seconds before a node is considered stale.
+            default_provider_id: Default provider for new registrations.
+        """
+        self._session = session
+        self._redis = redis
+        self._stale_timeout = int(stale_timeout)
+        self._default_provider_id = default_provider_id
+
+    def register(self, node_id: str, info: NodeInfo) -> None:
+        """Register a new node or update existing.
+
+        Writes to both Redis (active state) and Postgres (durable record).
+
+        Args:
+            node_id: Unique node identifier.
+            info: Node information.
+        """
+        now = datetime.now(timezone.utc)
+
+        # 1. Write to Redis (active state)
+        self._redis.set_worker(
+            node_id=node_id,
+            endpoint=info.endpoint,
+            p2p_endpoint=info.p2p_endpoint,
+            status=info.status,
+            region=info.region,
+            compute_backend=info.compute_backend,
+            gpu_type=info.gpu_type,
+            gpu_memory_gb=info.gpu_memory_gb,
+            distensor_version=info.distensor_version,
+            protocol_version=info.protocol_version,
+            heartbeat_ttl=self._stale_timeout,
+        )
+
+        # 2. Write to Postgres (durable record)
+        stmt = select(Worker).where(Worker.node_id == node_id)
+        existing = self._session.execute(stmt).scalar_one_or_none()
+
+        if existing:
+            # Update existing worker
+            existing.endpoint = info.endpoint
+            existing.p2p_endpoint = info.p2p_endpoint
+            existing.gpu_type = info.gpu_type
+            existing.gpu_memory_gb = info.gpu_memory_gb
+            existing.compute_backend = info.compute_backend
+            existing.region = info.region
+            existing.status = info.status
+            existing.capabilities = info.capabilities
+            existing.distensor_version = info.distensor_version
+            existing.protocol_version = info.protocol_version
+            existing.last_heartbeat = now
+            existing.is_active = True
+        else:
+            # Determine provider_id (use default or create orphan record)
+            provider_id = self._default_provider_id
+            if provider_id is None:
+                # Try to find a default provider or use a placeholder
+                # In production, workers should always have a provider
+                provider_id = self._get_or_create_default_provider()
+
+            worker = Worker(
+                node_id=node_id,
+                provider_id=provider_id,
+                endpoint=info.endpoint,
+                p2p_endpoint=info.p2p_endpoint,
+                gpu_type=info.gpu_type,
+                gpu_memory_gb=info.gpu_memory_gb,
+                compute_backend=info.compute_backend,
+                region=info.region,
+                status=info.status,
+                capabilities=info.capabilities,
+                distensor_version=info.distensor_version,
+                protocol_version=info.protocol_version,
+                last_heartbeat=now,
+            )
+            self._session.add(worker)
+
+        self._session.flush()
+        logger.debug(f"Registered node {node_id} (Redis + Postgres)")
+
+    def unregister(self, node_id: str) -> bool:
+        """Remove a node from the registry.
+
+        Args:
+            node_id: Node identifier.
+
+        Returns:
+            True if node was removed, False if not found.
+        """
+        # 1. Remove from Redis
+        redis_deleted = self._redis.delete_worker(node_id)
+
+        # 2. Soft-delete in Postgres
+        stmt = select(Worker).where(Worker.node_id == node_id)
+        worker = self._session.execute(stmt).scalar_one_or_none()
+
+        postgres_deleted = False
+        if worker:
+            worker.is_active = False
+            self._session.flush()
+            postgres_deleted = True
+
+        if redis_deleted or postgres_deleted:
+            logger.debug(f"Unregistered node {node_id}")
+            return True
+        return False
+
+    def heartbeat(self, node_id: str) -> bool:
+        """Update last heartbeat time for a node.
+
+        Fast path - only updates Redis. Postgres heartbeat is updated
+        periodically via background sync.
+
+        Args:
+            node_id: Node identifier.
+
+        Returns:
+            True if node exists, False otherwise.
+        """
+        return self._redis.update_worker_heartbeat(node_id, self._stale_timeout)
+
+    def update_status(self, node_id: str, status: str) -> bool:
+        """Update node status.
+
+        Updates both Redis and Postgres.
+
+        Args:
+            node_id: Node identifier.
+            status: New status ("idle", "busy", "draining").
+
+        Returns:
+            True if node exists, False otherwise.
+        """
+        # 1. Update Redis
+        redis_ok = self._redis.update_worker_status(node_id, status)
+        if not redis_ok:
+            return False
+
+        # 2. Update Postgres
+        stmt = select(Worker).where(Worker.node_id == node_id)
+        worker = self._session.execute(stmt).scalar_one_or_none()
+        if worker:
+            worker.status = status
+            self._session.flush()
+
+        return True
+
+    def get(self, node_id: str) -> NodeInfo | None:
+        """Get node info by ID.
+
+        Reads from Redis (fast) and enriches with Postgres data if needed.
+
+        Args:
+            node_id: Node identifier.
+
+        Returns:
+            Node info or None if not found.
+        """
+        # Read from Redis
+        redis_data = self._redis.get_worker(node_id)
+        if not redis_data:
+            return None
+
+        return NodeInfo(
+            node_id=redis_data["node_id"],
+            endpoint=redis_data["endpoint"],
+            p2p_endpoint=redis_data["p2p_endpoint"],
+            gpu_type=redis_data["gpu_type"],
+            gpu_memory_gb=redis_data["gpu_memory_gb"],
+            compute_backend=redis_data["compute_backend"],
+            region=redis_data["region"],
+            status=redis_data["status"],
+            last_heartbeat=redis_data["last_heartbeat"],
+            distensor_version=redis_data["distensor_version"],
+            protocol_version=redis_data["protocol_version"],
+        )
+
+    def get_all(self) -> list[NodeInfo]:
+        """Get all registered nodes.
+
+        Returns:
+            List of all active nodes.
+        """
+        redis_workers = self._redis.get_all_workers()
+        return [self._redis_to_node_info(w) for w in redis_workers]
+
+    def get_available(self) -> list[NodeInfo]:
+        """Get nodes that are available for work.
+
+        Returns nodes that are idle and have recent heartbeat.
+
+        Returns:
+            List of available nodes.
+        """
+        redis_workers = self._redis.get_available_workers()
+        return [self._redis_to_node_info(w) for w in redis_workers]
+
+    def get_by_backend(self, backend: str) -> list[NodeInfo]:
+        """Get nodes with a specific compute backend.
+
+        Args:
+            backend: Compute backend type.
+
+        Returns:
+            List of matching nodes.
+        """
+        node_ids = self._redis.get_workers_by_backend(backend)
+        workers = []
+        for node_id in node_ids:
+            redis_data = self._redis.get_worker(node_id)
+            if redis_data:
+                workers.append(self._redis_to_node_info(redis_data))
+        return workers
+
+    def count(self) -> int:
+        """Get total number of registered nodes.
+
+        Returns:
+            Node count.
+        """
+        return self._redis.get_active_worker_count()
+
+    def count_available(self) -> int:
+        """Get number of available nodes.
+
+        Returns:
+            Available node count.
+        """
+        return len(self.get_available())
+
+    def prune_stale(self) -> list[str]:
+        """Remove stale nodes and return their IDs.
+
+        Redis handles this automatically via TTL on heartbeat keys.
+        This method cleans up the workers:active set and Postgres.
+
+        Returns:
+            List of pruned node IDs.
+        """
+        pruned: list[str] = []
+
+        # Get all registered workers
+        active_ids = self._redis.get_active_worker_ids()
+
+        for node_id in active_ids:
+            # Check if heartbeat has expired
+            if not self._redis.is_alive(node_id):
+                # Remove from Redis
+                self._redis.delete_worker(node_id)
+
+                # Soft-delete in Postgres
+                stmt = select(Worker).where(Worker.node_id == node_id)
+                worker = self._session.execute(stmt).scalar_one_or_none()
+                if worker:
+                    worker.is_active = False
+
+                pruned.append(node_id)
+
+        if pruned:
+            self._session.flush()
+            logger.info(f"Pruned {len(pruned)} stale nodes")
+
+        return pruned
+
+    def _redis_to_node_info(self, redis_data: dict) -> NodeInfo:
+        """Convert Redis worker data to NodeInfo.
+
+        Args:
+            redis_data: Worker data from Redis.
+
+        Returns:
+            NodeInfo instance.
+        """
+        return NodeInfo(
+            node_id=redis_data["node_id"],
+            endpoint=redis_data["endpoint"],
+            p2p_endpoint=redis_data["p2p_endpoint"],
+            gpu_type=redis_data["gpu_type"],
+            gpu_memory_gb=redis_data["gpu_memory_gb"],
+            compute_backend=redis_data["compute_backend"],
+            region=redis_data["region"],
+            status=redis_data["status"],
+            last_heartbeat=redis_data["last_heartbeat"],
+            distensor_version=redis_data["distensor_version"],
+            protocol_version=redis_data["protocol_version"],
+        )
+
+    def _get_or_create_default_provider(self) -> uuid.UUID:
+        """Get or create a default provider for orphan workers.
+
+        In production, workers should always have a provider via the
+        registration flow. This is a fallback for development/testing.
+
+        Returns:
+            Default provider UUID.
+        """
+        default_name = "__default_provider__"
+        stmt = select(Provider).where(Provider.name == default_name)
+        provider = self._session.execute(stmt).scalar_one_or_none()
+
+        if not provider:
+            provider = Provider(
+                name=default_name,
+                email="default@distensor.local",
+            )
+            self._session.add(provider)
+            self._session.flush()
+            logger.warning(f"Created default provider: {provider.id}")
+
+        return provider.id

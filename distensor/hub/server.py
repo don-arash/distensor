@@ -12,6 +12,7 @@ import grpc
 
 if TYPE_CHECKING:
     from distensor.comm.grpc_client import ClientManager
+    from distensor.hub.registry.base import NodeRegistryInterface
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
     from distensor.training import Trainer
@@ -61,8 +62,13 @@ class Hub:
         """
         self._config = config or HubConfig()
 
-        # Registries
-        self._node_registry = NodeRegistry(stale_timeout=self._config.node_timeout_seconds)
+        # Cloud storage resources (only set when using HybridNodeRegistry)
+        self._db_session = None
+        self._redis_client = None
+
+        # Registries - use HybridNodeRegistry for production (Redis + Postgres)
+        # or in-memory NodeRegistry for development/testing
+        self._node_registry: NodeRegistryInterface = self._create_node_registry()
         self._job_registry = JobRegistry()
         self._topology_registry = TopologyRegistry()
 
@@ -76,6 +82,54 @@ class Hub:
         self._server = self._create_server()
         self._stop_event = threading.Event()
         self._prune_thread: threading.Thread | None = None
+
+    def _create_node_registry(self) -> NodeRegistryInterface:
+        """Create the appropriate node registry based on configuration.
+
+        Returns HybridNodeRegistry (Redis + Postgres) when cloud storage is
+        configured, otherwise returns in-memory NodeRegistry.
+
+        Returns:
+            Node registry instance.
+        """
+        if not self._config.use_hybrid_registry:
+            logger.info("Using in-memory NodeRegistry (no cloud storage configured)")
+            return NodeRegistry(stale_timeout=self._config.node_timeout_seconds)
+
+        # Import cloud dependencies only when needed.
+        # This only happens when the hub is configured to use cloud storage in the cloud for
+        # production mode.
+        try:
+            from sqlalchemy import create_engine
+            from sqlalchemy.orm import sessionmaker
+
+            from distensor.cloud.cache.redis_client import RedisClient
+            from distensor.cloud.registry.hybrid import HybridNodeRegistry
+        except ImportError as e:
+            logger.warning(f"Cloud dependencies not available: {e}")
+            logger.warning("Falling back to in-memory NodeRegistry")
+            return NodeRegistry(stale_timeout=self._config.node_timeout_seconds)
+
+        # Create database session
+        logger.info(f"Connecting to database: {self._config.database_url}")
+        engine = create_engine(self._config.database_url)
+        Session = sessionmaker(bind=engine)
+        self._db_session = Session()
+
+        # Create Redis client
+        logger.info(f"Connecting to Redis: {self._config.redis_url}")
+        self._redis_client = RedisClient(self._config.redis_url)
+
+        if not self._redis_client.ping():
+            logger.error("Failed to connect to Redis")
+            raise RuntimeError("Redis connection failed")
+
+        logger.info("Using HybridNodeRegistry (Redis + Postgres)")
+        return HybridNodeRegistry(
+            session=self._db_session,
+            redis=self._redis_client,
+            stale_timeout=self._config.node_timeout_seconds,
+        )
 
     def _create_server(self) -> grpc.Server:
         """Create and configure the gRPC server."""
@@ -138,7 +192,7 @@ class Hub:
         return server
 
     @property
-    def node_registry(self) -> NodeRegistry:
+    def node_registry(self) -> NodeRegistryInterface:
         """Get the node registry."""
         return self._node_registry
 
@@ -306,6 +360,15 @@ class Hub:
         self._stop_event.set()
         self._connection_pool.close()
         self._server.stop(grace)
+
+        # Clean up cloud resources if using HybridNodeRegistry
+        if self._redis_client is not None:
+            self._redis_client.close()
+            logger.debug("Closed Redis connection")
+        if self._db_session is not None:
+            self._db_session.close()
+            logger.debug("Closed database session")
+
         logger.info("Hub stopped")
 
     def wait_for_termination(self) -> None:
@@ -316,6 +379,7 @@ class Hub:
 def main() -> None:
     """CLI entry point for distensor-hub."""
     import argparse
+    import os
 
     logging.basicConfig(
         level=logging.INFO,
@@ -352,7 +416,23 @@ def main() -> None:
         default=30.0,
         help="Node stale timeout in seconds (default: 30)",
     )
+    parser.add_argument(
+        "--database-url",
+        type=str,
+        default=None,
+        help="PostgreSQL URL for HybridNodeRegistry (or set DATABASE_URL env var)",
+    )
+    parser.add_argument(
+        "--redis-url",
+        type=str,
+        default=None,
+        help="Redis URL for HybridNodeRegistry (or set REDIS_URL env var)",
+    )
     args = parser.parse_args()
+
+    # Support both CLI args and environment variables for cloud storage
+    database_url = args.database_url or os.environ.get("DATABASE_URL")
+    redis_url = args.redis_url or os.environ.get("REDIS_URL")
 
     config = HubConfig(
         port=args.port,
@@ -360,6 +440,8 @@ def main() -> None:
         auth_required=not args.no_auth,
         max_workers=args.max_workers,
         node_timeout_seconds=args.node_timeout,
+        database_url=database_url,
+        redis_url=redis_url,
     )
 
     hub = Hub(config)

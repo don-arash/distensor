@@ -42,12 +42,14 @@ def create_app(config: CloudConfig | None = None) -> FastAPI:
     """Create the FastAPI application.
 
     Args:
-        config: Optional cloud configuration.
+        config: Optional cloud configuration. If not provided, loads from
+            environment variables via CloudConfigBuilder.from_env().
 
     Returns:
         Configured FastAPI application.
     """
-    config = config or CloudConfig()
+    # When called by uvicorn factory mode, config is None - load from env
+    config = config or CloudConfigBuilder.from_env()
 
     app = FastAPI(
         title="disTensor Cloud API",

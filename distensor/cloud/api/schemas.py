@@ -91,7 +91,13 @@ class RunListResponse(BaseModel):
 
 
 class WorkerRegister(BaseModel):
-    """Request to register a worker."""
+    """Request to register a worker.
+
+    DEPRECATED: Workers should register via Hub gRPC (MeshService.RegisterNode).
+    This schema is preserved for backwards compatibility but the POST /workers
+    endpoint has been removed. The Hub performs version validation and is the
+    single source of truth for worker registration.
+    """
 
     node_id: str
     endpoint: str

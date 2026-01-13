@@ -1,6 +1,18 @@
 """MeshService implementation for hub.
 
-Includes node registration APIs used by the sandbox docker mesh emulator.
+This is the AUTHORITATIVE source for worker registration and heartbeats.
+Workers MUST register and heartbeat via this gRPC service, not the Cloud HTTP API.
+
+Responsibilities:
+- RegisterNode: Validates version compatibility, registers to NodeRegistry + Postgres
+- HeartbeatNode: Updates heartbeat timestamps in NodeRegistry + Redis
+- UnregisterNode: Removes workers (graceful shutdown)
+
+The Cloud HTTP API (distensor.cloud.api) provides READ-ONLY access to worker state
+for dashboards and SDK clients. This separation ensures:
+1. Single source of truth for worker state (prevents collision)
+2. Version validation only happens here (enforced)
+3. Hub is on the critical training path; Cloud API is not
 """
 
 from __future__ import annotations

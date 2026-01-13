@@ -1,4 +1,11 @@
-"""Workers API router."""
+"""Workers API router.
+
+This router provides READ-ONLY access to worker state for provider dashboards.
+Worker registration and heartbeats are handled exclusively by the Hub gRPC service
+(distensor.hub.services.mesh.MeshService) to ensure a single source of truth.
+
+The only write operation is DELETE for provider-initiated worker removal.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +15,6 @@ from fastapi import APIRouter, HTTPException, status
 
 from distensor.cloud.api.schemas import (
     WorkerListResponse,
-    WorkerRegister,
     WorkerResponse,
 )
 
@@ -18,35 +24,13 @@ if TYPE_CHECKING:
 router = APIRouter()
 
 
-@router.post("", response_model=WorkerResponse, status_code=status.HTTP_201_CREATED)
-async def register_worker(
-    body: WorkerRegister,
-    auth: RequireProvider,
-    worker_svc: WorkerRegistrySvc,
-) -> WorkerResponse:
-    """Register a new worker."""
-    try:
-        worker_svc.register_worker(
-            provider_id=auth.provider_id,
-            node_id=body.node_id,
-            endpoint=body.endpoint,
-            p2p_endpoint=body.p2p_endpoint,
-            gpu_type=body.gpu_type,
-            gpu_memory_gb=body.gpu_memory_gb,
-            compute_backend=body.compute_backend,
-            region=body.region,
-            capabilities=body.capabilities,
-            distensor_version=body.distensor_version,
-            protocol_version=body.protocol_version,
-        )
-        # Get full info
-        worker_info = worker_svc.get_worker(body.node_id)
-        return WorkerResponse(**worker_info.__dict__)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+# NOTE: POST /workers (register) has been removed.
+# Workers MUST register via Hub gRPC (MeshService.RegisterNode).
+# This ensures version validation and prevents state divergence.
+
+# NOTE: POST /{node_id}/heartbeat has been removed.
+# Heartbeats MUST go through Hub gRPC (MeshService.HeartbeatNode).
+# The Hub updates both in-memory state and PostgresNodeRegistry.
 
 
 @router.get("", response_model=WorkerListResponse)
@@ -54,7 +38,11 @@ async def list_workers(
     auth: RequireProvider,
     worker_svc: WorkerRegistrySvc,
 ) -> WorkerListResponse:
-    """List workers for the current provider."""
+    """List workers for the current provider.
+
+    Returns all workers registered by this provider, including their
+    current status and liveness information.
+    """
     workers = worker_svc.list_by_provider(auth.provider_id)
     return WorkerListResponse(
         items=[WorkerResponse(**w.__dict__) for w in workers],
@@ -68,7 +56,11 @@ async def get_worker(
     auth: RequireProvider,
     worker_svc: WorkerRegistrySvc,
 ) -> WorkerResponse:
-    """Get worker details."""
+    """Get worker details.
+
+    Returns detailed information about a specific worker, including
+    its current status, capabilities, and liveness.
+    """
     worker = worker_svc.get_worker(node_id)
     if not worker:
         raise HTTPException(
@@ -86,30 +78,21 @@ async def get_worker(
     return WorkerResponse(**worker.__dict__)
 
 
-@router.post("/{node_id}/heartbeat")
-async def heartbeat(
-    node_id: str,
-    auth: RequireProvider,
-    worker_svc: WorkerRegistrySvc,
-    worker_status: str | None = None,
-) -> dict:
-    """Send worker heartbeat."""
-    success = worker_svc.heartbeat(node_id, worker_status)
-    if not success:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Worker not found",
-        )
-    return {"status": "ok"}
-
-
 @router.delete("/{node_id}")
-async def unregister_worker(
+async def remove_worker(
     node_id: str,
     auth: RequireProvider,
     worker_svc: WorkerRegistrySvc,
 ) -> dict:
-    """Unregister a worker."""
+    """Remove a worker from the provider's fleet.
+
+    This is a provider-initiated removal (e.g., decommissioning a machine).
+    It marks the worker as inactive in the database. The worker will need
+    to re-register via Hub gRPC to become active again.
+
+    Note: This is different from Hub's UnregisterNode which is called by
+    the worker daemon itself during graceful shutdown.
+    """
     # Verify ownership first
     worker = worker_svc.get_worker(node_id)
     if not worker:
@@ -125,4 +108,4 @@ async def unregister_worker(
         )
 
     worker_svc.unregister_worker(node_id)
-    return {"status": "unregistered"}
+    return {"status": "removed", "node_id": node_id}

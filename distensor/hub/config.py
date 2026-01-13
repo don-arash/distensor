@@ -26,6 +26,8 @@ class HubConfig:
         platform_api_key: API key for platform integration.
         enforce_version_match: Require exact distensor version match for nodes.
         enforce_protocol_version: Require protocol version compatibility.
+        database_url: PostgreSQL URL for HybridNodeRegistry (None = in-memory).
+        redis_url: Redis URL for HybridNodeRegistry (None = in-memory).
     """
 
     port: int = 50051
@@ -42,6 +44,15 @@ class HubConfig:
     platform_api_key: str | None = None
     enforce_version_match: bool = True  # Exact distensor version match (cloud_v1 default)
     enforce_protocol_version: bool = True  # Protocol compatibility check
+    # Cloud storage - when set, uses HybridNodeRegistry (Redis + Postgres)
+    # When None, uses in-memory NodeRegistry (for development/testing)
+    database_url: str | None = None
+    redis_url: str | None = None
+
+    @property
+    def use_hybrid_registry(self) -> bool:
+        """Check if cloud storage is configured for HybridNodeRegistry."""
+        return self.database_url is not None and self.redis_url is not None
 
 
 @dataclass

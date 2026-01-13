@@ -7,7 +7,9 @@ The Hub is the central orchestration layer for distributed training in disTensor
 The Hub is designed as a **lightweight, centralized control plane**.
 
 *   **Centralized Orchestration:** A single source of truth for the state of the mesh (nodes, jobs, topology). This simplifies consistency and coordination logic compared to fully peer-to-peer discovery for control operations.
-*   **In-Memory State:** Currently, all registries (Nodes, Jobs, Topologies) are held in memory. This provides low-latency access for high-frequency control loops but implies that state is ephemeral (see [Production Implications](#production-implications)).
+*   **Pluggable Storage:** The Hub supports two storage modes:
+    - **In-Memory** (default): Fast, ephemeral state for development/testing
+    - **Hybrid Redis + Postgres**: Production-grade persistence for millions of workers
 *   **gRPC Communication:** Uses gRPC for reliable, typed communication with workers.
 *   **Service-Oriented:** Functionality is split into distinct gRPC services (`MeshService`, `JobService`, `TrainingService`, `SyncService`) backed by isolated internal registries.
 
@@ -46,6 +48,49 @@ config = HubConfig(
     node_timeout_seconds=30.0,       # Stale node timeout
     heartbeat_interval_seconds=10.0, # Expected heartbeat frequency
     tls_config=None,                 # TLS configuration (see below)
+    # Production storage (enables HybridNodeRegistry)
+    database_url=None,               # PostgreSQL URL (or set DATABASE_URL env)
+    redis_url=None,                  # Redis URL (or set REDIS_URL env)
+)
+```
+
+### Storage Modes
+
+The Hub automatically selects the appropriate node registry based on configuration:
+
+| Mode | When | Registry | Use Case |
+|------|------|----------|----------|
+| **In-Memory** | `database_url=None` | `NodeRegistry` | Development, testing |
+| **Hybrid** | Both URLs set | `HybridNodeRegistry` | Production (millions of workers) |
+
+**Hybrid Mode** splits data across Redis and Postgres:
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                   HYBRID NODE REGISTRY                           │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│   REDIS (O(1) lookups for millions of workers)                  │
+│   ────────────────────────────────────────────                  │
+│   worker:{node_id}       → Hash: endpoint, status, heartbeat    │
+│   workers:active         → Set: all active node_ids             │
+│   workers:by_region:{r}  → Set: node_ids in region              │
+│   workers:by_status:{s}  → Set: node_ids by status              │
+│   heartbeat:{node_id}    → Key with TTL (auto-expiry)           │
+│                                                                  │
+│   POSTGRES (durable records)                                    │
+│   ──────────────────────                                        │
+│   workers table → provider_id, capabilities, trust_score        │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+```python
+# Production configuration
+config = HubConfig(
+    port=50051,
+    database_url="postgresql://user:pass@localhost:5432/distensor",
+    redis_url="redis://localhost:6379/0",
 )
 ```
 
@@ -130,26 +175,49 @@ tp_group = assignment.get_tp_group(dp_rank=0, pp_stage=0)
 position = hub.topology_registry.get_node_position("job-123", "n1")
 ```
 
-## Production Implications
+## Production Deployment
 
-When deploying the Hub in a production environment, consider the following:
+### Using HybridNodeRegistry (Recommended)
+
+For production deployments with millions of workers, use the hybrid storage mode:
+
+```bash
+# Via environment variables
+export DATABASE_URL=postgresql://user:pass@localhost:5432/distensor
+export REDIS_URL=redis://localhost:6379/0
+python -m distensor.hub
+
+# Or via CLI arguments
+python -m distensor.hub \
+    --database-url postgresql://user:pass@localhost:5432/distensor \
+    --redis-url redis://localhost:6379/0
+```
+
+This provides:
+- **O(1) worker lookups** via Redis for real-time operations
+- **Durable state** via Postgres for provider relationships and trust scores
+- **Automatic TTL-based cleanup** for stale workers
+- **Index sets** for fast filtering by region/backend/status
+
+### Production Considerations
 
 1.  **Persistence & State Recovery**:
-    *   **Current State:** All registries (`NodeRegistry`, `JobRegistry`, `TopologyRegistry`) are **in-memory only**.
-    *   **Implication:** If the Hub process restarts or crashes, **all state is lost**. Running jobs will likely fail or become orphaned, and nodes will need to re-register.
-    *   **Mitigation:** For critical deployments, a persistence layer (e.g., Redis, etcd, or a database) should be implemented to back the registries.
+    *   **In-Memory Mode:** All state is ephemeral. Hub restart loses all worker registrations.
+    *   **Hybrid Mode:** Worker state persists across Hub restarts. Workers auto-reconnect and state is recovered from Redis/Postgres.
 
 2.  **Single Point of Failure (SPOF)**:
-    *   The Hub is a singleton in the current architecture. If it goes down, new jobs cannot be scheduled, and existing jobs may fail to checkpoint or synchronize.
-    *   **Mitigation:** Run the Hub in a high-availability environment with auto-restart capabilities. Future versions may support HA/Raft consensus.
+    *   The Hub is a singleton in the current architecture. If it goes down, new jobs cannot be scheduled.
+    *   **Mitigation:** Run the Hub in a high-availability environment with auto-restart capabilities. Redis provides fast recovery of worker state.
 
 3.  **Security**:
     *   Use `TLSConfig` for all production deployments to encrypt control plane traffic.
-    *   Enable `auth_required=True` to prevent unauthorized nodes from joining the mesh or submitting jobs.
+    *   Enable `auth_required=True` to prevent unauthorized nodes from joining the mesh.
+    *   Use `enforce_version_match=True` to ensure all workers run compatible versions.
 
 4.  **Scalability**:
-    *   The Hub handles control plane traffic (heartbeats, metadata), not heavy tensor data. A single instance can handle hundreds of nodes.
-    *   For very large clusters (thousands of nodes), the thread pool size (`max_workers`) and server resources need to be tuned.
+    *   The Hub handles control plane traffic (heartbeats, metadata), not heavy tensor data.
+    *   **In-Memory Mode:** Suitable for hundreds of nodes.
+    *   **Hybrid Mode:** Scales to millions of workers with O(1) Redis lookups.
 
 ## Downstream Usage
 
@@ -184,14 +252,32 @@ The Hub is consumed by various parts of the `distensor` ecosystem:
 Run the hub from command line:
 
 ```bash
-# Basic usage
-python -m distensor.hub.server --port 50051
+# Development (in-memory mode)
+python -m distensor.hub --port 50051 --no-auth
 
-# With options
-python -m distensor.hub.server \
+# Production (hybrid mode with Redis + Postgres)
+python -m distensor.hub \
     --port 50051 \
     --host 0.0.0.0 \
-    --no-auth \
     --max-workers 20 \
-    --node-timeout 60
+    --node-timeout 60 \
+    --database-url postgresql://user:pass@localhost:5432/distensor \
+    --redis-url redis://localhost:6379/0
+
+# Or use environment variables
+export DATABASE_URL=postgresql://user:pass@localhost:5432/distensor
+export REDIS_URL=redis://localhost:6379/0
+python -m distensor.hub --port 50051
 ```
+
+### CLI Arguments
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--port` | 50051 | gRPC port to listen on |
+| `--host` | 0.0.0.0 | Host address to bind to |
+| `--no-auth` | (auth enabled) | Disable API key authentication |
+| `--max-workers` | 10 | gRPC thread pool size |
+| `--node-timeout` | 30.0 | Seconds before marking node as stale |
+| `--database-url` | None | PostgreSQL URL (or `DATABASE_URL` env) |
+| `--redis-url` | None | Redis URL (or `REDIS_URL` env) |

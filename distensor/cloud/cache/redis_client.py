@@ -34,6 +34,12 @@ class RedisKeyPrefix:
     RATE_LIMIT = "ratelimit:"
     SESSION = "session:"
     RUN_EVENTS = "events:run:"
+    # Worker state (active workers stored as Redis hashes)
+    WORKER = "worker:"
+    WORKERS_ACTIVE = "workers:active"
+    WORKERS_BY_REGION = "workers:by_region:"
+    WORKERS_BY_BACKEND = "workers:by_backend:"
+    WORKERS_BY_STATUS = "workers:by_status:"
 
 
 @dataclass
@@ -145,6 +151,309 @@ class RedisClient:
         """
         key = f"{RedisKeyPrefix.HEARTBEAT}{node_id}"
         return self._client.ttl(key)
+
+    # =========================================================================
+    # Worker State Operations (Active Workers in Redis)
+    # =========================================================================
+    #
+    # This section manages active worker state for fast O(1) lookups.
+    # Workers are stored as Redis hashes with index sets for filtering.
+    #
+    # Key structure:
+    #   worker:{node_id}          - Hash with worker state
+    #   workers:active            - Set of all active node_ids
+    #   workers:by_region:{r}     - Set of node_ids in region r
+    #   workers:by_backend:{b}    - Set of node_ids with backend b
+    #   workers:by_status:{s}     - Set of node_ids with status s
+    #
+    # Postgres stores durable data: provider_id, capabilities, trust_score
+    # Redis stores ephemeral data: endpoint, status, heartbeat timestamp
+
+    def set_worker(
+        self,
+        node_id: str,
+        endpoint: str,
+        p2p_endpoint: str,
+        status: str,
+        region: str,
+        compute_backend: str,
+        gpu_type: str,
+        gpu_memory_gb: float,
+        distensor_version: str,
+        protocol_version: int,
+        heartbeat_ttl: int = 30,
+    ) -> None:
+        """Store active worker state in Redis.
+
+        This is called by the Hub on RegisterNode. Worker metadata (provider_id,
+        capabilities, trust_score) is stored in Postgres separately.
+
+        Args:
+            node_id: Unique worker identifier.
+            endpoint: gRPC endpoint (host:port).
+            p2p_endpoint: P2P endpoint for direct communication.
+            status: Current status (idle, busy, draining).
+            region: Geographic region.
+            compute_backend: Backend type (cuda, mps, cpu).
+            gpu_type: GPU type (A100, RTX4090, etc).
+            gpu_memory_gb: GPU memory in GB.
+            distensor_version: Package version.
+            protocol_version: Protocol version.
+            heartbeat_ttl: TTL for heartbeat key.
+        """
+        worker_key = f"{RedisKeyPrefix.WORKER}{node_id}"
+        now = time.time()
+
+        # Get old values for index cleanup
+        old_region = self._client.hget(worker_key, "region")
+        old_backend = self._client.hget(worker_key, "compute_backend")
+        old_status = self._client.hget(worker_key, "status")
+
+        # Use pipeline for atomicity
+        pipe = self._client.pipeline()
+
+        # Store worker hash
+        pipe.hset(
+            worker_key,
+            mapping={
+                "node_id": node_id,
+                "endpoint": endpoint,
+                "p2p_endpoint": p2p_endpoint,
+                "status": status,
+                "region": region,
+                "compute_backend": compute_backend,
+                "gpu_type": gpu_type,
+                "gpu_memory_gb": str(gpu_memory_gb),
+                "distensor_version": distensor_version,
+                "protocol_version": str(protocol_version),
+                "last_heartbeat": str(now),
+                "registered_at": str(now),
+            },
+        )
+
+        # Update index sets - remove from old indices if changed
+        if old_region and old_region != region:
+            pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_REGION}{old_region}", node_id)
+        if old_backend and old_backend != compute_backend:
+            pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_BACKEND}{old_backend}", node_id)
+        if old_status and old_status != status:
+            pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_STATUS}{old_status}", node_id)
+
+        # Add to index sets
+        pipe.sadd(RedisKeyPrefix.WORKERS_ACTIVE, node_id)
+        pipe.sadd(f"{RedisKeyPrefix.WORKERS_BY_REGION}{region}", node_id)
+        pipe.sadd(f"{RedisKeyPrefix.WORKERS_BY_BACKEND}{compute_backend}", node_id)
+        pipe.sadd(f"{RedisKeyPrefix.WORKERS_BY_STATUS}{status}", node_id)
+
+        # Set heartbeat with TTL
+        pipe.setex(f"{RedisKeyPrefix.HEARTBEAT}{node_id}", heartbeat_ttl, str(now))
+
+        pipe.execute()
+
+    def get_worker(self, node_id: str) -> dict[str, Any] | None:
+        """Get active worker state from Redis.
+
+        Args:
+            node_id: Worker node ID.
+
+        Returns:
+            Worker state dict or None if not found.
+        """
+        worker_key = f"{RedisKeyPrefix.WORKER}{node_id}"
+        data = self._client.hgetall(worker_key)
+
+        if not data:
+            return None
+
+        # Convert numeric fields
+        return {
+            "node_id": data.get("node_id", node_id),
+            "endpoint": data.get("endpoint", ""),
+            "p2p_endpoint": data.get("p2p_endpoint", ""),
+            "status": data.get("status", "unknown"),
+            "region": data.get("region", "unknown"),
+            "compute_backend": data.get("compute_backend", "cpu"),
+            "gpu_type": data.get("gpu_type", "unknown"),
+            "gpu_memory_gb": float(data.get("gpu_memory_gb", 0)),
+            "distensor_version": data.get("distensor_version", ""),
+            "protocol_version": int(data.get("protocol_version", 0)),
+            "last_heartbeat": float(data.get("last_heartbeat", 0)),
+            "registered_at": float(data.get("registered_at", 0)),
+            "is_alive": self.is_alive(node_id),
+        }
+
+    def delete_worker(self, node_id: str) -> bool:
+        """Remove worker from Redis.
+
+        Args:
+            node_id: Worker node ID.
+
+        Returns:
+            True if deleted, False if not found.
+        """
+        worker_key = f"{RedisKeyPrefix.WORKER}{node_id}"
+
+        # Get current values for index cleanup
+        data = self._client.hgetall(worker_key)
+        if not data:
+            return False
+
+        region = data.get("region")
+        backend = data.get("compute_backend")
+        status = data.get("status")
+
+        # Use pipeline for atomicity
+        pipe = self._client.pipeline()
+
+        # Remove from all indices
+        pipe.srem(RedisKeyPrefix.WORKERS_ACTIVE, node_id)
+        if region:
+            pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_REGION}{region}", node_id)
+        if backend:
+            pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_BACKEND}{backend}", node_id)
+        if status:
+            pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_STATUS}{status}", node_id)
+
+        # Remove worker hash and heartbeat
+        pipe.delete(worker_key)
+        pipe.delete(f"{RedisKeyPrefix.HEARTBEAT}{node_id}")
+
+        pipe.execute()
+        return True
+
+    def update_worker_heartbeat(self, node_id: str, heartbeat_ttl: int = 30) -> bool:
+        """Update worker heartbeat timestamp.
+
+        Fast path for heartbeats - only updates timestamp and TTL key.
+
+        Args:
+            node_id: Worker node ID.
+            heartbeat_ttl: TTL for heartbeat key.
+
+        Returns:
+            True if worker exists, False otherwise.
+        """
+        worker_key = f"{RedisKeyPrefix.WORKER}{node_id}"
+
+        # Check worker exists
+        if not self._client.exists(worker_key):
+            return False
+
+        now = time.time()
+        pipe = self._client.pipeline()
+        pipe.hset(worker_key, "last_heartbeat", str(now))
+        pipe.setex(f"{RedisKeyPrefix.HEARTBEAT}{node_id}", heartbeat_ttl, str(now))
+        pipe.execute()
+        return True
+
+    def update_worker_status(self, node_id: str, status: str) -> bool:
+        """Update worker status.
+
+        Args:
+            node_id: Worker node ID.
+            status: New status (idle, busy, draining).
+
+        Returns:
+            True if updated, False if worker not found.
+        """
+        worker_key = f"{RedisKeyPrefix.WORKER}{node_id}"
+
+        # Get old status for index update
+        old_status = self._client.hget(worker_key, "status")
+        if old_status is None:
+            return False
+
+        if old_status == status:
+            return True  # No change needed
+
+        pipe = self._client.pipeline()
+        pipe.hset(worker_key, "status", status)
+        pipe.srem(f"{RedisKeyPrefix.WORKERS_BY_STATUS}{old_status}", node_id)
+        pipe.sadd(f"{RedisKeyPrefix.WORKERS_BY_STATUS}{status}", node_id)
+        pipe.execute()
+        return True
+
+    def get_active_worker_ids(self) -> list[str]:
+        """Get all active worker IDs.
+
+        Returns:
+            List of node_ids for all registered workers.
+        """
+        return list(self._client.smembers(RedisKeyPrefix.WORKERS_ACTIVE))
+
+    def get_active_worker_count(self) -> int:
+        """Get count of active workers.
+
+        Returns:
+            Number of active workers.
+        """
+        return self._client.scard(RedisKeyPrefix.WORKERS_ACTIVE)
+
+    def get_workers_by_region(self, region: str) -> list[str]:
+        """Get worker IDs in a region.
+
+        Args:
+            region: Geographic region.
+
+        Returns:
+            List of node_ids in the region.
+        """
+        return list(self._client.smembers(f"{RedisKeyPrefix.WORKERS_BY_REGION}{region}"))
+
+    def get_workers_by_backend(self, backend: str) -> list[str]:
+        """Get worker IDs with a compute backend.
+
+        Args:
+            backend: Compute backend (cuda, mps, cpu).
+
+        Returns:
+            List of node_ids with the backend.
+        """
+        return list(self._client.smembers(f"{RedisKeyPrefix.WORKERS_BY_BACKEND}{backend}"))
+
+    def get_workers_by_status(self, status: str) -> list[str]:
+        """Get worker IDs with a status.
+
+        Args:
+            status: Worker status (idle, busy, draining).
+
+        Returns:
+            List of node_ids with the status.
+        """
+        return list(self._client.smembers(f"{RedisKeyPrefix.WORKERS_BY_STATUS}{status}"))
+
+    def get_available_workers(self) -> list[dict[str, Any]]:
+        """Get all available (idle + alive) workers.
+
+        Returns:
+            List of worker state dicts for available workers.
+        """
+        # Get idle workers from status index
+        idle_ids = self.get_workers_by_status("idle")
+
+        # Filter by liveness and get full state
+        workers = []
+        for node_id in idle_ids:
+            if self.is_alive(node_id):
+                worker = self.get_worker(node_id)
+                if worker:
+                    workers.append(worker)
+
+        return workers
+
+    def get_all_workers(self) -> list[dict[str, Any]]:
+        """Get all active workers with their state.
+
+        Returns:
+            List of worker state dicts.
+        """
+        node_ids = self.get_active_worker_ids()
+        workers = []
+        for node_id in node_ids:
+            worker = self.get_worker(node_id)
+            if worker:
+                workers.append(worker)
+        return workers
 
     # =========================================================================
     # Lease Operations

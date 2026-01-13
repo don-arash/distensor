@@ -1,6 +1,25 @@
 """Worker registry service for disTensor cloud.
 
-Extends the mesh service with persistence and provider management.
+Provides READ access to worker state for the Cloud HTTP API (dashboards, SDK).
+
+IMPORTANT: Worker registration and heartbeats are handled exclusively by the Hub
+gRPC service (distensor.hub.services.mesh.MeshService). The Hub writes to the
+database via PostgresNodeRegistry (distensor.cloud.registry.nodes). This service
+reads that data for API responses.
+
+Separation of concerns:
+- Hub (gRPC): Single source of truth for worker state. Handles RegisterNode,
+  HeartbeatNode, version validation, and writes to Postgres/Redis.
+- Cloud API (HTTP): Read-only projection for dashboards. Providers can view
+  their workers and remove them (soft delete).
+
+The write methods in this service are preserved for:
+- unregister_worker: Provider-initiated removal via DELETE /workers/{id}
+- update_trust_score: Internal trust system updates
+- update_status: Admin operations
+
+The register_worker and heartbeat methods are DEPRECATED and should not be
+called from HTTP endpoints. They exist only for backwards compatibility.
 """
 
 from __future__ import annotations
@@ -94,6 +113,10 @@ class WorkerRegistryService:
     ) -> Worker:
         """Register a new worker or update existing.
 
+        DEPRECATED: Workers should register via Hub gRPC (MeshService.RegisterNode).
+        The Hub performs version validation and is the single source of truth.
+        This method is preserved for backwards compatibility only.
+
         Args:
             provider_id: Provider ID.
             node_id: Unique node identifier.
@@ -171,6 +194,10 @@ class WorkerRegistryService:
 
     def heartbeat(self, node_id: str, status: str | None = None) -> bool:
         """Update worker heartbeat.
+
+        DEPRECATED: Heartbeats should go through Hub gRPC (MeshService.HeartbeatNode).
+        The Hub updates both in-memory state and Postgres/Redis. This method is
+        preserved for backwards compatibility only.
 
         Args:
             node_id: Worker node ID.
@@ -348,27 +375,42 @@ class WorkerRegistryService:
     def _to_worker_info(self, worker: Worker) -> WorkerInfo:
         """Convert Worker model to WorkerInfo.
 
+        Combines Postgres (durable: provider_id, trust_score, capabilities) with
+        Redis (ephemeral: status, endpoint, is_alive) for the most accurate view.
+
         Args:
-            worker: Worker model.
+            worker: Worker model from Postgres.
 
         Returns:
-            WorkerInfo.
+            WorkerInfo with combined data.
         """
+        # Default to Postgres values
+        endpoint = worker.endpoint
+        p2p_endpoint = worker.p2p_endpoint
+        status = worker.status
         is_alive = True
+
+        # Enrich with Redis data if available (more up-to-date for ephemeral state)
         if self._redis:
             is_alive = self._redis.is_alive(worker.node_id)
+            redis_data = self._redis.get_worker(worker.node_id)
+            if redis_data:
+                # Use Redis values for hot fields (updated by Hub on heartbeat)
+                endpoint = redis_data.get("endpoint", endpoint)
+                p2p_endpoint = redis_data.get("p2p_endpoint", p2p_endpoint)
+                status = redis_data.get("status", status)
 
         return WorkerInfo(
             id=str(worker.id),
             node_id=worker.node_id,
             provider_id=str(worker.provider_id),
-            endpoint=worker.endpoint,
-            p2p_endpoint=worker.p2p_endpoint,
+            endpoint=endpoint,
+            p2p_endpoint=p2p_endpoint,
             gpu_type=worker.gpu_type,
             gpu_memory_gb=worker.gpu_memory_gb,
             compute_backend=worker.compute_backend,
             region=worker.region,
-            status=worker.status,
+            status=status,
             trust_score=worker.trust_score,
             distensor_version=worker.distensor_version,
             is_alive=is_alive,

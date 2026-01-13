@@ -12,6 +12,65 @@ This module transforms the open-source disTensor training framework into a produ
 - **gRPC Enhancements**: Auth and metering interceptors
 - **Observability**: Prometheus metrics and structured logging
 
+## Hub ↔ Cloud Separation
+
+The disTensor production deployment has two co-located services with distinct responsibilities:
+
+| Component | Protocol | Role | Critical Path? |
+|-----------|----------|------|----------------|
+| **Hub** (`distensor.hub`) | gRPC :50051 | Worker orchestration, version validation, training control | Yes |
+| **Cloud** (`distensor.cloud`) | HTTP :8000 | Dashboards, SDK, allocations, billing | No |
+
+**Key principle**: The Hub is the **single source of truth** for worker state.
+
+### Data Flow Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                     PRODUCTION DATA FLOW                             │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                      │
+│   Workers ──────► Hub (gRPC :50051)                                 │
+│                    │                                                 │
+│                    ├─► RegisterNode (with version validation)       │
+│                    │    └─► Redis: worker:{id} (hash)               │
+│                    │    └─► Postgres: Worker row (durable)          │
+│                    │                                                 │
+│                    └─► HeartbeatNode (HOT PATH)                     │
+│                         └─► Redis only: O(1) update                 │
+│                                                                      │
+│                         ┌─────────────────────────────────────┐     │
+│                         │          REDIS                       │     │
+│                         │  worker:{id} → endpoint, status      │     │
+│                         │  workers:active → Set of node_ids    │     │
+│                         │  heartbeat:{id} → TTL auto-expiry    │     │
+│                         └─────────────────────────────────────┘     │
+│                                      │                               │
+│                                      ▼ (read)                        │
+│   UI/SDK ────────► Cloud API (HTTP :8000)                           │
+│                    │                                                 │
+│                    ├─► GET /workers ──► Redis (status, endpoint)    │
+│                    │                 ──► Postgres (provider, trust) │
+│                    │                                                 │
+│                    └─► Runs, Allocations, Usage ──► Postgres        │
+│                                                                      │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### Storage Responsibilities
+
+| Storage | Data | Purpose |
+|---------|------|---------|
+| **Redis** | endpoint, status, heartbeat, region | O(1) lookups for millions of workers |
+| **Postgres** | provider_id, trust_score, capabilities | Durable records, billing, audit |
+
+### Separation Benefits
+
+- **Failure isolation**: If the HTTP API goes down, training continues
+- **Independent scaling**: Different traffic patterns (gRPC real-time vs HTTP bursty)
+- **Clean auth models**: Worker credentials vs user/provider API keys
+- **Performance**: Heartbeats hit Redis only (no database writes on critical path)
+
 ## Architecture
 
 ```
@@ -84,10 +143,10 @@ distensor/cloud/
 │   ├── models.py         # User, Provider, Worker, Run, Allocation, etc.
 │   └── migrations/       # Alembic migrations
 ├── cache/
-│   └── redis_client.py   # Redis wrapper for heartbeats, leases, pub/sub
+│   └── redis_client.py   # Redis wrapper for heartbeats, leases, worker state
 ├── services/
 │   ├── auth.py           # API key and run credentials
-│   ├── worker_registry.py # Worker registration and health
+│   ├── worker_registry.py # Worker queries (reads from Redis + Postgres)
 │   ├── allocation.py     # Matchmaking and leasing
 │   ├── run.py            # Run lifecycle management
 │   ├── accounting.py     # Usage tracking (ledger)
@@ -97,11 +156,12 @@ distensor/cloud/
 │   ├── deps.py           # Dependency injection
 │   ├── schemas.py        # Pydantic models
 │   ├── websocket.py      # Real-time updates
-│   └── routers/          # API endpoints
+│   └── routers/          # API endpoints (workers is READ-ONLY)
 ├── grpc/
 │   └── interceptor.py    # AuthInterceptor, MeteringInterceptor
 ├── registry/
-│   ├── nodes.py          # PostgresNodeRegistry
+│   ├── hybrid.py         # HybridNodeRegistry (Redis + Postgres) ← Hub uses this
+│   ├── nodes.py          # PostgresNodeRegistry (Postgres-only, legacy)
 │   └── runs.py           # PostgresRunRegistry
 └── observability/
     ├── metrics.py        # Prometheus metrics
@@ -109,13 +169,28 @@ distensor/cloud/
     └── operations.py     # Admin operations (revoke, drain, audit)
 ```
 
-## Database Schema
+## Storage Schema
 
-The cloud uses PostgreSQL with these core tables:
+### Redis (Ephemeral Worker State)
+
+Active worker state is stored in Redis for O(1) lookups:
+
+| Key Pattern | Type | Data |
+|-------------|------|------|
+| `worker:{node_id}` | Hash | endpoint, p2p_endpoint, status, region, gpu_type, etc. |
+| `workers:active` | Set | All active node_ids |
+| `workers:by_region:{region}` | Set | Node_ids in a region |
+| `workers:by_backend:{backend}` | Set | Node_ids by compute backend |
+| `workers:by_status:{status}` | Set | Node_ids by status (idle/busy) |
+| `heartbeat:{node_id}` | String (TTL) | Last heartbeat timestamp (auto-expires) |
+
+### PostgreSQL (Durable Records)
+
+The cloud uses PostgreSQL for persistent data:
 
 - **users**: Trainer accounts
 - **providers**: Compute provider accounts
-- **workers**: Registered compute nodes
+- **workers**: Durable worker records (provider_id, trust_score, capabilities)
 - **runs**: Training job records
 - **allocations**: Run↔Worker leases
 - **ledger_events**: Append-only usage tracking
@@ -136,10 +211,13 @@ alembic upgrade head
 - `PATCH /runs/{id}/progress` - Update progress
 - `POST /runs/{id}/cancel` - Cancel run
 
-### Provider Endpoints
-- `POST /workers` - Register worker
-- `GET /workers` - List workers
-- `POST /workers/{id}/heartbeat` - Heartbeat
+### Provider Endpoints (Read-Only for Workers)
+- `GET /workers` - List workers for provider
+- `GET /workers/{id}` - Worker details
+- `DELETE /workers/{id}` - Remove worker from fleet (provider-initiated)
+
+> **Note**: Worker registration and heartbeats are handled by the Hub gRPC service.
+> Workers must call `MeshService.RegisterNode` and `MeshService.HeartbeatNode`.
 
 ### Admin Endpoints
 - `GET /admin/providers` - List providers
