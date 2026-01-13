@@ -30,11 +30,37 @@ make sandbox-down
 ### Cloud Mode (with full control plane)
 
 Cloud mode runs the sandbox with the full cloud control plane including:
-- **PostgreSQL**: Persistent storage for runs, workers, allocations
-- **Redis**: Heartbeats, leases, pub/sub events
+- **PostgreSQL**: Durable storage (provider ownership, worker capabilities, runs, billing)
+- **Redis**: Ephemeral worker state (heartbeats, status, endpoints) for O(1) lookups
 - **MinIO**: S3-compatible checkpoint/log storage
-- **Cloud Hub**: Production gRPC control plane
-- **Cloud API**: HTTP API for dashboards
+- **Cloud Hub**: Production gRPC control plane with `HybridNodeRegistry`
+- **Cloud API**: HTTP API for dashboards (read-only worker state)
+
+#### Hybrid Registry Architecture
+
+In cloud mode, the Hub uses `HybridNodeRegistry` which combines Redis and Postgres:
+
+```
+Workers ──► Hub (gRPC :50051)
+             │
+             ├─► RegisterNode
+             │    ├─► Redis: worker:{id} (hash) - fast lookups
+             │    └─► Postgres: Worker row - durable record
+             │
+             └─► HeartbeatNode (HOT PATH)
+                  └─► Redis only: O(1) update, no DB hit
+
+Cloud API (HTTP :8000) ◄─── Dashboard/SDK
+             │
+             └─► GET /workers
+                  ├─► Redis: live status, endpoints
+                  └─► Postgres: provider info, capabilities
+```
+
+This separation ensures:
+- **Scalability**: Redis handles millions of worker heartbeats at O(1)
+- **Durability**: Postgres stores billing and audit data
+- **Single source of truth**: Hub writes, Cloud API reads
 
 ```bash
 # Start sandbox with cloud infrastructure
@@ -81,6 +107,8 @@ DISTENSOR_API_KEY=dst_your_api_key
 
 ## Architecture
 
+### Standalone Mode (In-Memory)
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                              Docker Network                                  │
@@ -92,9 +120,9 @@ DISTENSOR_API_KEY=dst_your_api_key
 │  │  • MeshService    │      │  │worker_0│  │worker_1│  ...  │worker_7│  │  │
 │  │  • SyncService    │      │  │ dp=0   │  │ dp=0   │       │ dp=1   │  │  │
 │  │  • TrainService   │      │  │ tp=0   │  │ tp=1   │       │ tp=1   │  │  │
-│  │                   │      │  │ pp=0   │  │ pp=0   │       │ pp=1   │  │  │
-│  └─────────┬─────────┘      │  └───┬────┘  └───┬────┘       └───┬────┘  │  │
-│            │                │      └───────────┴── P2P Mesh ───┴────────┤  │
+│  │  • NodeRegistry   │      │  │ pp=0   │  │ pp=0   │       │ pp=1   │  │  │
+│  │    (in-memory)    │      │  └───┬────┘  └───┬────┘       └───┬────┘  │  │
+│  └─────────┬─────────┘      │      └───────────┴── P2P Mesh ───┴────────┤  │
 │            │                └────────────────────────────────────────────┘  │
 │  ┌─────────┴─────────┐                                                      │
 │  │      Runner       │   Executes scenarios using production Trainer        │
@@ -102,6 +130,40 @@ DISTENSOR_API_KEY=dst_your_api_key
 │  │  • Orchestrator   │                                                      │
 │  │  • Scenarios      │                                                      │
 │  └───────────────────┘                                                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Cloud Mode (Redis + Postgres)
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              Docker Network                                  │
+│                                                                              │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │                        Cloud Infrastructure                          │    │
+│  │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐             │    │
+│  │  │ Postgres │  │  Redis   │  │  MinIO   │  │Cloud API │             │    │
+│  │  │ (durable │  │(ephemeral│  │  (S3)    │  │ (HTTP)   │             │    │
+│  │  │ workers) │  │ workers) │  │          │  │          │             │    │
+│  │  └────┬─────┘  └────┬─────┘  └──────────┘  └──────────┘             │    │
+│  │       │             │                                                │    │
+│  │       └──────┬──────┘                                                │    │
+│  │              ▼                                                       │    │
+│  │  ┌────────────────────┐                                              │    │
+│  │  │    Hub (gRPC)      │◄──── HybridNodeRegistry                      │    │
+│  │  │  • MeshService     │      (Redis for heartbeats,                  │    │
+│  │  │  • SyncService     │       Postgres for durable state)            │    │
+│  │  │  • TrainService    │                                              │    │
+│  │  └─────────┬──────────┘                                              │    │
+│  └────────────┼─────────────────────────────────────────────────────────┘    │
+│               │                                                              │
+│               ▼                                                              │
+│  ┌────────────────────────────────────────────────────────────────────┐     │
+│  │                         Workers                                     │     │
+│  │  ┌────────┐  ┌────────┐       ┌────────┐                           │     │
+│  │  │worker_0│  │worker_1│  ...  │worker_7│  ──► P2P Mesh             │     │
+│  │  └────────┘  └────────┘       └────────┘                           │     │
+│  └────────────────────────────────────────────────────────────────────┘     │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 

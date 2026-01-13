@@ -22,11 +22,13 @@ class HarnessConfig:
         compose_file: Path to docker-compose.yml.
         project_name: Docker Compose project name.
         coordinator_port: Port for the coordinator/hub.
+        api_port: Port for the Cloud API (cloud mode only).
         default_workers: Default number of workers to start.
         startup_timeout: Maximum time to wait for containers to start.
         health_check_interval: Interval between health checks.
         use_existing: Use existing containers if already running.
         use_scale: Use --scale flag for workers.
+        cloud_mode: Use cloud infrastructure (Redis, Postgres, MinIO).
         auth_enabled: Enable API key authentication (default: False for open-source).
         api_key: API key to use when auth is enabled.
     """
@@ -34,13 +36,20 @@ class HarnessConfig:
     compose_file: Path = field(default_factory=lambda: Path(__file__).parent / "docker-compose.yml")
     project_name: str = "distensor_sandbox"
     coordinator_port: int = 50051
+    api_port: int = 8000
     default_workers: int = 2
     startup_timeout: float = 30.0
     health_check_interval: float = 0.5
     use_existing: bool = True  # Use existing containers if already running
     use_scale: bool = True  # Use --scale flag (False for explicit worker services)
+    cloud_mode: bool = False  # Use HybridNodeRegistry with Redis + Postgres
     auth_enabled: bool = False  # Disabled by default for open-source use
     api_key: str | None = None  # API key for testing with auth
+
+    def __post_init__(self) -> None:
+        """Auto-configure compose file for cloud mode."""
+        if self.cloud_mode and "cloud" not in str(self.compose_file):
+            self.compose_file = Path(__file__).parent / "docker-compose.cloud.yml"
 
 
 class MeshHarness:
@@ -93,7 +102,7 @@ class MeshHarness:
         if self._config.use_scale:
             cmd.extend(["--scale", f"worker={workers}"])
 
-        # Set up environment for auth
+        # Set up environment
         import os
 
         env = os.environ.copy()
@@ -103,6 +112,11 @@ class MeshHarness:
                 env["DISTENSOR_API_KEY"] = self._config.api_key
         else:
             env["DISTENSOR_AUTH_ENABLED"] = "0"
+
+        # Cloud mode uses HybridNodeRegistry with external storage
+        if self._config.cloud_mode:
+            env["DISTENSOR_ENV"] = "dev"
+            # DATABASE_URL and REDIS_URL are set in docker-compose.cloud.yml
 
         subprocess.run(cmd, check=True, capture_output=True, env=env)
         self._running = True
@@ -130,7 +144,12 @@ class MeshHarness:
         self._running = False
 
     def coordinator_endpoint(self) -> str:
+        """Get the Hub gRPC endpoint."""
         return f"localhost:{self._config.coordinator_port}"
+
+    def api_endpoint(self) -> str:
+        """Get the Cloud API HTTP endpoint (cloud mode only)."""
+        return f"http://localhost:{self._config.api_port}"
 
     def wait_ready(self, timeout: float | None = None) -> bool:
         timeout = timeout or self._config.startup_timeout
@@ -287,8 +306,52 @@ class MeshHarness:
     def worker_count(self) -> int:
         return len(self.get_worker_containers())
 
+    def is_cloud_mode(self) -> bool:
+        """Check if running in cloud mode with HybridNodeRegistry."""
+        return self._config.cloud_mode
+
+    def wait_cloud_ready(self, timeout: float | None = None) -> bool:
+        """Wait for cloud infrastructure (Postgres, Redis) to be healthy.
+
+        Only applicable in cloud mode. Returns True immediately in standalone mode.
+
+        Args:
+            timeout: Maximum time to wait in seconds.
+
+        Returns:
+            True if cloud infrastructure is ready, False on timeout.
+        """
+        if not self._config.cloud_mode:
+            return True
+
+        timeout = timeout or self._config.startup_timeout
+        deadline = time.time() + timeout
+
+        while time.time() < deadline:
+            try:
+                # Check for postgres and redis containers
+                containers = self._get_containers()
+                infra_containers = [
+                    c for c in containers
+                    if any(name in c.name for name in ["postgres", "redis"])
+                ]
+
+                if len(infra_containers) >= 2:
+                    all_healthy = all(c.status == "running" for c in infra_containers)
+                    if all_healthy:
+                        # Give services a moment to initialize
+                        time.sleep(1.0)
+                        return True
+            except Exception:
+                pass
+            time.sleep(self._config.health_check_interval)
+
+        return False
+
     def __enter__(self) -> MeshHarness:
         self.up()
+        if self._config.cloud_mode:
+            self.wait_cloud_ready()
         self.wait_ready()
         return self
 
