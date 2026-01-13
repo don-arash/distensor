@@ -63,7 +63,7 @@ class Hub:
         self._config = config or HubConfig()
 
         # Cloud storage resources (only set when using HybridNodeRegistry)
-        self._db_session = None
+        self._db_engine = None
         self._redis_client = None
 
         # Registries - use HybridNodeRegistry for production (Redis + Postgres)
@@ -113,8 +113,8 @@ class Hub:
         # Create database session
         logger.info(f"Connecting to database: {self._config.database_url}")
         engine = create_engine(self._config.database_url)
-        Session = sessionmaker(bind=engine)
-        self._db_session = Session()
+        self._db_engine = engine
+        Session = sessionmaker(bind=engine, expire_on_commit=False)
 
         # Create Redis client
         logger.info(f"Connecting to Redis: {self._config.redis_url}")
@@ -126,7 +126,7 @@ class Hub:
 
         logger.info("Using HybridNodeRegistry (Redis + Postgres)")
         return HybridNodeRegistry(
-            session=self._db_session,
+            session_factory=Session,
             redis=self._redis_client,
             stale_timeout=self._config.node_timeout_seconds,
         )
@@ -365,9 +365,9 @@ class Hub:
         if self._redis_client is not None:
             self._redis_client.close()
             logger.debug("Closed Redis connection")
-        if self._db_session is not None:
-            self._db_session.close()
-            logger.debug("Closed database session")
+        if self._db_engine is not None:
+            self._db_engine.dispose()
+            logger.debug("Disposed database engine")
 
         logger.info("Hub stopped")
 

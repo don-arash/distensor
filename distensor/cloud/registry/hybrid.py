@@ -22,17 +22,20 @@ Flow:
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from distensor.cloud.db.models import Provider, Worker
 from distensor.hub.config import NodeInfo
 from distensor.hub.registry.base import NodeRegistryInterface
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from uuid import UUID
+
     from sqlalchemy.orm import Session
 
     from distensor.cloud.cache.redis_client import RedisClient
@@ -49,20 +52,20 @@ class HybridNodeRegistry(NodeRegistryInterface):
 
     def __init__(
         self,
-        session: Session,
+        session_factory: Callable[[], Session],
         redis: RedisClient,
         stale_timeout: float = 30.0,
-        default_provider_id: uuid.UUID | None = None,
+        default_provider_id: UUID | None = None,
     ) -> None:
         """Initialize the hybrid registry.
 
         Args:
-            session: SQLAlchemy database session.
+            session_factory: Callable that returns a new SQLAlchemy Session.
             redis: Redis client for active state.
             stale_timeout: Seconds before a node is considered stale.
             default_provider_id: Default provider for new registrations.
         """
-        self._session = session
+        self._session_factory = session_factory
         self._redis = redis
         self._stale_timeout = int(stale_timeout)
         self._default_provider_id = default_provider_id
@@ -94,50 +97,52 @@ class HybridNodeRegistry(NodeRegistryInterface):
         )
 
         # 2. Write to Postgres (durable record)
-        stmt = select(Worker).where(Worker.node_id == node_id)
-        existing = self._session.execute(stmt).scalar_one_or_none()
+        try:
+            with self._session_factory() as session:
+                stmt = select(Worker).where(Worker.node_id == node_id)
+                existing = session.execute(stmt).scalar_one_or_none()
 
-        if existing:
-            # Update existing worker
-            existing.endpoint = info.endpoint
-            existing.p2p_endpoint = info.p2p_endpoint
-            existing.gpu_type = info.gpu_type
-            existing.gpu_memory_gb = info.gpu_memory_gb
-            existing.compute_backend = info.compute_backend
-            existing.region = info.region
-            existing.status = info.status
-            existing.capabilities = info.capabilities
-            existing.distensor_version = info.distensor_version
-            existing.protocol_version = info.protocol_version
-            existing.last_heartbeat = now
-            existing.is_active = True
-        else:
-            # Determine provider_id (use default or create orphan record)
-            provider_id = self._default_provider_id
-            if provider_id is None:
-                # Try to find a default provider or use a placeholder
-                # In production, workers should always have a provider
-                provider_id = self._get_or_create_default_provider()
+                if existing:
+                    # Update existing worker
+                    existing.endpoint = info.endpoint
+                    existing.p2p_endpoint = info.p2p_endpoint
+                    existing.gpu_type = info.gpu_type
+                    existing.gpu_memory_gb = info.gpu_memory_gb
+                    existing.compute_backend = info.compute_backend
+                    existing.region = info.region
+                    existing.status = info.status
+                    existing.capabilities = info.capabilities
+                    existing.distensor_version = info.distensor_version
+                    existing.protocol_version = info.protocol_version
+                    existing.last_heartbeat = now
+                    existing.is_active = True
+                else:
+                    provider_id = self._default_provider_id
+                    if provider_id is None:
+                        provider_id = self._get_or_create_default_provider(session)
 
-            worker = Worker(
-                node_id=node_id,
-                provider_id=provider_id,
-                endpoint=info.endpoint,
-                p2p_endpoint=info.p2p_endpoint,
-                gpu_type=info.gpu_type,
-                gpu_memory_gb=info.gpu_memory_gb,
-                compute_backend=info.compute_backend,
-                region=info.region,
-                status=info.status,
-                capabilities=info.capabilities,
-                distensor_version=info.distensor_version,
-                protocol_version=info.protocol_version,
-                last_heartbeat=now,
-            )
-            self._session.add(worker)
+                    session.add(
+                        Worker(
+                            node_id=node_id,
+                            provider_id=provider_id,
+                            endpoint=info.endpoint,
+                            p2p_endpoint=info.p2p_endpoint,
+                            gpu_type=info.gpu_type,
+                            gpu_memory_gb=info.gpu_memory_gb,
+                            compute_backend=info.compute_backend,
+                            region=info.region,
+                            status=info.status,
+                            capabilities=info.capabilities,
+                            distensor_version=info.distensor_version,
+                            protocol_version=info.protocol_version,
+                            last_heartbeat=now,
+                        )
+                    )
 
-        self._session.flush()
-        logger.debug(f"Registered node {node_id} (Redis + Postgres)")
+                session.commit()
+                logger.debug(f"Registered node {node_id} (Redis + Postgres)")
+        except SQLAlchemyError as e:
+            logger.warning(f"Postgres register failed for {node_id}: {e}")
 
     def unregister(self, node_id: str) -> bool:
         """Remove a node from the registry.
@@ -152,14 +157,17 @@ class HybridNodeRegistry(NodeRegistryInterface):
         redis_deleted = self._redis.delete_worker(node_id)
 
         # 2. Soft-delete in Postgres
-        stmt = select(Worker).where(Worker.node_id == node_id)
-        worker = self._session.execute(stmt).scalar_one_or_none()
-
         postgres_deleted = False
-        if worker:
-            worker.is_active = False
-            self._session.flush()
-            postgres_deleted = True
+        try:
+            with self._session_factory() as session:
+                stmt = select(Worker).where(Worker.node_id == node_id)
+                worker = session.execute(stmt).scalar_one_or_none()
+                if worker:
+                    worker.is_active = False
+                    session.commit()
+                    postgres_deleted = True
+        except SQLAlchemyError as e:
+            logger.warning(f"Postgres unregister failed for {node_id}: {e}")
 
         if redis_deleted or postgres_deleted:
             logger.debug(f"Unregistered node {node_id}")
@@ -197,13 +205,16 @@ class HybridNodeRegistry(NodeRegistryInterface):
         if not redis_ok:
             return False
 
-        # 2. Update Postgres
-        stmt = select(Worker).where(Worker.node_id == node_id)
-        worker = self._session.execute(stmt).scalar_one_or_none()
-        if worker:
-            worker.status = status
-            self._session.flush()
-
+        # 2. Best-effort Postgres update (do not fail heartbeat path)
+        try:
+            with self._session_factory() as session:
+                stmt = select(Worker).where(Worker.node_id == node_id)
+                worker = session.execute(stmt).scalar_one_or_none()
+                if worker:
+                    worker.status = status
+                    session.commit()
+        except SQLAlchemyError as e:
+            logger.warning(f"Postgres status update failed for {node_id}: {e}")
         return True
 
     def get(self, node_id: str) -> NodeInfo | None:
@@ -303,23 +314,29 @@ class HybridNodeRegistry(NodeRegistryInterface):
         # Get all registered workers
         active_ids = self._redis.get_active_worker_ids()
 
-        for node_id in active_ids:
-            # Check if heartbeat has expired
-            if not self._redis.is_alive(node_id):
-                # Remove from Redis
-                self._redis.delete_worker(node_id)
+        if not active_ids:
+            return pruned
 
-                # Soft-delete in Postgres
-                stmt = select(Worker).where(Worker.node_id == node_id)
-                worker = self._session.execute(stmt).scalar_one_or_none()
-                if worker:
-                    worker.is_active = False
+        stale_ids = [node_id for node_id in active_ids if not self._redis.is_alive(node_id)]
+        if not stale_ids:
+            return pruned
 
-                pruned.append(node_id)
+        for node_id in stale_ids:
+            self._redis.delete_worker(node_id)
+            pruned.append(node_id)
 
-        if pruned:
-            self._session.flush()
-            logger.info(f"Pruned {len(pruned)} stale nodes")
+        try:
+            with self._session_factory() as session:
+                for node_id in stale_ids:
+                    stmt = select(Worker).where(Worker.node_id == node_id)
+                    worker = session.execute(stmt).scalar_one_or_none()
+                    if worker:
+                        worker.is_active = False
+                session.commit()
+        except SQLAlchemyError as e:
+            logger.warning(f"Postgres stale prune update failed: {e}")
+
+        logger.info(f"Pruned {len(pruned)} stale nodes")
 
         return pruned
 
@@ -346,7 +363,7 @@ class HybridNodeRegistry(NodeRegistryInterface):
             protocol_version=redis_data["protocol_version"],
         )
 
-    def _get_or_create_default_provider(self) -> uuid.UUID:
+    def _get_or_create_default_provider(self, session: Session) -> UUID:
         """Get or create a default provider for orphan workers.
 
         In production, workers should always have a provider via the
@@ -355,17 +372,25 @@ class HybridNodeRegistry(NodeRegistryInterface):
         Returns:
             Default provider UUID.
         """
-        default_name = "__default_provider__"
-        stmt = select(Provider).where(Provider.name == default_name)
-        provider = self._session.execute(stmt).scalar_one_or_none()
+        default_email = "default@distensor.local"
+        stmt = select(Provider).where(Provider.email == default_email)
+        provider = session.execute(stmt).scalar_one_or_none()
+        if provider:
+            return provider.id
 
-        if not provider:
-            provider = Provider(
-                name=default_name,
-                email="default@distensor.local",
-            )
-            self._session.add(provider)
-            self._session.flush()
+        provider = Provider(
+            name="__default_provider__",
+            email=default_email,
+        )
+        session.add(provider)
+        try:
+            session.flush()
             logger.warning(f"Created default provider: {provider.id}")
-
-        return provider.id
+            return provider.id
+        except IntegrityError:
+            # Another thread/process won the race; reset and fetch existing.
+            session.rollback()
+            existing = session.execute(stmt).scalar_one_or_none()
+            if existing is None:
+                raise
+            return existing.id
