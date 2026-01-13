@@ -27,9 +27,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # API key format: dt_<type>_<32 random chars>
-# type: u=user, p=provider, r=run
-API_KEY_PREFIX = "dt"
-API_KEY_LENGTH = 32
+API_KEY_PREFIX: str = "dt"
+API_KEY_LENGTH: int = 32
 
 
 @dataclass

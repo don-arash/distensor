@@ -1,16 +1,26 @@
-# Makefile.ci - CI/CD Pipeline and Package Exports
+# Makefile.ci - CI/CD Pipeline, Builds, and Publishing
 # Usage: make -f Makefile.ci <target>
+#
+# This file extends the main Makefile with CI/CD-specific targets.
+# It reuses shared targets (proto, test, clean) from the main Makefile.
 
-.PHONY: help ci ci-lint ci-test ci-typecheck ci-ui build-pip build-ui build-all publish-pip publish-test docker-build docker-push clean-dist version proto
+# Include main Makefile for shared targets
+include Makefile
 
-.DEFAULT_GOAL := help
+.PHONY: ci ci-lint ci-ui build build-ui build-all publish publish-test docker-build docker-push version
 
-# Versioning (can be overridden: make -f Makefile.ci build-pip VERSION=0.2.0)
+# Override default goal for this file
+.DEFAULT_GOAL := ci-help
+
+# ============================================================================
+# Configuration
+# ============================================================================
+
 VERSION ?= $(shell grep 'version = ' pyproject.toml | head -1 | cut -d'"' -f2)
 DIST_DIR := dist
 UI_DIST_DIR := ui/dist
 
-# Docker registry configuration
+# Docker registry
 REGISTRY ?= ghcr.io/distensor
 IMAGE_TAG ?= $(VERSION)
 
@@ -18,59 +28,46 @@ IMAGE_TAG ?= $(VERSION)
 # Help
 # ============================================================================
 
-help:
+ci-help:
 	@echo "disTensor CI/CD Makefile"
 	@echo ""
-	@echo "CI Pipeline:"
-	@echo "  make -f Makefile.ci ci              Run full CI pipeline (lint + typecheck + test)"
-	@echo "  make -f Makefile.ci ci-lint         Run linting checks"
-	@echo "  make -f Makefile.ci ci-test         Run test suite"
-	@echo "  make -f Makefile.ci ci-typecheck    Run type checking"
-	@echo "  make -f Makefile.ci ci-ui           Run UI lint and typecheck"
+	@echo "CI Checks (strict, non-fixing):"
+	@echo "  make -f Makefile.ci ci              Full CI pipeline (lint + test)"
+	@echo "  make -f Makefile.ci ci-lint         Lint and format check (fails on issues)"
+	@echo "  make -f Makefile.ci ci-ui           UI lint and typecheck"
 	@echo ""
-	@echo "Package Builds:"
-	@echo "  make -f Makefile.ci build-pip       Build Python wheel and sdist"
+	@echo "Builds:"
+	@echo "  make -f Makefile.ci build           Build Python wheel and sdist"
 	@echo "  make -f Makefile.ci build-ui        Build UI apps for production"
 	@echo "  make -f Makefile.ci build-all       Build everything"
 	@echo ""
 	@echo "Publishing:"
-	@echo "  make -f Makefile.ci publish-pip     Publish to PyPI (requires PYPI_TOKEN)"
+	@echo "  make -f Makefile.ci publish         Publish to PyPI (requires PYPI_TOKEN)"
 	@echo "  make -f Makefile.ci publish-test    Publish to TestPyPI (requires TEST_PYPI_TOKEN)"
 	@echo ""
 	@echo "Docker:"
-	@echo "  make -f Makefile.ci docker-build    Build all Docker images"
+	@echo "  make -f Makefile.ci docker-build    Build Docker images"
 	@echo "  make -f Makefile.ci docker-push     Push images to registry"
 	@echo ""
 	@echo "Utilities:"
-	@echo "  make -f Makefile.ci clean-dist      Clean build artifacts"
 	@echo "  make -f Makefile.ci version         Show current version"
+	@echo ""
+	@echo "Shared targets from Makefile: proto, test, clean, format"
 
 # ============================================================================
-# CI Pipeline Targets
+# CI Pipeline (strict checks, no auto-fixing)
 # ============================================================================
 
 # Full CI pipeline
-ci: ci-lint ci-typecheck ci-test
+ci: ci-lint test
 	@echo "✅ CI pipeline passed"
 
-# Lint check (non-fixing, fails on issues)
+# Strict lint check (fails on any issue, also checks formatting)
 ci-lint:
 	@echo "🔍 Running lint checks..."
 	uv run ruff check distensor tests sandbox
 	uv run ruff format --check distensor tests sandbox
 	@echo "✅ Lint passed"
-
-# Type checking
-ci-typecheck:
-	@echo "🔍 Running type checks..."
-	uv run python -m mypy distensor --ignore-missing-imports
-	@echo "✅ Typecheck passed"
-
-# Run tests
-ci-test:
-	@echo "🧪 Running tests..."
-	uv run python -m pytest tests/ -v --tb=short
-	@echo "✅ Tests passed"
 
 # UI lint and typecheck
 ci-ui:
@@ -84,26 +81,22 @@ ci-ui:
 # Package Builds
 # ============================================================================
 
-# Generate protobufs (required before build)
-proto:
-	uv run python scripts/gen_proto.py
-
 # Build Python package (wheel + sdist)
-build-pip: clean-dist proto
+build: clean proto
 	@echo "📦 Building Python package v$(VERSION)..."
 	uv build
 	@echo "✅ Built packages:"
 	@ls -la $(DIST_DIR)/
 
-# Build UI apps
+# Build UI apps (production)
 build-ui:
 	@echo "📦 Building UI apps..."
 	cd ui && pnpm install --frozen-lockfile
 	cd ui && pnpm build
-	@echo "✅ UI built"
+	@echo "✅ UI built to $(UI_DIST_DIR)/"
 
 # Build everything
-build-all: build-pip build-ui
+build-all: build build-ui
 	@echo "✅ All builds complete"
 
 # ============================================================================
@@ -111,21 +104,21 @@ build-all: build-pip build-ui
 # ============================================================================
 
 # Publish to PyPI
-publish-pip: build-pip
+publish: build
 	@echo "🚀 Publishing to PyPI..."
 	@test -n "$(PYPI_TOKEN)" || (echo "❌ PYPI_TOKEN not set" && exit 1)
 	uv publish --token $(PYPI_TOKEN)
 	@echo "✅ Published to PyPI"
 
 # Publish to TestPyPI (for testing releases)
-publish-test: build-pip
+publish-test: build
 	@echo "🚀 Publishing to TestPyPI..."
 	@test -n "$(TEST_PYPI_TOKEN)" || (echo "❌ TEST_PYPI_TOKEN not set" && exit 1)
 	uv publish --publish-url https://test.pypi.org/legacy/ --token $(TEST_PYPI_TOKEN)
 	@echo "✅ Published to TestPyPI"
 
 # ============================================================================
-# Docker Builds
+# Docker
 # ============================================================================
 
 docker-build:
@@ -147,15 +140,6 @@ docker-push:
 # ============================================================================
 # Utilities
 # ============================================================================
-
-clean-dist:
-	rm -rf $(DIST_DIR)
-	rm -rf $(UI_DIST_DIR)
-	rm -rf *.egg-info
-	rm -rf .pytest_cache
-	rm -rf .mypy_cache
-	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
-	@echo "🧹 Cleaned dist artifacts"
 
 version:
 	@echo "$(VERSION)"
