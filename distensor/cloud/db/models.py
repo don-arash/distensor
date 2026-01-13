@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import enum
 import uuid
-from typing import TYPE_CHECKING
+from datetime import datetime  # noqa: TC003
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
-    Enum,
     Float,
     ForeignKey,
     Index,
@@ -32,9 +32,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from distensor.cloud.db.base import Base
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 
 class RunStatus(enum.IntEnum):
@@ -196,7 +193,7 @@ class Run(Base):
     )
 
     # Status and progress
-    status: Mapped[RunStatus] = mapped_column(Enum(RunStatus), default=RunStatus.PENDING)
+    status: Mapped[int] = mapped_column(Integer, default=RunStatus.PENDING)
     current_step: Mapped[int] = mapped_column(Integer, default=0)
     total_steps: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
@@ -255,9 +252,7 @@ class Allocation(Base):
     )
 
     # Lease details
-    status: Mapped[AllocationStatus] = mapped_column(
-        Enum(AllocationStatus), default=AllocationStatus.PENDING
-    )
+    status: Mapped[int] = mapped_column(Integer, default=AllocationStatus.PENDING)
     lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     # Role in the run
@@ -300,13 +295,13 @@ class LedgerEvent(Base):
     )
 
     # Event details
-    event_type: Mapped[LedgerEventType] = mapped_column(Enum(LedgerEventType), nullable=False)
+    event_type: Mapped[int] = mapped_column(Integer, nullable=False)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # Usage metrics
     duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
     steps_completed: Mapped[int] = mapped_column(Integer, default=0)
-    bytes_transferred: Mapped[int] = mapped_column(Integer, default=0)
+    bytes_transferred: Mapped[int] = mapped_column(BigInteger, default=0)
 
     # Verification
     worker_signature: Mapped[str | None] = mapped_column(Text)
