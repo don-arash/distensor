@@ -140,12 +140,10 @@ class CloudMetrics:
             status: Response status code.
             duration: Request duration in seconds.
         """
-        self.http_requests_total.labels(
-            method=method, endpoint=endpoint, status=str(status)
-        ).inc()
-        self.http_request_duration_seconds.labels(
-            method=method, endpoint=endpoint
-        ).observe(duration)
+        self.http_requests_total.labels(method=method, endpoint=endpoint, status=str(status)).inc()
+        self.http_request_duration_seconds.labels(method=method, endpoint=endpoint).observe(
+            duration
+        )
 
     def record_grpc_request(
         self,
@@ -170,9 +168,7 @@ class CloudMetrics:
             success: Whether allocation succeeded.
             duration: Time to allocate.
         """
-        self.allocations_requested.labels(
-            status="success" if success else "failure"
-        ).inc()
+        self.allocations_requested.labels(status="success" if success else "failure").inc()
         if success:
             self.allocation_duration_seconds.observe(duration)
 
@@ -202,9 +198,7 @@ metrics = CloudMetrics()
 class MetricsMiddleware(BaseHTTPMiddleware):
     """FastAPI middleware for automatic request metrics."""
 
-    async def dispatch(
-        self, request: Request, call_next: Callable
-    ) -> Response:
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
         """Process request and record metrics.
 
         Args:

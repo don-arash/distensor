@@ -156,9 +156,7 @@ class AllocationService:
                 worker = self._session.execute(
                     select(Worker).where(Worker.id == allocation.worker_id)
                 ).scalar_one()
-                self._redis.acquire_lease(
-                    run_id, worker.node_id, lease_duration
-                )
+                self._redis.acquire_lease(run_id, worker.node_id, lease_duration)
 
         # Build response
         for allocation in self._session.execute(
@@ -266,9 +264,7 @@ class AllocationService:
 
         # Release Redis lease
         if self._redis:
-            run = self._session.execute(
-                select(Run).where(Run.id == allocation.run_id)
-            ).scalar_one()
+            run = self._session.execute(select(Run).where(Run.id == allocation.run_id)).scalar_one()
             self._redis.release_lease(str(run.id), worker.node_id)
 
         logger.info(f"Released allocation {allocation_id}")
@@ -305,9 +301,7 @@ class AllocationService:
             worker = self._session.execute(
                 select(Worker).where(Worker.id == allocation.worker_id)
             ).scalar_one()
-            self._redis.extend_lease(
-                str(allocation.run_id), worker.node_id, duration_seconds
-            )
+            self._redis.extend_lease(str(allocation.run_id), worker.node_id, duration_seconds)
 
         return True
 
@@ -347,11 +341,13 @@ class AllocationService:
 
         stmt = select(Allocation).where(
             Allocation.run_id == run_uuid,
-            Allocation.status.in_([
-                AllocationStatus.PENDING,
-                AllocationStatus.CLAIMED,
-                AllocationStatus.ACTIVE,
-            ]),
+            Allocation.status.in_(
+                [
+                    AllocationStatus.PENDING,
+                    AllocationStatus.CLAIMED,
+                    AllocationStatus.ACTIVE,
+                ]
+            ),
         )
         allocations = self._session.execute(stmt).scalars().all()
 
@@ -384,11 +380,13 @@ class AllocationService:
         now = datetime.now(timezone.utc)
 
         stmt = select(Allocation).where(
-            Allocation.status.in_([
-                AllocationStatus.PENDING,
-                AllocationStatus.CLAIMED,
-                AllocationStatus.ACTIVE,
-            ]),
+            Allocation.status.in_(
+                [
+                    AllocationStatus.PENDING,
+                    AllocationStatus.CLAIMED,
+                    AllocationStatus.ACTIVE,
+                ]
+            ),
             Allocation.lease_expires_at < now,
         )
         allocations = self._session.execute(stmt).scalars().all()

@@ -12,10 +12,10 @@ from distensor.cloud.observability.metrics import (
 from distensor.cloud.observability.operations import OperationsService
 
 __all__ = [
+    "MetricsMiddleware",
+    "OperationsService",
     "configure_logging",
     "get_logger",
     "get_metrics_app",
     "metrics",
-    "MetricsMiddleware",
-    "OperationsService",
 ]

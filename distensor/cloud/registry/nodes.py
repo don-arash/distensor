@@ -13,12 +13,13 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
 
 from distensor.cloud.db.models import Worker
 from distensor.hub.config import NodeInfo
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from distensor.cloud.cache.redis_client import RedisClient
 
 logger = logging.getLogger(__name__)
@@ -187,7 +188,8 @@ class PostgresNodeRegistry:
             Node info or None if not found.
         """
         stmt = select(Worker).where(
-            Worker.node_id == node_id, Worker.is_active == True  # noqa: E712
+            Worker.node_id == node_id,
+            Worker.is_active == True,  # noqa: E712
         )
         worker = self._session.execute(stmt).scalar_one_or_none()
 

@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import grpc
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from distensor.cloud.services.accounting import AccountingService
     from distensor.cloud.services.auth import AuthService
 
@@ -222,6 +223,7 @@ class AuthInterceptor(grpc.ServerInterceptor):
         Returns:
             Wrapped handler.
         """
+
         def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
             # Inject auth context into servicer context
             context.auth = auth_context  # type: ignore
@@ -243,6 +245,7 @@ class AuthInterceptor(grpc.ServerInterceptor):
         Returns:
             Wrapped handler.
         """
+
         def wrapped(request_iterator: Any, context: grpc.ServicerContext) -> Any:
             context.auth = auth_context  # type: ignore
             return handler(request_iterator, context)
@@ -356,6 +359,7 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         Returns:
             Wrapped handler.
         """
+
         def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
             start_time = time.time()
             try:
@@ -363,7 +367,7 @@ class MeteringInterceptor(grpc.ServerInterceptor):
                 duration = time.time() - start_time
                 self._record_usage(context, method, duration, success=True)
                 return result
-            except Exception as e:
+            except Exception:
                 duration = time.time() - start_time
                 self._record_usage(context, method, duration, success=False)
                 raise
@@ -384,14 +388,14 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         Returns:
             Wrapped handler.
         """
+
         def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
             start_time = time.time()
             try:
-                for item in handler(request, context):
-                    yield item
+                yield from handler(request, context)
                 duration = time.time() - start_time
                 self._record_usage(context, method, duration, success=True)
-            except Exception as e:
+            except Exception:
                 duration = time.time() - start_time
                 self._record_usage(context, method, duration, success=False)
                 raise
@@ -415,12 +419,11 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         """
         try:
             # Extract run_id and worker_id from context if available
-            auth = getattr(context, "auth", None)
+            getattr(context, "auth", None)
 
             # For now, just log - full metering would extract more info
             logger.debug(
-                f"Metered call: method={method}, duration={duration:.3f}s, "
-                f"success={success}"
+                f"Metered call: method={method}, duration={duration:.3f}s, success={success}"
             )
 
         except Exception as e:

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fastapi import APIRouter, HTTPException, status
 
-from distensor.cloud.api.deps import AllocationSvc, RequireUser, RunSvc
 from distensor.cloud.api.schemas import (
     AllocationListResponse,
     AllocationRequest,
     AllocationResponse,
 )
 from distensor.cloud.services.allocation import AllocationConstraints
+
+if TYPE_CHECKING:
+    from distensor.cloud.api.deps import AllocationSvc, RequireUser, RunSvc
 
 router = APIRouter()
 

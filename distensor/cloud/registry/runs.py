@@ -12,12 +12,12 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from distensor.cloud.db.models import Run, RunStatus
 from distensor.hub.registry.jobs import JobRecord, JobState
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
     pass
 
 logger = logging.getLogger(__name__)

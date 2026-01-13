@@ -65,9 +65,7 @@ class RedisClient:
             decode_responses: Whether to decode byte responses to strings.
         """
         self._url = redis_url
-        self._client: redis.Redis = redis.from_url(
-            redis_url, decode_responses=decode_responses
-        )
+        self._client: redis.Redis = redis.from_url(redis_url, decode_responses=decode_responses)
         self._pubsub: redis.client.PubSub | None = None
         self._subscriptions: dict[str, list[Callable[[dict], None]]] = {}
 

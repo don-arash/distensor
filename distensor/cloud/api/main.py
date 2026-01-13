@@ -98,15 +98,9 @@ def create_app(config: CloudConfig | None = None) -> FastAPI:
 def main() -> None:
     """Run the API server."""
     parser = argparse.ArgumentParser(description="disTensor Cloud API")
-    parser.add_argument(
-        "--host", default="0.0.0.0", help="Host to bind to"
-    )
-    parser.add_argument(
-        "--port", type=int, default=8000, help="Port to bind to"
-    )
-    parser.add_argument(
-        "--reload", action="store_true", help="Enable auto-reload"
-    )
+    parser.add_argument("--host", default="0.0.0.0", help="Host to bind to")
+    parser.add_argument("--port", type=int, default=8000, help="Port to bind to")
+    parser.add_argument("--reload", action="store_true", help="Enable auto-reload")
     parser.add_argument(
         "--export-openapi", action="store_true", help="Export OpenAPI spec and exit"
     )

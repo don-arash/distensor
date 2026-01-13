@@ -98,7 +98,9 @@ def get_run_service(db: DBSession, redis: Redis) -> RunService:
     return RunService(db, redis)
 
 
-def get_worker_registry_service(db: DBSession, redis: Redis, config: Config) -> WorkerRegistryService:
+def get_worker_registry_service(
+    db: DBSession, redis: Redis, config: Config
+) -> WorkerRegistryService:
     """Get worker registry service instance."""
     return WorkerRegistryService(db, redis, config.heartbeat_ttl_seconds)
 

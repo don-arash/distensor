@@ -31,15 +31,15 @@ def main() -> None:
                 scopes=["admin", "runs:read", "runs:write", "workers:read"],
             )
             session.commit()
-            print(f"\n{'='*60}")
+            print(f"\n{'=' * 60}")
             print("API Key created!")
-            print(f"{'='*60}")
+            print(f"{'=' * 60}")
             print(f"\nAPI Key: {raw_key}")
-            print(f"\nSet this in your environment or UI:")
+            print("\nSet this in your environment or UI:")
             print(f"  export DISTENSOR_API_KEY='{raw_key}'")
-            print(f"\nOr add to .env file:")
+            print("\nOr add to .env file:")
             print(f"  DISTENSOR_API_KEY={raw_key}")
-            print(f"{'='*60}\n")
+            print(f"{'=' * 60}\n")
             return
 
         # Create dev user
@@ -54,7 +54,7 @@ def main() -> None:
 
         # Create API key
         auth = AuthService(session)
-        raw_key, api_key = auth.create_api_key(
+        raw_key, _api_key = auth.create_api_key(
             owner_id=str(user.id),
             owner_type="user",
             name="Dev CLI Key",
@@ -63,17 +63,17 @@ def main() -> None:
 
         session.commit()
 
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print("Development user and API key created!")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
         print(f"\nUser ID: {user.id}")
         print(f"Email: {user.email}")
         print(f"\nAPI Key: {raw_key}")
-        print(f"\nSet this in your environment or UI:")
+        print("\nSet this in your environment or UI:")
         print(f"  export DISTENSOR_API_KEY='{raw_key}'")
-        print(f"\nOr add to .env file:")
+        print("\nOr add to .env file:")
         print(f"  DISTENSOR_API_KEY={raw_key}")
-        print(f"{'='*60}\n")
+        print(f"{'=' * 60}\n")
 
     except Exception as e:
         session.rollback()

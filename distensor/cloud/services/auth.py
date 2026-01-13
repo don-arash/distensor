@@ -325,9 +325,7 @@ class AuthService:
 
         # Verify worker membership if provided
         if worker_id and worker_id not in data.get("worker_ids", []):
-            return AuthResult(
-                success=False, error=f"Worker {worker_id} not in run allocation"
-            )
+            return AuthResult(success=False, error=f"Worker {worker_id} not in run allocation")
 
         return AuthResult(
             success=True,

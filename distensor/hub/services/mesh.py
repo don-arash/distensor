@@ -16,8 +16,6 @@ from distensor.comm.messages import (
     is_distensor_version_compatible,
     make_version_header,
 )
-from distensor.hub.connections import NodeConnectionPool
-from distensor.hub.registry.nodes import NodeRegistry
 from distensor.proto import (
     Availability,
     CheckAvailabilityRequest,
@@ -50,6 +48,8 @@ from distensor.proto.services_pb2_grpc import MeshServiceServicer
 
 if TYPE_CHECKING:
     from distensor.hub.config import HubConfig
+    from distensor.hub.connections import NodeConnectionPool
+    from distensor.hub.registry.nodes import NodeRegistry
 
 logger = logging.getLogger(__name__)
 

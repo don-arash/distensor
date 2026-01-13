@@ -12,11 +12,12 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from distensor.cloud.db.models import Run, RunStatus
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from distensor.cloud.cache.redis_client import RedisClient
 
 logger = logging.getLogger(__name__)

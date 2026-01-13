@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
@@ -32,6 +32,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from distensor.cloud.db.base import Base
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 
 class RunStatus(enum.IntEnum):
@@ -76,14 +79,10 @@ class User(Base):
 
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -105,14 +104,10 @@ class Provider(Base):
 
     __tablename__ = "providers"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -138,9 +133,7 @@ class Worker(Base):
 
     __tablename__ = "workers"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     node_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     provider_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("providers.id"), nullable=False
@@ -170,9 +163,7 @@ class Worker(Base):
     metadata_: Mapped[dict] = mapped_column(JSONB, default=dict, name="metadata")
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -180,9 +171,7 @@ class Worker(Base):
 
     # Relationships
     provider: Mapped[Provider] = relationship("Provider", back_populates="workers")
-    allocations: Mapped[list[Allocation]] = relationship(
-        "Allocation", back_populates="worker"
-    )
+    allocations: Mapped[list[Allocation]] = relationship("Allocation", back_populates="worker")
 
     __table_args__ = (
         Index("ix_workers_node_id", "node_id"),
@@ -201,17 +190,13 @@ class Run(Base):
 
     __tablename__ = "runs"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
 
     # Status and progress
-    status: Mapped[RunStatus] = mapped_column(
-        Enum(RunStatus), default=RunStatus.PENDING
-    )
+    status: Mapped[RunStatus] = mapped_column(Enum(RunStatus), default=RunStatus.PENDING)
     current_step: Mapped[int] = mapped_column(Integer, default=0)
     total_steps: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
@@ -227,9 +212,7 @@ class Run(Base):
     logs_uri: Mapped[str | None] = mapped_column(Text)
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -238,12 +221,8 @@ class Run(Base):
 
     # Relationships
     user: Mapped[User] = relationship("User", back_populates="runs")
-    allocations: Mapped[list[Allocation]] = relationship(
-        "Allocation", back_populates="run"
-    )
-    ledger_events: Mapped[list[LedgerEvent]] = relationship(
-        "LedgerEvent", back_populates="run"
-    )
+    allocations: Mapped[list[Allocation]] = relationship("Allocation", back_populates="run")
+    ledger_events: Mapped[list[LedgerEvent]] = relationship("LedgerEvent", back_populates="run")
 
     __table_args__ = (
         Index("ix_runs_user_id", "user_id"),
@@ -267,9 +246,7 @@ class Allocation(Base):
 
     __tablename__ = "allocations"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False
     )
@@ -281,9 +258,7 @@ class Allocation(Base):
     status: Mapped[AllocationStatus] = mapped_column(
         Enum(AllocationStatus), default=AllocationStatus.PENDING
     )
-    lease_expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     # Role in the run
     role: Mapped[str] = mapped_column(String(50), default="worker")
@@ -292,9 +267,7 @@ class Allocation(Base):
     pp_rank: Mapped[int] = mapped_column(Integer, default=0)
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -318,9 +291,7 @@ class LedgerEvent(Base):
 
     __tablename__ = "ledger_events"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False
     )
@@ -329,12 +300,8 @@ class LedgerEvent(Base):
     )
 
     # Event details
-    event_type: Mapped[LedgerEventType] = mapped_column(
-        Enum(LedgerEventType), nullable=False
-    )
-    timestamp: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    event_type: Mapped[LedgerEventType] = mapped_column(Enum(LedgerEventType), nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # Usage metrics
     duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
@@ -367,14 +334,10 @@ class APIKey(Base):
 
     __tablename__ = "api_keys"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Owner (one of user_id or provider_id must be set)
-    user_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id")
-    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     provider_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("providers.id")
     )
@@ -392,16 +355,12 @@ class APIKey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Relationships
     user: Mapped[User | None] = relationship("User", back_populates="api_keys")
-    provider: Mapped[Provider | None] = relationship(
-        "Provider", back_populates="api_keys"
-    )
+    provider: Mapped[Provider | None] = relationship("Provider", back_populates="api_keys")
 
     __table_args__ = (
         Index("ix_api_keys_key_prefix", "key_prefix"),

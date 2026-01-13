@@ -115,8 +115,7 @@ class AccountingService:
         self._session.flush()
 
         logger.debug(
-            f"Recorded {event.event_type} for run {event.run_id}, "
-            f"worker {event.worker_id}"
+            f"Recorded {event.event_type} for run {event.run_id}, worker {event.worker_id}"
         )
 
         return str(ledger_event.id)
@@ -233,7 +232,7 @@ class AccountingService:
 
         # Get all workers for provider
         worker_stmt = select(Worker.id).where(Worker.provider_id == provider_uuid)
-        worker_ids = [w for w in self._session.execute(worker_stmt).scalars()]
+        worker_ids = list(self._session.execute(worker_stmt).scalars())
 
         if not worker_ids:
             return None

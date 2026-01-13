@@ -65,9 +65,7 @@ class StructuredFormatter(logging.Formatter):
 class ContextualLogger(logging.LoggerAdapter):
     """Logger adapter that includes context in all log messages."""
 
-    def process(
-        self, msg: str, kwargs: dict[str, Any]
-    ) -> tuple[str, dict[str, Any]]:
+    def process(self, msg: str, kwargs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         """Process log message with context.
 
         Args:

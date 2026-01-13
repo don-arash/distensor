@@ -126,11 +126,13 @@ class OperationsService:
         # Release all allocations
         alloc_stmt = select(Allocation).where(
             Allocation.worker_id == worker.id,
-            Allocation.status.in_([
-                AllocationStatus.PENDING,
-                AllocationStatus.CLAIMED,
-                AllocationStatus.ACTIVE,
-            ]),
+            Allocation.status.in_(
+                [
+                    AllocationStatus.PENDING,
+                    AllocationStatus.CLAIMED,
+                    AllocationStatus.ACTIVE,
+                ]
+            ),
         )
         allocations = self._session.execute(alloc_stmt).scalars().all()
 
@@ -146,9 +148,7 @@ class OperationsService:
         if self._redis:
             self._redis.delete_heartbeat(node_id)
 
-        logger.warning(
-            f"Worker {node_id} revoked by {admin_id or 'system'}: {reason}"
-        )
+        logger.warning(f"Worker {node_id} revoked by {admin_id or 'system'}: {reason}")
 
         return RevocationResult(
             success=True,
@@ -182,10 +182,12 @@ class OperationsService:
 
         stmt = select(Allocation).where(
             Allocation.run_id == run_uuid,
-            Allocation.status.in_([
-                AllocationStatus.CLAIMED,
-                AllocationStatus.ACTIVE,
-            ]),
+            Allocation.status.in_(
+                [
+                    AllocationStatus.CLAIMED,
+                    AllocationStatus.ACTIVE,
+                ]
+            ),
         )
         allocations = self._session.execute(stmt).scalars().all()
 
@@ -231,25 +233,27 @@ class OperationsService:
             return {"error": "Invalid run ID"}
 
         # Get run
-        run = self._session.execute(
-            select(Run).where(Run.id == run_uuid)
-        ).scalar_one_or_none()
+        run = self._session.execute(select(Run).where(Run.id == run_uuid)).scalar_one_or_none()
 
         if not run:
             return {"error": "Run not found"}
 
         # Get allocations
-        allocations = self._session.execute(
-            select(Allocation).where(Allocation.run_id == run_uuid)
-        ).scalars().all()
+        allocations = (
+            self._session.execute(select(Allocation).where(Allocation.run_id == run_uuid))
+            .scalars()
+            .all()
+        )
 
         # Get workers
         worker_ids = [a.worker_id for a in allocations]
         workers = {}
         if worker_ids:
-            worker_results = self._session.execute(
-                select(Worker).where(Worker.id.in_(worker_ids))
-            ).scalars().all()
+            worker_results = (
+                self._session.execute(select(Worker).where(Worker.id.in_(worker_ids)))
+                .scalars()
+                .all()
+            )
             workers = {str(w.id): w for w in worker_results}
 
         # Get ledger events
@@ -274,14 +278,18 @@ class OperationsService:
                 {
                     "id": str(a.id),
                     "worker_id": str(a.worker_id),
-                    "node_id": workers.get(str(a.worker_id), {}).node_id if str(a.worker_id) in workers else None,
+                    "node_id": workers.get(str(a.worker_id), {}).node_id
+                    if str(a.worker_id) in workers
+                    else None,
                     "status": a.status.name,
                     "role": a.role,
                     "ranks": {"dp": a.dp_rank, "tp": a.tp_rank, "pp": a.pp_rank},
                     "created_at": a.created_at.isoformat() if a.created_at else None,
                     "claimed_at": a.claimed_at.isoformat() if a.claimed_at else None,
                     "released_at": a.released_at.isoformat() if a.released_at else None,
-                    "lease_expires_at": a.lease_expires_at.isoformat() if a.lease_expires_at else None,
+                    "lease_expires_at": a.lease_expires_at.isoformat()
+                    if a.lease_expires_at
+                    else None,
                 }
                 for a in allocations
             ],
@@ -307,17 +315,25 @@ class OperationsService:
             _ = result.scalar_one_or_none()
 
             # Count active workers
-            active_workers = self._session.execute(
-                select(Worker).where(
-                    Worker.is_active == True,  # noqa: E712
-                    Worker.status == "idle",
+            active_workers = (
+                self._session.execute(
+                    select(Worker).where(
+                        Worker.is_active == True,  # noqa: E712
+                        Worker.status == "idle",
+                    )
                 )
-            ).scalars().all().__len__()
+                .scalars()
+                .all()
+                .__len__()
+            )
 
             # Count active runs
-            active_runs = self._session.execute(
-                select(Run).where(Run.status == RunStatus.RUNNING)
-            ).scalars().all().__len__()
+            active_runs = (
+                self._session.execute(select(Run).where(Run.status == RunStatus.RUNNING))
+                .scalars()
+                .all()
+                .__len__()
+            )
         except Exception as e:
             postgres_ok = False
             issues.append(f"Postgres error: {e}")
@@ -376,9 +392,11 @@ class OperationsService:
         provider.is_active = False
 
         # Deactivate all workers
-        workers = self._session.execute(
-            select(Worker).where(Worker.provider_id == provider_uuid)
-        ).scalars().all()
+        workers = (
+            self._session.execute(select(Worker).where(Worker.provider_id == provider_uuid))
+            .scalars()
+            .all()
+        )
 
         for worker in workers:
             worker.is_active = False
@@ -387,9 +405,7 @@ class OperationsService:
 
         self._session.flush()
 
-        logger.warning(
-            f"Provider {provider_id} suspended by {admin_id or 'system'}: {reason}"
-        )
+        logger.warning(f"Provider {provider_id} suspended by {admin_id or 'system'}: {reason}")
 
         return {
             "success": True,

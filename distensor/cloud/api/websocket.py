@@ -86,9 +86,7 @@ class ConnectionManager:
         """
         async with self._lock:
             all_connections = [
-                (run_id, ws)
-                for run_id, wss in self._connections.items()
-                for ws in wss
+                (run_id, ws) for run_id, wss in self._connections.items() for ws in wss
             ]
 
         for run_id, websocket in all_connections:
@@ -127,9 +125,7 @@ async def run_updates(websocket: WebSocket, run_id: str) -> None:
             # Create a separate Redis connection for pub/sub
             import redis as redis_lib
 
-            pubsub_client = redis_lib.from_url(
-                redis._url, decode_responses=True
-            )
+            pubsub_client = redis_lib.from_url(redis._url, decode_responses=True)
             pubsub = pubsub_client.pubsub()
             pubsub.subscribe(channel)
 

@@ -183,9 +183,7 @@ def upgrade() -> None:
     op.create_index("ix_allocations_run_id", "allocations", ["run_id"])
     op.create_index("ix_allocations_worker_id", "allocations", ["worker_id"])
     op.create_index("ix_allocations_status", "allocations", ["status"])
-    op.create_index(
-        "ix_allocations_lease_expires_at", "allocations", ["lease_expires_at"]
-    )
+    op.create_index("ix_allocations_lease_expires_at", "allocations", ["lease_expires_at"])
 
     # Ledger events table (usage tracking)
     op.create_table(

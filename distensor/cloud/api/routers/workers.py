@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fastapi import APIRouter, HTTPException, status
 
-from distensor.cloud.api.deps import RequireProvider, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     WorkerListResponse,
     WorkerRegister,
     WorkerResponse,
 )
+
+if TYPE_CHECKING:
+    from distensor.cloud.api.deps import RequireProvider, WorkerRegistrySvc
 
 router = APIRouter()
 
@@ -22,7 +26,7 @@ async def register_worker(
 ) -> WorkerResponse:
     """Register a new worker."""
     try:
-        worker = worker_svc.register_worker(
+        worker_svc.register_worker(
             provider_id=auth.provider_id,
             node_id=body.node_id,
             endpoint=body.endpoint,

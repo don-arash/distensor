@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
-from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     AdminWorkerListResponse,
     AdminWorkerResponse,
@@ -15,6 +15,9 @@ from distensor.cloud.api.schemas import (
     ProviderResponse,
 )
 from distensor.cloud.db.models import Provider, Worker
+
+if TYPE_CHECKING:
+    from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 
 router = APIRouter()
 
@@ -140,9 +143,7 @@ async def suspend_provider(
             detail="Invalid provider ID",
         )
 
-    provider = db.execute(
-        select(Provider).where(Provider.id == provider_uuid)
-    ).scalar_one_or_none()
+    provider = db.execute(select(Provider).where(Provider.id == provider_uuid)).scalar_one_or_none()
 
     if not provider:
         raise HTTPException(
@@ -153,9 +154,7 @@ async def suspend_provider(
     provider.is_active = False
 
     # Also deactivate all workers
-    workers = db.execute(
-        select(Worker).where(Worker.provider_id == provider_uuid)
-    ).scalars().all()
+    workers = db.execute(select(Worker).where(Worker.provider_id == provider_uuid)).scalars().all()
 
     for w in workers:
         w.is_active = False
@@ -184,9 +183,7 @@ async def activate_provider(
             detail="Invalid provider ID",
         )
 
-    provider = db.execute(
-        select(Provider).where(Provider.id == provider_uuid)
-    ).scalar_one_or_none()
+    provider = db.execute(select(Provider).where(Provider.id == provider_uuid)).scalar_one_or_none()
 
     if not provider:
         raise HTTPException(

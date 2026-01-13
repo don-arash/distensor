@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from distensor.cloud.cache.redis_client import RedisClient
-    from distensor.proto import NodeRegistration
 
 logger = logging.getLogger(__name__)
 
