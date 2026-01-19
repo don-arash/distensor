@@ -680,6 +680,18 @@ def main() -> None:
         help="Node ID (default: auto-generated)",
     )
     parser.add_argument(
+        "--gpu-type",
+        type=str,
+        default=os.environ.get("GPU_TYPE", "unknown"),
+        help="GPU type name, e.g., A100, M2 (default: from GPU_TYPE env or 'unknown')",
+    )
+    parser.add_argument(
+        "--gpu-memory-gb",
+        type=float,
+        default=float(os.environ.get("GPU_MEMORY_GB", "0")),
+        help="GPU memory in GB (default: from GPU_MEMORY_GB env or 0)",
+    )
+    parser.add_argument(
         "--gpu-memory-fraction",
         type=float,
         default=0.9,
@@ -715,6 +727,8 @@ def main() -> None:
             p2p_port=args.p2p_port,
             device=args.device,
             node_id=args.node_id,
+            gpu_type=args.gpu_type,
+            gpu_memory_gb=args.gpu_memory_gb,
             gpu_memory_fraction=args.gpu_memory_fraction,
             api_key=args.api_key,
         )
@@ -725,6 +739,8 @@ def main() -> None:
             p2p_port=args.p2p_port,
             device=args.device,
             node_id=args.node_id,
+            gpu_type=args.gpu_type,
+            gpu_memory_gb=args.gpu_memory_gb,
             gpu_memory_fraction=args.gpu_memory_fraction,
             api_key=args.api_key,
         )

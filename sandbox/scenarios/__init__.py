@@ -5,6 +5,7 @@ Internal scenarios (use SandboxOrchestrator):
 - tp_only: Tensor parallelism only (2 workers)
 - dp_tp_pp: Full 3D parallelism (8 workers)
 - zero3_dp: ZeRO-3 + full 3D parallelism (8 workers: DP=2, TP=2, PP=2)
+- planner_auto: Auto-derive parallelism from mesh (uses all available workers)
 
 User integration scenarios (show user-facing API patterns):
 - user_loop_dp: User training loop with DP (2 workers)
@@ -15,6 +16,7 @@ User integration scenarios (show user-facing API patterns):
 from sandbox.scenarios import (
     dp_only,
     dp_tp_pp,
+    planner_auto,
     tp_only,
     user_loop_3d,
     user_loop_dp,
@@ -25,6 +27,7 @@ from sandbox.scenarios import (
 __all__ = [
     "dp_only",
     "dp_tp_pp",
+    "planner_auto",
     "tp_only",
     "user_loop_3d",
     "user_loop_dp",

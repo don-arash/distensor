@@ -36,6 +36,14 @@ from distensor.comm.grpc_client import ClientConfig, ClientManager
 from distensor.comm.security import TLSConfig
 from distensor.hub.config import HubConfig, NodeInfo
 from distensor.hub.connections import NodeConnectionPool
+from distensor.hub.planner import (
+    BatchRecommendation,
+    ModelSpecs,
+    PlacementMapping,
+    PlannerResult,
+    format_planner_result,
+    plan_parallelism,
+)
 from distensor.hub.registry.jobs import JobRecord, JobRegistry, JobState
 from distensor.hub.registry.nodes import NodeRegistry
 from distensor.hub.registry.topology import (
@@ -46,6 +54,7 @@ from distensor.hub.registry.topology import (
 from distensor.hub.server import Hub, main
 
 __all__ = [
+    "BatchRecommendation",
     "ClientConfig",
     "ClientManager",
     "Hub",
@@ -53,12 +62,17 @@ __all__ = [
     "JobRecord",
     "JobRegistry",
     "JobState",
+    "ModelSpecs",
     "NodeConnectionPool",
     "NodeInfo",
     "NodePosition",
     "NodeRegistry",
+    "PlacementMapping",
+    "PlannerResult",
     "TLSConfig",
     "TopologyAssignment",
     "TopologyRegistry",
+    "format_planner_result",
     "main",
+    "plan_parallelism",
 ]

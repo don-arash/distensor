@@ -61,11 +61,87 @@ message UnregisterNodeResponse {
 
 message ListNodesRequest {
   VersionHeader version = 1;
+  // Pagination
+  int32 limit = 2;           // Max nodes to return (0 = all, default 100)
+  string cursor = 3;         // Cursor for next page (opaque string)
+  // Filters (optional)
+  repeated string compute_backends = 4;   // Filter by compute backend
+  repeated string regions = 5;            // Filter by region
+  float min_gpu_memory_gb = 6;            // Minimum GPU memory
+  string status = 7;                      // Filter by status (idle, busy)
 }
 
 message ListNodesResponse {
   VersionHeader version = 1;
   repeated NodeRegistration nodes = 2;
+  string next_cursor = 3;    // Cursor for next page (empty if no more)
+  int32 total_count = 4;     // Total matching nodes (for pagination info)
+}
+
+// ============================================================================
+// Allocation (scaled matchmaking)
+// ============================================================================
+
+// Constraints for requesting worker allocation
+message AllocationConstraints {
+  int32 worker_count = 1;               // Number of workers needed
+  repeated string compute_backends = 2;  // Acceptable backends (cuda, mps, cpu)
+  repeated string regions = 3;           // Acceptable regions
+  float min_gpu_memory_gb = 4;           // Minimum GPU memory per worker
+  float min_trust_score = 5;             // Minimum trust score (0.0-1.0)
+  int32 lease_duration_seconds = 6;      // Lease TTL
+  // Parallelism hints (optional - for planner-assisted allocation)
+  int32 tp_degree = 7;                   // Desired tensor parallel degree
+  int32 pp_degree = 8;                   // Desired pipeline parallel degree
+}
+
+// Request worker allocation
+message RequestAllocationRequest {
+  VersionHeader version = 1;
+  string run_id = 2;                     // Run/job ID for this allocation
+  AllocationConstraints constraints = 3;
+}
+
+// Allocated worker info
+message AllocatedWorker {
+  string allocation_id = 1;   // Unique allocation ID
+  string node_id = 2;         // Worker node ID
+  string endpoint = 3;        // gRPC endpoint
+  string p2p_endpoint = 4;    // P2P endpoint
+  string gpu_type = 5;
+  float gpu_memory_gb = 6;
+  string compute_backend = 7;
+  string region = 8;
+  // Assigned ranks (if parallelism hints provided)
+  int32 dp_rank = 9;
+  int32 tp_rank = 10;
+  int32 pp_rank = 11;
+  float lease_expires_at = 12;  // Unix timestamp
+}
+
+// Response with allocated workers
+message RequestAllocationResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  Error error = 3;
+  repeated AllocatedWorker workers = 4;
+  string run_id = 5;
+  // If not enough workers, partial info
+  int32 requested_count = 6;
+  int32 allocated_count = 7;
+}
+
+// Release allocation
+message ReleaseAllocationRequest {
+  VersionHeader version = 1;
+  string run_id = 2;
+  repeated string allocation_ids = 3;  // Empty = release all for run
+}
+
+message ReleaseAllocationResponse {
+  VersionHeader version = 1;
+  bool success = 2;
+  int32 released_count = 3;
 }
 
 // Request to query the current mesh state

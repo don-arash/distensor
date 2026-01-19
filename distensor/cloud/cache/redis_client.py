@@ -425,34 +425,91 @@ class RedisClient:
     def get_available_workers(self) -> list[dict[str, Any]]:
         """Get all available (idle + alive) workers.
 
+        Uses pipeline batching for O(N) Redis calls instead of O(N) round trips.
+
         Returns:
             List of worker state dicts for available workers.
         """
         # Get idle workers from status index
         idle_ids = self.get_workers_by_status("idle")
+        if not idle_ids:
+            return []
 
-        # Filter by liveness and get full state
-        workers = []
+        # Batch check liveness with pipeline
+        pipe = self._client.pipeline()
         for node_id in idle_ids:
-            if self.is_alive(node_id):
-                worker = self.get_worker(node_id)
-                if worker:
-                    workers.append(worker)
+            pipe.exists(f"{RedisKeyPrefix.HEARTBEAT}{node_id}")
+        alive_results = pipe.execute()
 
-        return workers
+        # Filter to alive node_ids
+        alive_ids = [
+            node_id for node_id, is_alive in zip(idle_ids, alive_results, strict=True)
+            if is_alive
+        ]
+
+        if not alive_ids:
+            return []
+
+        # Batch fetch worker data with pipeline
+        return self._batch_get_workers(alive_ids)
 
     def get_all_workers(self) -> list[dict[str, Any]]:
         """Get all active workers with their state.
+
+        Uses pipeline batching for O(N) Redis calls instead of O(N) round trips.
 
         Returns:
             List of worker state dicts.
         """
         node_ids = self.get_active_worker_ids()
-        workers = []
+        if not node_ids:
+            return []
+        return self._batch_get_workers(node_ids)
+
+    def _batch_get_workers(self, node_ids: list[str]) -> list[dict[str, Any]]:
+        """Batch fetch worker data using pipeline.
+
+        Args:
+            node_ids: List of node IDs to fetch.
+
+        Returns:
+            List of worker state dicts.
+        """
+        if not node_ids:
+            return []
+
+        # Batch HGETALL with pipeline
+        pipe = self._client.pipeline()
         for node_id in node_ids:
-            worker = self.get_worker(node_id)
-            if worker:
-                workers.append(worker)
+            pipe.hgetall(f"{RedisKeyPrefix.WORKER}{node_id}")
+
+        # Batch EXISTS for liveness
+        for node_id in node_ids:
+            pipe.exists(f"{RedisKeyPrefix.HEARTBEAT}{node_id}")
+
+        results = pipe.execute()
+        n = len(node_ids)
+        hash_results = results[:n]
+        alive_results = results[n:]
+
+        workers = []
+        for node_id, data, is_alive in zip(node_ids, hash_results, alive_results, strict=True):
+            if data:
+                workers.append({
+                    "node_id": data.get("node_id", node_id),
+                    "endpoint": data.get("endpoint", ""),
+                    "p2p_endpoint": data.get("p2p_endpoint", ""),
+                    "status": data.get("status", "unknown"),
+                    "region": data.get("region", "unknown"),
+                    "compute_backend": data.get("compute_backend", "cpu"),
+                    "gpu_type": data.get("gpu_type", "unknown"),
+                    "gpu_memory_gb": float(data.get("gpu_memory_gb", 0)),
+                    "distensor_version": data.get("distensor_version", ""),
+                    "protocol_version": int(data.get("protocol_version", 0)),
+                    "last_heartbeat": float(data.get("last_heartbeat", 0)),
+                    "registered_at": float(data.get("registered_at", 0)),
+                    "is_alive": bool(is_alive),
+                })
         return workers
 
     # =========================================================================

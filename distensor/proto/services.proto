@@ -36,11 +36,17 @@ service MeshService {
   // Unregister a node from the hub
   rpc UnregisterNode(UnregisterNodeRequest) returns (UnregisterNodeResponse);
 
-  // List registered nodes and their endpoints
+  // List registered nodes and their endpoints (paginated, filterable)
   rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
   
   // Measure network topology (latency/bandwidth) between workers
   rpc MeasureTopology(MeasureTopologyRequest) returns (MeasureTopologyResponse);
+
+  // Request worker allocation (scaled matchmaking)
+  rpc RequestAllocation(RequestAllocationRequest) returns (RequestAllocationResponse);
+  
+  // Release worker allocation
+  rpc ReleaseAllocation(ReleaseAllocationRequest) returns (ReleaseAllocationResponse);
 }
 
 // Service for job management

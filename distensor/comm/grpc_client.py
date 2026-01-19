@@ -62,6 +62,10 @@ from distensor.proto import (
     QueryMeshRequest,
     RegisterNodeRequest,
     RegisterNodeResponse,
+    ReleaseAllocationRequest,
+    ReleaseAllocationResponse,
+    RequestAllocationRequest,
+    RequestAllocationResponse,
     SaveCheckpointRequest,
     SaveCheckpointResponse,
     SaveCheckpointShardRequest,
@@ -367,6 +371,36 @@ class MeshClient:
 
         def call() -> MeasureTopologyResponse:
             return self._stub.MeasureTopology(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def RequestAllocation(
+        self, request: RequestAllocationRequest
+    ) -> RequestAllocationResponse:
+        """Request worker allocation from the mesh."""
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> RequestAllocationResponse:
+            return self._stub.RequestAllocation(
+                request,
+                timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config(), idempotent=False)
+
+    def ReleaseAllocation(
+        self, request: ReleaseAllocationRequest
+    ) -> ReleaseAllocationResponse:
+        """Release worker allocation."""
+        request.version.CopyFrom(make_version_header())
+
+        def call() -> ReleaseAllocationResponse:
+            return self._stub.ReleaseAllocation(
                 request,
                 timeout=self._manager.config.timeout_seconds,
                 metadata=self._manager._get_metadata(),

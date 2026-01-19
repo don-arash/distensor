@@ -17,6 +17,8 @@ class NodeConfig:
         p2p_port: Port for P2P tensor transfers.
         device: Compute device ("auto", "cuda", "mps", "cpu").
         device_index: GPU index if multiple GPUs available.
+        gpu_type: GPU type name (e.g., "A100", "M2", "RTX4090").
+        gpu_memory_gb: Total GPU memory in GB (reported to hub for allocation).
         gpu_memory_fraction: Fraction of GPU memory to use (0.0-1.0).
         max_shard_memory_gb: Maximum memory for model shards.
         heartbeat_interval_seconds: Interval between heartbeats to hub.
@@ -35,6 +37,8 @@ class NodeConfig:
     p2p_port: int = 50053
     device: str = "auto"
     device_index: int = 0
+    gpu_type: str = "unknown"
+    gpu_memory_gb: float = 0.0
     gpu_memory_fraction: float = 0.9
     max_shard_memory_gb: float = 0.0  # 0 = auto
     heartbeat_interval_seconds: float = 10.0

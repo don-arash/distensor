@@ -37,4 +37,5 @@ HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
 
 # Use distensor.node entry point for production-ready node.
 # Node registration picks up `DISTENSOR_API_KEY` from env automatically.
-CMD ["sh", "-c", "python -m distensor.node --hub ${COORDINATOR_ENDPOINT} --port ${WORKER_PORT} --p2p-port ${P2P_PORT} --device cpu --node-id ${WORKER_ID:-$HOSTNAME}"]
+# Device detection is automatic (cuda/rocm/mps/cpu), override with DISTENSOR_DEVICE env.
+CMD ["sh", "-c", "python -m distensor.node --hub ${COORDINATOR_ENDPOINT} --port ${WORKER_PORT} --p2p-port ${P2P_PORT} --node-id ${WORKER_ID:-$HOSTNAME}"]

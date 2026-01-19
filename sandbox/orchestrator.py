@@ -22,6 +22,7 @@ from distensor.checkpoint import DistributedCheckpointer, LocalStorage
 from distensor.comm.grpc_client import ClientConfig, ClientManager
 from distensor.core.config import ParallelConfig
 from distensor.data import DataLoader, SyntheticSource
+from distensor.hub.planner import ModelSpecs, PlannerResult, format_planner_result, plan_parallelism
 from distensor.nn import DistributedModel
 from distensor.optim import DistributedOptimizer
 from distensor.proto import GetSyncEventsRequest
@@ -394,6 +395,170 @@ class SandboxOrchestrator:
         )
 
         return result
+
+    def plan_from_mesh(
+        self,
+        *,
+        target_global_batch: int | None = None,
+        optimizer_strategy: str = "dp",
+    ) -> PlannerResult:
+        """Plan parallelism configuration from available mesh workers.
+
+        Queries the hub for registered workers and uses the planner to derive
+        an optimal DP/TP/PP configuration based on worker capabilities.
+
+        Args:
+            target_global_batch: Optional target global batch size.
+            optimizer_strategy: Optimizer strategy (dp, zero1, zero2, zero3).
+
+        Returns:
+            PlannerResult with derived configuration and recommendations.
+
+        Example:
+            >>> orch = SandboxOrchestrator("coordinator:50051", "/checkpoints")
+            >>> result = orch.plan_from_mesh(target_global_batch=64)
+            >>> print(f"Derived config: DP={result.parallel_config.data_parallel}")
+        """
+        logger.info("=" * 50)
+        logger.info("MESH PLANNER")
+        logger.info("=" * 50)
+
+        # Query hub for registered workers
+        from distensor.hub.config import NodeInfo
+
+        config = ClientConfig(endpoint=self.hub_endpoint, insecure=True)
+        manager = ClientManager(config=config)
+
+        try:
+            from distensor.proto import ListNodesRequest
+
+            response = manager.mesh.list_nodes(ListNodesRequest())
+            nodes: list[NodeInfo] = []
+
+            for node in response.nodes:
+                nodes.append(
+                    NodeInfo(
+                        node_id=node.node_id,
+                        endpoint=node.endpoint,
+                        p2p_endpoint=getattr(node, "p2p_endpoint", ""),
+                        gpu_type=node.gpu_type or "unknown",
+                        gpu_memory_gb=float(node.gpu_memory_gb or 16.0),
+                        compute_backend=node.compute_backend or "cuda",
+                    )
+                )
+
+            logger.info(f"[PLANNER] Found {len(nodes)} registered workers")
+            for n in nodes:
+                logger.info(f"  - {n.node_id}: {n.gpu_type} {n.gpu_memory_gb:.0f}GB ({n.compute_backend})")
+
+        finally:
+            manager.close()
+
+        if not nodes:
+            raise ValueError("No workers registered with hub")
+
+        # Build model specs from toy model parameters
+        model_specs = ModelSpecs(
+            num_params=self._estimate_model_params(),
+            dtype="bf16",
+            optimizer_strategy=optimizer_strategy,
+            activation_checkpointing=False,
+            hidden_size=self.hidden_size,
+            num_layers=self.num_layers,
+            sequence_length=16,  # ToyTransformer uses seq_len=16
+        )
+
+        # Run planner
+        planner_result = plan_parallelism(
+            nodes=nodes,
+            model_specs=model_specs,
+            target_global_batch=target_global_batch,
+        )
+
+        logger.info(format_planner_result(planner_result))
+        logger.info("=" * 50)
+
+        return planner_result
+
+    def run_training_with_planner(
+        self,
+        *,
+        target_global_batch: int | None = None,
+        optimizer_strategy: str = "dp",
+        epochs: int = 1,
+        micro_batch_size: int = 8,
+        total_samples: int = 256,
+        learning_rate: float = 1e-3,
+        checkpoint_every: int = 0,
+        scenario_name: str = "planner_auto",
+    ) -> TrainingResult:
+        """Run training with planner-derived parallelism configuration.
+
+        Automatically derives DP/TP/PP from available mesh workers using
+        the planner, then runs training with the derived configuration.
+
+        Args:
+            target_global_batch: Optional target global batch size.
+            optimizer_strategy: Optimizer strategy (dp, zero1, zero2, zero3).
+            epochs: Number of training epochs.
+            micro_batch_size: Samples per forward pass.
+            total_samples: Total samples in synthetic dataset.
+            learning_rate: Optimizer learning rate.
+            checkpoint_every: Save checkpoint every N epochs (0 to disable).
+            scenario_name: Name for checkpoint subdirectory.
+
+        Returns:
+            TrainingResult with loss history and metrics.
+
+        Example:
+            >>> orch = SandboxOrchestrator("coordinator:50051", "/checkpoints")
+            >>> result = orch.run_training_with_planner(target_global_batch=64)
+            >>> print(f"Final loss: {result.final_loss}")
+        """
+        # Run planner to get configuration
+        planner_result = self.plan_from_mesh(
+            target_global_batch=target_global_batch,
+            optimizer_strategy=optimizer_strategy,
+        )
+
+        if not planner_result.feasible:
+            raise ValueError(f"No feasible configuration: {planner_result.issues}")
+
+        # Use planner's batch recommendation if no target specified
+        batch_rec = planner_result.batch_recommendation
+        global_batch_size = batch_rec.global_batch_size
+        effective_micro_batch = min(micro_batch_size, batch_rec.max_micro_batch)
+
+        logger.info(
+            f"[PLANNER] Using: global_batch={global_batch_size}, "
+            f"micro_batch={effective_micro_batch}, "
+            f"grad_accum={batch_rec.grad_accum_steps}"
+        )
+
+        # Run training with planner-derived config
+        return self.run_training(
+            planner_result.parallel_config,
+            epochs=epochs,
+            global_batch_size=global_batch_size,
+            micro_batch_size=effective_micro_batch,
+            total_samples=total_samples,
+            learning_rate=learning_rate,
+            checkpoint_every=checkpoint_every,
+            scenario_name=scenario_name,
+        )
+
+    def _estimate_model_params(self) -> int:
+        """Estimate number of parameters in ToyTransformer."""
+        # ToyTransformer: embedding + num_layers * (attn + ffn) + output projection
+        # Rough estimate:
+        # - Embedding: vocab_size * hidden_size
+        # - Per layer: 4 * hidden_size^2 (attn) + 8 * hidden_size^2 (ffn)
+        # - Output: hidden_size * vocab_size
+        embedding_params = self.vocab_size * self.hidden_size
+        per_layer_params = 12 * self.hidden_size * self.hidden_size
+        output_params = self.hidden_size * self.vocab_size
+
+        return embedding_params + (self.num_layers * per_layer_params) + output_params
 
     def _save_checkpoint(
         self,

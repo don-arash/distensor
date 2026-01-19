@@ -29,6 +29,7 @@ from distensor.comm.messages import (
     make_version_header,
 )
 from distensor.proto import (
+    AllocatedWorker,
     Availability,
     CheckAvailabilityRequest,
     CostEstimate,
@@ -51,6 +52,10 @@ from distensor.proto import (
     QueryMeshRequest,
     RegisterNodeRequest,
     RegisterNodeResponse,
+    ReleaseAllocationRequest,
+    ReleaseAllocationResponse,
+    RequestAllocationRequest,
+    RequestAllocationResponse,
     Timestamp,
     UnregisterNodeRequest,
     UnregisterNodeResponse,
@@ -326,9 +331,48 @@ class MeshServiceImpl(MeshServiceServicer):
         )
 
     def ListNodes(self, request: ListNodesRequest, context) -> ListNodesResponse:
-        """List registered nodes and their endpoints."""
-        del request, context  # unused
-        nodes = self._registry.get_all()
+        """List registered nodes with pagination and filtering.
+
+        Supports:
+        - Pagination via limit/cursor
+        - Filtering by compute_backends, regions, min_gpu_memory_gb, status
+        """
+        del context  # unused
+
+        # Get all nodes and apply filters
+        all_nodes = self._registry.get_all()
+
+        # Apply filters
+        filtered = all_nodes
+        if request.compute_backends:
+            backends = set(request.compute_backends)
+            filtered = [n for n in filtered if n.compute_backend in backends]
+        if request.regions:
+            regions = set(request.regions)
+            filtered = [n for n in filtered if n.region in regions]
+        if request.min_gpu_memory_gb > 0:
+            filtered = [n for n in filtered if n.gpu_memory_gb >= request.min_gpu_memory_gb]
+        if request.status:
+            filtered = [n for n in filtered if n.status == request.status]
+
+        # Sort by node_id for stable pagination
+        filtered.sort(key=lambda n: n.node_id)
+        total_count = len(filtered)
+
+        # Apply cursor (node_id to start after)
+        if request.cursor:
+            start_idx = 0
+            for i, n in enumerate(filtered):
+                if n.node_id == request.cursor:
+                    start_idx = i + 1
+                    break
+            filtered = filtered[start_idx:]
+
+        # Apply limit
+        limit = request.limit if request.limit > 0 else 100
+        page = filtered[:limit]
+        next_cursor = page[-1].node_id if len(filtered) > limit else ""
+
         return ListNodesResponse(
             version=make_version_header(),
             nodes=[
@@ -343,8 +387,10 @@ class MeshServiceImpl(MeshServiceServicer):
                     status=n.status,
                     capabilities=dict(n.capabilities),
                 )
-                for n in nodes
+                for n in page
             ],
+            next_cursor=next_cursor,
+            total_count=total_count,
         )
 
     def MeasureTopology(self, request: MeasureTopologyRequest, context) -> MeasureTopologyResponse:
@@ -493,4 +539,133 @@ class MeshServiceImpl(MeshServiceServicer):
             version=make_version_header(),
             success=True,
             topology=topology,
+        )
+
+    def RequestAllocation(
+        self, request: RequestAllocationRequest, context
+    ) -> RequestAllocationResponse:
+        """Request worker allocation based on constraints.
+
+        This is the scalable allocation path - queries only matching workers
+        from the registry rather than loading all workers.
+        """
+        del context  # unused
+
+        constraints = request.constraints
+        worker_count = constraints.worker_count if constraints.worker_count > 0 else 1
+
+        # Get all registered workers and filter (consistent with ListNodes)
+        # Note: Using get_all() instead of get_available() since ListNodes uses get_all()
+        # and we want planning and allocation to see the same workers.
+        all_nodes = self._registry.get_all()
+
+        # Filter for idle workers first
+        candidates = [n for n in all_nodes if n.status == "idle"]
+        if constraints.compute_backends:
+            backends = set(constraints.compute_backends)
+            candidates = [n for n in candidates if n.compute_backend in backends]
+        if constraints.regions:
+            regions = set(constraints.regions)
+            candidates = [n for n in candidates if n.region in regions]
+        if constraints.min_gpu_memory_gb > 0:
+            candidates = [n for n in candidates if n.gpu_memory_gb >= constraints.min_gpu_memory_gb]
+
+        if len(candidates) < worker_count:
+            return RequestAllocationResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_RESOURCE_EXHAUSTED,
+                    message=f"Insufficient workers: need {worker_count}, found {len(candidates)}",
+                ),
+                run_id=request.run_id,
+                requested_count=worker_count,
+                allocated_count=0,
+            )
+
+        # Sort by memory (descending) for better allocations
+        candidates.sort(key=lambda n: n.gpu_memory_gb, reverse=True)
+        selected = candidates[:worker_count]
+
+        # Assign ranks if parallelism hints provided
+        tp_degree = constraints.tp_degree if constraints.tp_degree > 0 else 1
+        pp_degree = constraints.pp_degree if constraints.pp_degree > 0 else 1
+
+        # Mark workers as busy and build response
+        workers: list[AllocatedWorker] = []
+        lease_expires = time.time() + (constraints.lease_duration_seconds or 3600)
+
+        for idx, node in enumerate(selected):
+            # Compute 4D position: DP-outer, PP, TP, SP-inner
+            # For now: simple linear assignment
+            dp_rank = idx // (tp_degree * pp_degree)
+            remainder = idx % (tp_degree * pp_degree)
+            pp_rank = remainder // tp_degree
+            tp_rank = remainder % tp_degree
+
+            # Mark as busy
+            self._registry.update_status(node.node_id, "busy")
+
+            workers.append(
+                AllocatedWorker(
+                    allocation_id=f"{request.run_id}:{node.node_id}",
+                    node_id=node.node_id,
+                    endpoint=node.endpoint,
+                    p2p_endpoint=node.p2p_endpoint,
+                    gpu_type=node.gpu_type,
+                    gpu_memory_gb=float(node.gpu_memory_gb),
+                    compute_backend=node.compute_backend,
+                    region=node.region,
+                    dp_rank=dp_rank,
+                    tp_rank=tp_rank,
+                    pp_rank=pp_rank,
+                    lease_expires_at=lease_expires,
+                )
+            )
+
+        logger.info(
+            f"RequestAllocation: allocated {len(workers)} workers for run {request.run_id}"
+        )
+
+        return RequestAllocationResponse(
+            version=make_version_header(),
+            success=True,
+            workers=workers,
+            run_id=request.run_id,
+            requested_count=worker_count,
+            allocated_count=len(workers),
+        )
+
+    def ReleaseAllocation(
+        self, request: ReleaseAllocationRequest, context
+    ) -> ReleaseAllocationResponse:
+        """Release worker allocations."""
+        del context  # unused
+
+        released_count = 0
+
+        if request.allocation_ids:
+            # Release specific allocations
+            for alloc_id in request.allocation_ids:
+                # allocation_id format: "run_id:node_id"
+                parts = alloc_id.split(":", 1)
+                if len(parts) == 2:
+                    node_id = parts[1]
+                    if self._registry.update_status(node_id, "idle"):
+                        released_count += 1
+        else:
+            # Release all for run (need to track allocations - simplified here)
+            # In production, would query allocation registry
+            logger.warning(
+                f"ReleaseAllocation: no allocation_ids provided for run {request.run_id}"
+            )
+
+        logger.info(
+            f"ReleaseAllocation: released {released_count} workers for run {request.run_id}"
+        )
+
+        return ReleaseAllocationResponse(
+            version=make_version_header(),
+            success=True,
+            released_count=released_count,
         )

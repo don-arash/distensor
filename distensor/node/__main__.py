@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 
 from distensor.node.config import NodeConfig
 from distensor.node.server import Node
@@ -14,7 +15,25 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=50052, help="gRPC port")
     parser.add_argument("--p2p-port", type=int, default=50053, help="P2P port")
     parser.add_argument("--node-id", type=str, default=None, help="Node ID")
-    parser.add_argument("--device", type=str, default="cpu", help="Compute device")
+    parser.add_argument(
+        "--device",
+        type=str,
+        default=os.environ.get("DISTENSOR_DEVICE", "auto"),
+        choices=["auto", "cuda", "rocm", "mps", "cpu"],
+        help="Compute device: auto-detect or specify (default: auto)",
+    )
+    parser.add_argument(
+        "--gpu-type",
+        type=str,
+        default=os.environ.get("GPU_TYPE", "auto"),
+        help="GPU type: 'auto' to detect, or specify (e.g., 'A100', 'MI300X', 'M2')",
+    )
+    parser.add_argument(
+        "--gpu-memory-gb",
+        type=float,
+        default=float(os.environ.get("GPU_MEMORY_GB", "-1")),
+        help="GPU memory in GB: -1 to auto-detect (default: -1)",
+    )
     parser.add_argument("--api-key", type=str, default=None, help="API key for auth")
     args = parser.parse_args()
 
@@ -23,12 +42,37 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
+    logger = logging.getLogger(__name__)
+
+    # Auto-detect device info if needed
+    gpu_type = args.gpu_type
+    gpu_memory_gb = args.gpu_memory_gb
+    device = args.device
+
+    if gpu_type == "auto" or gpu_type == "unknown" or gpu_memory_gb < 0:
+        from distensor.node.compute import detect_device_info
+
+        logger.info("Auto-detecting compute device...")
+        info = detect_device_info()
+        logger.info(
+            f"Detected: {info.gpu_type} ({info.gpu_memory_gb:.1f} GB, {info.compute_backend})"
+        )
+
+        if gpu_type == "auto" or gpu_type == "unknown":
+            gpu_type = info.gpu_type
+        if gpu_memory_gb < 0:
+            gpu_memory_gb = info.gpu_memory_gb
+        if device == "auto":
+            device = info.compute_backend
+
     config = NodeConfig(
         hub_endpoint=args.hub,
         port=args.port,
         p2p_port=args.p2p_port,
         node_id=args.node_id,
-        device=args.device,
+        device=device,
+        gpu_type=gpu_type,
+        gpu_memory_gb=gpu_memory_gb,
         api_key=args.api_key,
     )
 

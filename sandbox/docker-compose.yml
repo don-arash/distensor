@@ -51,6 +51,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_0
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50060:50052"
       - "50070:50053"
@@ -74,6 +76,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_1
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50061:50052"
       - "50071:50053"
@@ -97,6 +101,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_2
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50062:50052"
       - "50072:50053"
@@ -120,6 +126,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_3
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50063:50052"
       - "50073:50053"
@@ -143,6 +151,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_4
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50064:50052"
       - "50074:50053"
@@ -166,6 +176,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_5
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50065:50052"
       - "50075:50053"
@@ -189,6 +201,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_6
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50066:50052"
       - "50076:50053"
@@ -212,6 +226,8 @@ services:
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_7
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      - GPU_TYPE=${HOST_GPU_TYPE:-M4 Pro}
+      - GPU_MEMORY_GB=${HOST_GPU_MEMORY_PER_WORKER:-4.5}
     ports:
       - "50067:50052"
       - "50077:50053"

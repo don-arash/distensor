@@ -42,7 +42,16 @@ from distensor.graph import (
     validate_stage_mapping,
     validate_tensor_spec,
 )
+from distensor.hub.planner import (
+    BatchRecommendation,
+    ModelSpecs,
+    PlacementMapping,
+    PlannerResult,
+)
 from distensor.mesh import (
+    AllocatedWorker,
+    AllocationConstraints,
+    AllocationResult,
     Availability,
     AvailabilityWindow,
     CostBreakdown,
@@ -51,12 +60,17 @@ from distensor.mesh import (
     LayerProfile,
     MeshInfo,
     ModelProfile,
+    TrainingAllocation,
     analyze_config_feasibility,
     check_availability,
     estimate_cost,
     estimate_training_memory,
+    plan_and_allocate,
+    plan_parallelism,
     profile_model,
     query_mesh,
+    release_allocation,
+    request_allocation,
 )
 from distensor.profiling import ProfileResult, profile_training
 from distensor.results import (
@@ -72,6 +86,10 @@ from distensor.results import (
 from distensor.version import __version__
 
 __all__ = [
+    # Allocation (scaled)
+    "AllocatedWorker",
+    "AllocationConstraints",
+    "AllocationResult",
     # Graph analysis
     "AnalyzedGraph",
     # Results
@@ -82,6 +100,8 @@ __all__ = [
     # Mesh
     "Availability",
     "AvailabilityWindow",
+    # Planner
+    "BatchRecommendation",
     # Core
     "CheckpointError",
     "CheckpointManifest",
@@ -105,10 +125,15 @@ __all__ = [
     "MeshInfo",
     "Mode",
     "ModelProfile",
+    # Planner
+    "ModelSpecs",
     "NodeCategory",
     "NodeInfo",
     "ParallelConfig",
     "PartitionPlan",
+    # Planner
+    "PlacementMapping",
+    "PlannerResult",
     # Profiling
     "ProfileResult",
     "ProfilingError",
@@ -123,6 +148,8 @@ __all__ = [
     "TensorStats",
     "Timing",
     "TraceabilityError",
+    # Allocation (scaled)
+    "TrainingAllocation",
     "TrainingError",
     "ValidationError",
     # Version
@@ -141,11 +168,17 @@ __all__ = [
     "load_checkpoint",
     # Neural network module
     "nn",
+    # Planner
+    "plan_and_allocate",
+    "plan_parallelism",
     "profile_model",
     # Profiling module
     "profile_training",
     "profiling",
     "query_mesh",
+    # Allocation (scaled)
+    "release_allocation",
+    "request_allocation",
     "reset",
     # Results module
     "results",

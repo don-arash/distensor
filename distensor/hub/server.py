@@ -12,6 +12,7 @@ import grpc
 
 if TYPE_CHECKING:
     from distensor.comm.grpc_client import ClientManager
+    from distensor.hub.planner import ModelSpecs, PlannerResult
     from distensor.hub.registry.base import NodeRegistryInterface
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
@@ -329,6 +330,177 @@ class Hub:
             topology=topology,
             node_endpoints=node_endpoints,
         )
+
+    def get_trainer_with_planner(
+        self,
+        model: DistributedModel,
+        optimizer: DistributedOptimizer,
+        job_id: str | None = None,
+        target_global_batch: int | None = None,
+    ) -> Trainer:
+        """Get a Trainer using the planner to derive parallelism.
+
+        Unlike `get_trainer()`, this method uses the mesh planner to:
+        - Derive DP/TP/PP from available nodes and model specs
+        - Prefer homogeneous TP/PP groups
+        - Recommend achievable batch sizes
+
+        Args:
+            model: DistributedModel to train.
+            optimizer: DistributedOptimizer for parameter updates.
+            job_id: Optional job ID (creates new job if not provided).
+            target_global_batch: Optional target global batch size.
+
+        Returns:
+            Configured Trainer instance with planner-derived parallelism.
+
+        Raises:
+            ConfigurationError: If no feasible configuration exists.
+
+        Example:
+            >>> hub = Hub(HubConfig(port=50051))
+            >>> hub.start()
+            >>> # Register nodes...
+            >>> trainer = hub.get_trainer_with_planner(
+            ...     model, optimizer, target_global_batch=256
+            ... )
+            >>> trainer.run(data_loader, epochs=10)
+        """
+        from distensor.core.exceptions import ConfigurationError
+        from distensor.hub.planner import (
+            ModelSpecs,
+            format_planner_result,
+            plan_parallelism,
+        )
+        from distensor.hub.registry.topology import format_dp_replicas, format_topology_assignment
+        from distensor.training import Trainer
+
+        # Create job if not provided
+        if job_id is None:
+            job_id = self._job_registry.create(total_steps=1000)
+
+        # Get available nodes (prefer idle+non-stale, fall back to all)
+        available = self._node_registry.get_available()
+        nodes = available if available else self._node_registry.get_all()
+
+        if not nodes:
+            raise ConfigurationError(
+                "No nodes available for planning",
+                {"available": 0},
+            )
+
+        # Build model specs from the distributed model
+        # Extract model parameters - use model's num_params if available
+        num_params = getattr(model, "num_params", None)
+        if num_params is None:
+            # Fallback: estimate from model
+            num_params = sum(p.numel() for p in model.parameters())
+
+        # Get dtype from model config or default
+        dtype = getattr(model, "dtype", "bf16")
+        if hasattr(dtype, "name"):
+            dtype = dtype.name.lower().replace("float", "fp")
+
+        # Get optimizer strategy from model's parallel config
+        optimizer_strategy = model.parallel_config.optimizer_strategy
+
+        model_specs = ModelSpecs(
+            num_params=num_params,
+            dtype=str(dtype) if dtype else "bf16",
+            optimizer_strategy=optimizer_strategy,
+            activation_checkpointing=getattr(model, "activation_checkpointing", False),
+            hidden_size=getattr(model, "hidden_size", 4096),
+            num_layers=getattr(model, "num_layers", 32),
+            sequence_length=getattr(model, "max_seq_length", 2048),
+        )
+
+        # Run the planner
+        planner_result = plan_parallelism(
+            nodes=nodes,
+            model_specs=model_specs,
+            target_global_batch=target_global_batch,
+        )
+
+        # Log planner decisions
+        logger.info(format_planner_result(planner_result))
+
+        if not planner_result.feasible:
+            raise ConfigurationError(
+                "No feasible parallelism configuration found",
+                {"issues": planner_result.issues},
+            )
+
+        # Use planner's placement for topology assignment
+        config = planner_result.parallel_config
+        placement = planner_result.placement
+
+        topology = self._topology_registry.assign_with_placement(
+            job_id=job_id,
+            node_ids=placement.node_order,
+            dp_degree=config.data_parallel,
+            tp_degree=config.tensor_parallel,
+            pp_degree=config.pipeline_parallel,
+        )
+
+        logger.info(format_topology_assignment(job_id=job_id, assignment=topology))
+        logger.info(format_dp_replicas(topology))
+
+        node_endpoints = {
+            n.node_id: {"compute": n.endpoint, "p2p": getattr(n, "p2p_endpoint", "")}
+            for n in nodes
+        }
+
+        # Create and return trainer
+        return Trainer(
+            model=model,
+            optimizer=optimizer,
+            topology=topology,
+            node_endpoints=node_endpoints,
+        )
+
+    def plan_parallelism(
+        self,
+        model_specs: ModelSpecs,
+        target_global_batch: int | None = None,
+    ) -> PlannerResult:
+        """Plan parallelism configuration without creating a trainer.
+
+        Useful for inspecting planner decisions before committing.
+
+        Args:
+            model_specs: Model specifications for memory estimation.
+            target_global_batch: Optional target global batch size.
+
+        Returns:
+            PlannerResult with configuration and recommendations.
+
+        Raises:
+            ConfigurationError: If no feasible configuration exists.
+        """
+        from distensor.core.exceptions import ConfigurationError
+        from distensor.hub.planner import (
+            format_planner_result,
+            plan_parallelism,
+        )
+
+        # Get available nodes
+        available = self._node_registry.get_available()
+        nodes = available if available else self._node_registry.get_all()
+
+        if not nodes:
+            raise ConfigurationError(
+                "No nodes available for planning",
+                {"available": 0},
+            )
+
+        result = plan_parallelism(
+            nodes=nodes,
+            model_specs=model_specs,
+            target_global_batch=target_global_batch,
+        )
+
+        logger.info(format_planner_result(result))
+        return result
 
     def start(self) -> None:
         """Start the hub server."""

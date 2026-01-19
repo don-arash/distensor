@@ -16,7 +16,18 @@ Example:
 """
 
 from distensor.mesh.cost import estimate_cost
-from distensor.mesh.discovery import check_availability, query_mesh
+from distensor.mesh.discovery import (
+    AllocatedWorker,
+    AllocationConstraints,
+    AllocationResult,
+    TrainingAllocation,
+    check_availability,
+    plan_and_allocate,
+    plan_parallelism,
+    query_mesh,
+    release_allocation,
+    request_allocation,
+)
 from distensor.mesh.feasibility import analyze_config_feasibility
 from distensor.mesh.profiling import estimate_training_memory, profile_model
 from distensor.mesh.types import (
@@ -31,6 +42,9 @@ from distensor.mesh.types import (
 )
 
 __all__ = [
+    "AllocatedWorker",
+    "AllocationConstraints",
+    "AllocationResult",
     "Availability",
     "AvailabilityWindow",
     "CostBreakdown",
@@ -39,10 +53,15 @@ __all__ = [
     "LayerProfile",
     "MeshInfo",
     "ModelProfile",
+    "TrainingAllocation",
     "analyze_config_feasibility",
     "check_availability",
     "estimate_cost",
     "estimate_training_memory",
+    "plan_and_allocate",
+    "plan_parallelism",
     "profile_model",
     "query_mesh",
+    "release_allocation",
+    "request_allocation",
 ]

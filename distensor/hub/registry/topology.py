@@ -257,3 +257,80 @@ class TopologyRegistry:
             if pos.node_id == node_id:
                 return pos
         return None
+
+    def assign_with_placement(
+        self,
+        job_id: str,
+        node_ids: list[str],
+        dp_degree: int = 1,
+        tp_degree: int = 1,
+        pp_degree: int = 1,
+        sp_degree: int = 1,
+    ) -> TopologyAssignment:
+        """Create a topology assignment using explicit node ordering.
+
+        Unlike `assign()`, this method uses the node_ids list in the exact order
+        provided, enabling topology-aware placement from a planner.
+
+        The node_ids are consumed in this order:
+        - For each DP replica (dp_rank 0 to dp_degree-1):
+          - For each PP stage (pp_stage 0 to pp_degree-1):
+            - For each TP rank (tp_rank 0 to tp_degree-1):
+              - For each SP rank (sp_rank 0 to sp_degree-1):
+                - Assign next node from node_ids
+
+        This matches the planner's PlacementMapping.node_order format where
+        TP groups are contiguous, enabling homogeneous TP/PP groups.
+
+        Args:
+            job_id: Job identifier.
+            node_ids: Pre-ordered list of node IDs from planner.
+            dp_degree: Data parallel degree.
+            tp_degree: Tensor parallel degree.
+            pp_degree: Pipeline parallel degree.
+            sp_degree: Sequence parallel degree.
+
+        Returns:
+            The topology assignment.
+
+        Raises:
+            ValueError: If not enough nodes provided.
+        """
+        required = dp_degree * tp_degree * pp_degree * sp_degree
+        if len(node_ids) < required:
+            raise ValueError(f"Need {required} nodes for topology, got {len(node_ids)}")
+
+        positions = []
+        idx = 0
+
+        # Consume nodes in DP-outer, PP, TP, SP-inner order
+        # This matches PlacementMapping where each DP replica's TP/PP group
+        # is contiguous in node_order
+        for dp in range(dp_degree):
+            for pp in range(pp_degree):
+                for tp in range(tp_degree):
+                    for sp in range(sp_degree):
+                        positions.append(
+                            NodePosition(
+                                node_id=node_ids[idx],
+                                dp_rank=dp,
+                                tp_rank=tp,
+                                pp_stage=pp,
+                                sp_rank=sp,
+                            )
+                        )
+                        idx += 1
+
+        assignment = TopologyAssignment(
+            job_id=job_id,
+            dp_degree=dp_degree,
+            tp_degree=tp_degree,
+            pp_degree=pp_degree,
+            sp_degree=sp_degree,
+            positions=positions,
+        )
+
+        with self._lock:
+            self._assignments[job_id] = assignment
+
+        return assignment
