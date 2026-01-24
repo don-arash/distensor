@@ -19,7 +19,13 @@ from enum import Enum
 
 
 class OptimizerSyncType(Enum):
-    """Type of gradient synchronization for an optimizer strategy."""
+    """Type of gradient synchronization for an optimizer strategy.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import OptimizerSyncType
+        >>> OptimizerSyncType.ALLREDUCE.value
+        'allreduce'
+    """
 
     ALLREDUCE = "allreduce"  # Classic DP: AllReduce gradients
     REDUCE_SCATTER = "reduce_scatter"  # ZeRO: ReduceScatter gradients
@@ -35,6 +41,12 @@ class OptimizerPlan:
         state_sharded: Whether optimizer state is sharded across DP replicas.
         grad_sharded: Whether gradients are sharded (ZeRO-2+).
         param_sharded: Whether parameters are sharded (ZeRO-3).
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import OptimizerPlan, OptimizerSyncType
+        >>> plan = OptimizerPlan(sync_type=OptimizerSyncType.ALLREDUCE, state_sharded=False)
+        >>> plan.sync_type.value
+        'allreduce'
     """
 
     sync_type: OptimizerSyncType
@@ -44,12 +56,24 @@ class OptimizerPlan:
 
 
 class OptimizerStrategy(ABC):
-    """Interface for optimizer distribution strategies."""
+    """Interface for optimizer distribution strategies.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import OptimizerStrategy
+        >>> isinstance(OptimizerStrategy, type)
+        True
+    """
 
     @property
     @abstractmethod
     def name(self) -> str:
-        """Canonical name of this strategy."""
+        """Canonical name of this strategy.
+
+        Example:
+            >>> from distensor.training.algorithms.optimizer import ClassicDPStrategy
+            >>> ClassicDPStrategy().name
+            'dp'
+        """
 
     @abstractmethod
     def plan(self, dp_degree: int) -> OptimizerPlan:
@@ -60,11 +84,23 @@ class OptimizerStrategy(ABC):
 
         Returns:
             OptimizerPlan describing sync and sharding behavior.
+
+        Example:
+            >>> from distensor.training.algorithms.optimizer import ClassicDPStrategy
+            >>> plan = ClassicDPStrategy().plan(dp_degree=2)
+            >>> plan.sync_type.value
+            'allreduce'
         """
 
 
 class ClassicDPStrategy(OptimizerStrategy):
-    """Classic data parallelism: AllReduce gradients, replicated state."""
+    """Classic data parallelism: AllReduce gradients, replicated state.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import ClassicDPStrategy
+        >>> ClassicDPStrategy().name
+        'dp'
+    """
 
     @property
     def name(self) -> str:
@@ -77,7 +113,13 @@ class ClassicDPStrategy(OptimizerStrategy):
 
 
 class ZeRO1Strategy(OptimizerStrategy):
-    """ZeRO Stage 1: Optimizer state partitioned across DP replicas."""
+    """ZeRO Stage 1: Optimizer state partitioned across DP replicas.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import ZeRO1Strategy
+        >>> ZeRO1Strategy().plan(dp_degree=2).state_sharded
+        True
+    """
 
     @property
     def name(self) -> str:
@@ -93,7 +135,13 @@ class ZeRO1Strategy(OptimizerStrategy):
 
 
 class ZeRO2Strategy(OptimizerStrategy):
-    """ZeRO Stage 2: Optimizer state + gradients partitioned."""
+    """ZeRO Stage 2: Optimizer state + gradients partitioned.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import ZeRO2Strategy
+        >>> ZeRO2Strategy().plan(dp_degree=2).grad_sharded
+        True
+    """
 
     @property
     def name(self) -> str:
@@ -110,7 +158,13 @@ class ZeRO2Strategy(OptimizerStrategy):
 
 
 class ZeRO3Strategy(OptimizerStrategy):
-    """ZeRO Stage 3: Full sharding (params, grads, optimizer state)."""
+    """ZeRO Stage 3: Full sharding (params, grads, optimizer state).
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import ZeRO3Strategy
+        >>> ZeRO3Strategy().plan(dp_degree=2).param_sharded
+        True
+    """
 
     @property
     def name(self) -> str:
@@ -142,6 +196,10 @@ def register_optimizer_strategy(name: str, strategy: OptimizerStrategy) -> None:
     Args:
         name: Strategy name (e.g., "dp", "zero1").
         strategy: Strategy instance.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import ClassicDPStrategy, register_optimizer_strategy
+        >>> register_optimizer_strategy("dp_custom", ClassicDPStrategy())
     """
     _OPTIMIZER_REGISTRY[name] = strategy
 
@@ -157,6 +215,11 @@ def get_optimizer_strategy(name: str) -> OptimizerStrategy:
 
     Raises:
         KeyError: If strategy not registered.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import get_optimizer_strategy
+        >>> get_optimizer_strategy("dp").name
+        'dp'
     """
     if name not in _OPTIMIZER_REGISTRY:
         available = ", ".join(sorted(_OPTIMIZER_REGISTRY.keys()))
@@ -165,5 +228,11 @@ def get_optimizer_strategy(name: str) -> OptimizerStrategy:
 
 
 def list_optimizer_strategies() -> list[str]:
-    """List available optimizer strategy names."""
+    """List available optimizer strategy names.
+
+    Example:
+        >>> from distensor.training.algorithms.optimizer import list_optimizer_strategies
+        >>> "dp" in list_optimizer_strategies()
+        True
+    """
     return sorted(_OPTIMIZER_REGISTRY.keys())

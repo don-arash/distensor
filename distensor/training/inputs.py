@@ -15,7 +15,17 @@ def split_batch_across_dp(
     labels: torch.Tensor,
     dp_degree: int,
 ) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
-    """Split a tensor batch and labels across DP replicas."""
+    """Split a tensor batch and labels across DP replicas.
+
+    Example:
+        >>> import torch
+        >>> from distensor.training.inputs import split_batch_across_dp
+        >>> batch = torch.zeros(4, 2)
+        >>> labels = torch.zeros(4, dtype=torch.long)
+        >>> splits = split_batch_across_dp(batch, labels, dp_degree=2)
+        >>> sorted(splits.keys())
+        [0, 1]
+    """
     if dp_degree <= 0:
         raise ConfigurationError("dp_degree must be positive", {"dp_degree": dp_degree})
     if batch.size(0) != labels.size(0):
@@ -100,7 +110,18 @@ def split_dict_batch_across_dp(
     policy: InputShardingPolicy,
     dp_degree: int,
 ) -> dict[int, dict[str, Any]]:
-    """Split a dict batch across DP replicas using input sharding policy."""
+    """Split a dict batch across DP replicas using input sharding policy.
+
+    Example:
+        >>> import torch
+        >>> from distensor.core.config import InputShardingPolicy, SHARD_DIM0
+        >>> from distensor.training.inputs import split_dict_batch_across_dp
+        >>> policy = InputShardingPolicy(rules={"input_ids": SHARD_DIM0})
+        >>> batch = {"input_ids": torch.zeros(4, 2)}
+        >>> splits = split_dict_batch_across_dp(batch, policy, dp_degree=2)
+        >>> sorted(splits.keys())
+        [0, 1]
+    """
     if dp_degree <= 0:
         raise ConfigurationError("dp_degree must be positive", {"dp_degree": dp_degree})
     if dp_degree == 1:

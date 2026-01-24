@@ -32,6 +32,12 @@ class LabelSendResult:
         success: Whether send succeeded.
         error: Error message if failed.
         latency_ms: Send latency in milliseconds.
+
+    Example:
+        >>> from distensor.training.label_dist import LabelSendResult
+        >>> result = LabelSendResult(worker_id="w1", micro_batch_id=0, success=True)
+        >>> result.success
+        True
     """
 
     worker_id: str
@@ -51,6 +57,12 @@ class LabelDistStats:
         failed_sends: Number of failed sends.
         total_bytes: Total bytes sent.
         avg_latency_ms: Average latency in milliseconds.
+
+    Example:
+        >>> from distensor.training.label_dist import LabelDistStats
+        >>> stats = LabelDistStats(total_sends=2, successful_sends=2, total_latency_ms=10.0)
+        >>> stats.avg_latency_ms
+        5.0
     """
 
     total_sends: int = 0
@@ -61,7 +73,14 @@ class LabelDistStats:
 
     @property
     def avg_latency_ms(self) -> float:
-        """Get average latency in milliseconds."""
+        """Get average latency in milliseconds.
+
+        Example:
+            >>> from distensor.training.label_dist import LabelDistStats
+            >>> stats = LabelDistStats(successful_sends=1, total_latency_ms=12.0)
+            >>> stats.avg_latency_ms
+            12.0
+        """
         if self.successful_sends == 0:
             return 0.0
         return self.total_latency_ms / self.successful_sends
@@ -127,12 +146,26 @@ class LabelDistributor:
 
     @property
     def stats(self) -> LabelDistStats:
-        """Get distribution statistics."""
+        """Get distribution statistics.
+
+        Example:
+            >>> from distensor.training.label_dist import LabelDistributor
+            >>> distributor = LabelDistributor(topology, worker_clients, job_id="job-123")
+            >>> isinstance(distributor.stats, type(distributor._stats))
+            True
+        """
         return self._stats
 
     @property
     def last_stage_workers(self) -> list[str]:
-        """Get list of last-stage worker IDs."""
+        """Get list of last-stage worker IDs.
+
+        Example:
+            >>> from distensor.training.label_dist import LabelDistributor
+            >>> distributor = LabelDistributor(topology, worker_clients, job_id="job-123")
+            >>> isinstance(distributor.last_stage_workers, list)
+            True
+        """
         return list(self._last_stage_workers)
 
     def send_labels(
@@ -154,6 +187,15 @@ class LabelDistributor:
 
         Returns:
             List of send results for each worker.
+
+        Example:
+            >>> from distensor.training.label_dist import LabelDistributor
+            >>> results = LabelDistributor(topology, worker_clients, job_id="job-123").send_labels(
+            ...     micro_batch_id=0,
+            ...     labels=labels,
+            ... )
+            >>> isinstance(results, list)
+            True
         """
         import time
 
@@ -244,6 +286,13 @@ class LabelDistributor:
             micro_batch_id: Micro-batch ID to associate labels with.
             labels: Label tensor.
             dp_rank: Optional DP rank to target.
+
+        Example:
+            >>> from distensor.training.label_dist import LabelDistributor
+            >>> LabelDistributor(topology, worker_clients, job_id="job-123").send_labels_async(
+            ...     micro_batch_id=0,
+            ...     labels=labels,
+            ... )
         """
         import threading
 
@@ -255,5 +304,11 @@ class LabelDistributor:
         thread.start()
 
     def reset_stats(self) -> None:
-        """Reset distribution statistics."""
+        """Reset distribution statistics.
+
+        Example:
+            >>> from distensor.training.label_dist import LabelDistributor
+            >>> distributor = LabelDistributor(topology, worker_clients, job_id="job-123")
+            >>> distributor.reset_stats()
+        """
         self._stats = LabelDistStats()

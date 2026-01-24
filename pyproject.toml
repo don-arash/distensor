@@ -76,6 +76,9 @@ dev = [
     "mypy>=1.8",
     "pytest>=8.0",
     "ruff>=0.8",
+    "pydata-sphinx-theme>=0.15",
+    "myst-parser>=2.0",
+    "sphinxcontrib-mermaid>=0.9",
 ]
 
 # Sandbox/local testing with docker
@@ -155,5 +158,8 @@ dev = [
     "mypy-protobuf>=3.0",
     "pytest>=8.0",
     "ruff>=0.8",
+    "pydata-sphinx-theme>=0.15",
+    "myst-parser>=2.0",
+    "sphinxcontrib-mermaid>=0.9",
 ]
 

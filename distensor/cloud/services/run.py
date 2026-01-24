@@ -25,7 +25,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class RunConfig:
-    """Configuration for a training run."""
+    """Configuration for a training run.
+
+    Example:
+        >>> from distensor.cloud.services.run import RunConfig
+        >>> config = RunConfig(total_steps=1000, parallel_config={"dp": 2})
+        >>> config.total_steps
+        1000
+    """
 
     total_steps: int = 0
     parallel_config: dict | None = None
@@ -36,7 +43,14 @@ class RunConfig:
 
 @dataclass
 class RunFilters:
-    """Filters for listing runs."""
+    """Filters for listing runs.
+
+    Example:
+        >>> from distensor.cloud.services.run import RunFilters
+        >>> filters = RunFilters(statuses=["RUNNING"], limit=20, offset=0)
+        >>> filters.limit
+        20
+    """
 
     statuses: list[str] | None = None
     created_after: datetime | None = None
@@ -47,7 +61,29 @@ class RunFilters:
 
 @dataclass
 class RunInfo:
-    """Run information for API responses."""
+    """Run information for API responses.
+
+    Example:
+        >>> from distensor.cloud.services.run import RunInfo
+        >>> info = RunInfo(
+        ...     id="run-1",
+        ...     user_id="user-1",
+        ...     status="PENDING",
+        ...     current_step=0,
+        ...     total_steps=100,
+        ...     progress=0.0,
+        ...     error_message="",
+        ...     checkpoint_uri=None,
+        ...     logs_uri=None,
+        ...     parallel_config={},
+        ...     created_at=1700000000.0,
+        ...     started_at=None,
+        ...     completed_at=None,
+        ...     metadata={},
+        ... )
+        >>> info.status
+        'PENDING'
+    """
 
     id: str
     user_id: str
@@ -69,6 +105,14 @@ class RunService:
     """Service for training run lifecycle management.
 
     Handles run creation, status updates, progress tracking, and multi-tenant access.
+
+    Example:
+        >>> from sqlalchemy import create_engine
+        >>> from sqlalchemy.orm import sessionmaker
+        >>> from distensor.cloud.services.run import RunService
+        >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+        >>> Session = sessionmaker(bind=engine)
+        >>> service = RunService(Session())
     """
 
     def __init__(
@@ -81,6 +125,14 @@ class RunService:
         Args:
             session: Database session.
             redis: Optional Redis client for events.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
         """
         self._session = session
         self._redis = redis
@@ -94,6 +146,15 @@ class RunService:
 
         Returns:
             RunInfo for the created run.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunConfig, RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> run = service.create_run("user-1", RunConfig(total_steps=10))
         """
         user_uuid = uuid.UUID(user_id)
 
@@ -131,6 +192,15 @@ class RunService:
 
         Returns:
             RunInfo or None if not found/unauthorized.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> run = service.get_run("run-1", user_id="user-1")
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -164,6 +234,15 @@ class RunService:
 
         Returns:
             List of runs.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunFilters, RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> runs = service.list_runs("user-1", RunFilters(limit=5))
         """
         user_uuid = uuid.UUID(user_id)
         filters = filters or RunFilters()
@@ -199,6 +278,15 @@ class RunService:
 
         Returns:
             True if updated.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> updated = service.update_status("run-1", "RUNNING")
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -256,6 +344,15 @@ class RunService:
 
         Returns:
             True if updated.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> updated = service.update_progress("run-1", step=10)
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -298,6 +395,15 @@ class RunService:
 
         Returns:
             True if updated.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> updated = service.set_checkpoint_uri("run-1", "s3://bucket/checkpoint.pt")
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -323,6 +429,15 @@ class RunService:
 
         Returns:
             True if updated.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> updated = service.set_logs_uri("run-1", "s3://bucket/logs/")
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -348,6 +463,15 @@ class RunService:
 
         Returns:
             True if cancelled.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.run import RunService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = RunService(Session())
+            >>> cancelled = service.cancel_run("run-1", "user-1")
         """
         try:
             run_uuid = uuid.UUID(run_id)

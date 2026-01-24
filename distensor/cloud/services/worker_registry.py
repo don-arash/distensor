@@ -44,7 +44,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class WorkerConstraints:
-    """Constraints for worker selection."""
+    """Constraints for worker selection.
+
+    Example:
+        >>> from distensor.cloud.services.worker_registry import WorkerConstraints
+        >>> constraints = WorkerConstraints(min_gpu_memory_gb=40.0, limit=10)
+        >>> constraints.limit
+        10
+    """
 
     compute_backends: list[str] | None = None
     min_gpu_memory_gb: float | None = None
@@ -56,7 +63,29 @@ class WorkerConstraints:
 
 @dataclass
 class WorkerInfo:
-    """Worker information for API responses."""
+    """Worker information for API responses.
+
+    Example:
+        >>> from distensor.cloud.services.worker_registry import WorkerInfo
+        >>> info = WorkerInfo(
+        ...     id="worker-1",
+        ...     node_id="node-1",
+        ...     provider_id="provider-1",
+        ...     endpoint="localhost:50060",
+        ...     p2p_endpoint="localhost:50061",
+        ...     gpu_type="A100",
+        ...     gpu_memory_gb=80.0,
+        ...     compute_backend="cuda",
+        ...     region="us-east",
+        ...     status="idle",
+        ...     trust_score=0.9,
+        ...     distensor_version="1.0.0",
+        ...     is_alive=True,
+        ...     capabilities={},
+        ... )
+        >>> info.node_id
+        'node-1'
+    """
 
     id: str
     node_id: str
@@ -78,6 +107,14 @@ class WorkerRegistryService:
     """Service for worker registration and health tracking.
 
     Manages durable worker records in Postgres and ephemeral heartbeats in Redis.
+
+    Example:
+        >>> from sqlalchemy import create_engine
+        >>> from sqlalchemy.orm import sessionmaker
+        >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+        >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+        >>> Session = sessionmaker(bind=engine)
+        >>> service = WorkerRegistryService(Session())
     """
 
     def __init__(
@@ -92,6 +129,14 @@ class WorkerRegistryService:
             session: Database session.
             redis: Optional Redis client for heartbeats.
             heartbeat_ttl: Heartbeat TTL in seconds.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
         """
         self._session = session
         self._redis = redis
@@ -135,6 +180,19 @@ class WorkerRegistryService:
 
         Raises:
             ValueError: If provider not found.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> worker = service.register_worker(
+            ...     provider_id="6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d",
+            ...     node_id="node-1",
+            ...     endpoint="localhost:50060",
+            ... )
         """
         provider_uuid = uuid.UUID(provider_id)
 
@@ -205,6 +263,15 @@ class WorkerRegistryService:
 
         Returns:
             True if worker exists.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> ok = service.heartbeat("node-1", status="idle")
         """
         now = datetime.now(timezone.utc)
 
@@ -237,6 +304,15 @@ class WorkerRegistryService:
 
         Returns:
             True if unregistered.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> removed = service.unregister_worker("node-1")
         """
         stmt = select(Worker).where(Worker.node_id == node_id)
         worker = self._session.execute(stmt).scalar_one_or_none()
@@ -261,6 +337,15 @@ class WorkerRegistryService:
 
         Returns:
             WorkerInfo or None.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> worker = service.get_worker("node-1")
         """
         stmt = select(Worker).where(
             Worker.node_id == node_id,
@@ -281,6 +366,15 @@ class WorkerRegistryService:
 
         Returns:
             List of available workers.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerConstraints, WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> workers = service.get_available(WorkerConstraints(limit=5))
         """
         stmt = select(Worker).where(
             Worker.is_active == True,  # noqa: E712
@@ -318,6 +412,15 @@ class WorkerRegistryService:
 
         Returns:
             List of workers.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> workers = service.list_by_provider("provider-1")
         """
         provider_uuid = uuid.UUID(provider_id)
 
@@ -337,6 +440,15 @@ class WorkerRegistryService:
 
         Returns:
             New trust score or None if not found.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> score = service.update_trust_score("node-1", delta=0.05)
         """
         stmt = select(Worker).where(Worker.node_id == node_id)
         worker = self._session.execute(stmt).scalar_one_or_none()
@@ -361,6 +473,15 @@ class WorkerRegistryService:
 
         Returns:
             True if updated.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.worker_registry import WorkerRegistryService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = WorkerRegistryService(Session())
+            >>> ok = service.update_status("node-1", status="draining")
         """
         stmt = select(Worker).where(Worker.node_id == node_id)
         worker = self._session.execute(stmt).scalar_one_or_none()

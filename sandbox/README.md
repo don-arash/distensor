@@ -90,6 +90,192 @@ make sandbox-cloud-down
 | MinIO | 9000 | Object storage |
 | MinIO Console | 9001 | MinIO web UI |
 
+#### Training Job E2E (Cloud Mode)
+
+This section shows the full "well-lit" path to:
+- obtain an API key, install the package, and integrate with your code
+- monitor runs and manage leases end-to-end
+- verify distributed topology (which shard is on which lease)
+
+##### Step 1: Start cloud sandbox
+
+```bash
+make sandbox-cloud-up
+make sandbox-cloud-migrate
+```
+
+##### Step 2: Configure endpoints and API key
+
+```bash
+export DISTENSOR_HUB_ENDPOINT=localhost:50051
+export DISTENSOR_API_ENDPOINT=http://localhost:8000
+export DISTENSOR_API_KEY=dst_your_api_key
+```
+
+##### Step 3: Install the package
+
+```bash
+# From this repo (recommended for sandbox)
+uv pip install -e .
+```
+
+##### Step 4: Create a run (Cloud API)
+
+```bash
+curl -sS "$DISTENSOR_API_ENDPOINT/runs" \
+  -H "X-API-Key: $DISTENSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "total_steps": 1000,
+    "parallel_config": {
+      "data_parallel": 2,
+      "tensor_parallel": 2,
+      "pipeline_parallel": 2
+    },
+    "metadata": {
+      "project": "sandbox-3d-demo"
+    }
+  }'
+```
+
+##### Step 5: Request worker leases (Cloud API)
+
+```bash
+curl -sS "$DISTENSOR_API_ENDPOINT/allocations" \
+  -H "X-API-Key: $DISTENSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "run_id": "RUN_ID_FROM_CREATE",
+    "worker_count": 8,
+    "compute_backends": ["cuda"],
+    "min_gpu_memory_gb": 40,
+    "lease_duration_seconds": 3600
+  }'
+```
+
+The response includes `node_id`, `endpoint`, and per-shard ranks (`dp_rank`, `tp_rank`, `pp_rank`)
+plus `lease_expires_at`. Use this to bind shards to leases.
+
+##### Step 6: Integrate with your training code
+
+```python
+import json
+import os
+import urllib.request
+
+import distensor as ds
+import torch
+
+from distensor.hub import NodePosition, TopologyAssignment
+from distensor.nn import DistributedModel
+from distensor.optim import DistributedOptimizer
+from distensor.training import Trainer
+from sandbox.models import ToyTransformer, build_stage_mapping, build_tp_spec
+
+# 1) Initialize session
+ds.init(mode="sandbox", api_key=os.environ["DISTENSOR_API_KEY"])
+
+# 2) Build model and parallel config
+model = ToyTransformer(vocab_size=128, hidden_size=64, num_layers=4)
+config = ds.ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
+stage_mapping = build_stage_mapping(model, pp_degree=config.pipeline_parallel)
+tp_spec = build_tp_spec(model, tp_degree=config.tensor_parallel)
+
+# 3) Fetch allocations from Cloud API and build topology
+run_id = os.environ["DISTENSOR_RUN_ID"]
+api_endpoint = os.environ["DISTENSOR_API_ENDPOINT"]
+api_key = os.environ["DISTENSOR_API_KEY"]
+
+request = urllib.request.Request(
+    f"{api_endpoint}/allocations/run/{run_id}",
+    headers={"X-API-Key": api_key},
+)
+with urllib.request.urlopen(request) as response:
+    payload = json.loads(response.read().decode("utf-8"))
+allocation_items = payload["items"]
+
+topology = TopologyAssignment(
+    job_id=run_id,
+    dp_degree=config.data_parallel,
+    tp_degree=config.tensor_parallel,
+    pp_degree=config.pipeline_parallel,
+    positions=[
+        NodePosition(
+            node_id=a["node_id"],
+            dp_rank=a["dp_rank"],
+            tp_rank=a["tp_rank"],
+            pp_stage=a["pp_rank"],
+        )
+        for a in allocation_items
+    ],
+)
+node_endpoints = {
+    a["node_id"]: {"compute": a["endpoint"], "p2p": a["p2p_endpoint"]}
+    for a in allocation_items
+}
+
+# 4) Wrap model + optimizer and start training
+dist_model = DistributedModel(
+    model=model,
+    parallel_config=config,
+    stage_mapping=stage_mapping,
+    tensor_parallel_spec=tp_spec,
+)
+dist_optimizer = DistributedOptimizer(
+    base_optimizer=torch.optim.AdamW(dist_model.parameters(), lr=1e-4),
+    model=dist_model,
+)
+
+trainer = Trainer(
+    model=dist_model,
+    optimizer=dist_optimizer,
+    topology=topology,
+    node_endpoints=node_endpoints,
+    job_id=run_id,
+)
+trainer.run(my_loader, epochs=1)
+```
+
+##### Monitor runs and leases (Cloud API)
+
+- Run status and progress:
+  - `GET /runs/{run_id}`
+  - `PATCH /runs/{run_id}/progress`
+  - `PATCH /runs/{run_id}/status`
+- Latest metrics and artifacts:
+  - `GET /runs/{run_id}/metrics`
+  - `GET /runs/{run_id}/artifacts`
+- Allocation leases:
+  - `GET /allocations/run/{run_id}`
+  - `POST /allocations/{allocation_id}/extend`
+  - `POST /allocations/{allocation_id}/release`
+- Usage accounting:
+  - `POST /usage/events`
+  - `GET /usage/run/{run_id}`
+  - `GET /usage/run/{run_id}/events`
+
+##### Verify topology and shard placement
+
+Use allocations to see shard-to-lease mapping:
+
+```bash
+curl -sS "$DISTENSOR_API_ENDPOINT/allocations/run/$RUN_ID" \
+  -H "X-API-Key: $DISTENSOR_API_KEY"
+```
+
+For runtime topology, query the hub SyncService:
+
+```python
+from distensor.comm import ClientConfig, ClientManager
+from distensor.proto import GetTopologyRequest, JobId
+
+manager = ClientManager(ClientConfig(endpoint=os.environ["DISTENSOR_HUB_ENDPOINT"], insecure=True))
+resp = manager.sync.get_topology(GetTopologyRequest(job_id=JobId(uuid=run_id)))
+for w in resp.workers:
+    print(w.worker_id, w.dp_rank, w.tp_rank, w.pp_stage)
+manager.close()
+```
+
 #### Configuration
 
 Copy `sandbox/env.example` to `sandbox/.env` and customize:

@@ -30,7 +30,13 @@ logger = logging.getLogger(__name__)
 
 
 class ScheduleType(Enum):
-    """Pipeline schedule types."""
+    """Pipeline schedule types.
+
+    Example:
+        >>> from distensor.training.scheduler import ScheduleType
+        >>> ScheduleType.ONE_F_ONE_B.value
+        '1f1b'
+    """
 
     GPIPE = "gpipe"  # All forwards, then all backwards
     ONE_F_ONE_B = "1f1b"  # Interleaved forward/backward
@@ -50,6 +56,12 @@ class MicroBatchResult:
         success: Whether execution succeeded.
         error: Error message if failed.
         stage_times: Per-stage timing breakdown.
+
+    Example:
+        >>> from distensor.training.scheduler import MicroBatchResult
+        >>> result = MicroBatchResult(micro_batch_id=0, loss=1.0)
+        >>> result.success
+        True
     """
 
     micro_batch_id: int
@@ -73,6 +85,12 @@ class SchedulerStats:
         total_forward_ms: Total forward time.
         total_backward_ms: Total backward time.
         bubble_time_ms: Estimated pipeline bubble time.
+
+    Example:
+        >>> from distensor.training.scheduler import SchedulerStats
+        >>> stats = SchedulerStats(successful_micro_batches=2, total_forward_ms=10.0)
+        >>> stats.avg_forward_ms
+        5.0
     """
 
     total_micro_batches: int = 0
@@ -84,14 +102,28 @@ class SchedulerStats:
 
     @property
     def avg_forward_ms(self) -> float:
-        """Average forward time per micro-batch."""
+        """Average forward time per micro-batch.
+
+        Example:
+            >>> from distensor.training.scheduler import SchedulerStats
+            >>> stats = SchedulerStats(successful_micro_batches=2, total_forward_ms=6.0)
+            >>> stats.avg_forward_ms
+            3.0
+        """
         if self.successful_micro_batches == 0:
             return 0.0
         return self.total_forward_ms / self.successful_micro_batches
 
     @property
     def avg_backward_ms(self) -> float:
-        """Average backward time per micro-batch."""
+        """Average backward time per micro-batch.
+
+        Example:
+            >>> from distensor.training.scheduler import SchedulerStats
+            >>> stats = SchedulerStats(successful_micro_batches=1, total_backward_ms=4.0)
+            >>> stats.avg_backward_ms
+            4.0
+        """
         if self.successful_micro_batches == 0:
             return 0.0
         return self.total_backward_ms / self.successful_micro_batches
@@ -175,22 +207,50 @@ class PipelineScheduler:
 
     @property
     def stats(self) -> SchedulerStats:
-        """Get scheduler statistics."""
+        """Get scheduler statistics.
+
+        Example:
+            >>> from distensor.training.scheduler import PipelineScheduler
+            >>> scheduler = PipelineScheduler(topology, worker_clients, job_id="job-123")
+            >>> isinstance(scheduler.stats, object)
+            True
+        """
         return self._stats
 
     @property
     def num_stages(self) -> int:
-        """Get number of pipeline stages."""
+        """Get number of pipeline stages.
+
+        Example:
+            >>> from distensor.training.scheduler import PipelineScheduler
+            >>> scheduler = PipelineScheduler(topology, worker_clients, job_id="job-123")
+            >>> scheduler.num_stages >= 1
+            True
+        """
         return self._num_stages
 
     @property
     def tp_degree(self) -> int:
-        """Get tensor parallel degree."""
+        """Get tensor parallel degree.
+
+        Example:
+            >>> from distensor.training.scheduler import PipelineScheduler
+            >>> scheduler = PipelineScheduler(topology, worker_clients, job_id="job-123")
+            >>> scheduler.tp_degree >= 1
+            True
+        """
         return self._tp_degree
 
     @property
     def dp_rank(self) -> int:
-        """Get the data parallel rank this scheduler operates for."""
+        """Get the data parallel rank this scheduler operates for.
+
+        Example:
+            >>> from distensor.training.scheduler import PipelineScheduler
+            >>> scheduler = PipelineScheduler(topology, worker_clients, job_id="job-123", dp_rank=0)
+            >>> scheduler.dp_rank
+            0
+        """
         return self._dp_rank
 
     def _get_worker(self, pp_stage: int, tp_rank: int) -> str:
@@ -265,7 +325,12 @@ class PipelineScheduler:
         max_elapsed_ms = 0.0
 
         def execute_on_tp_rank(tp_rank: int) -> tuple[int, ForwardResult | None, float, str]:
-            """Execute forward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error)."""
+            """Execute forward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error).
+
+            Example:
+                >>> isinstance(tp_rank, int)
+                True
+            """
             activations = activations_by_tp.get(tp_rank, b"")
             named_inputs = (
                 named_inputs_by_tp.get(tp_rank) if named_inputs_by_tp is not None else None
@@ -366,7 +431,12 @@ class PipelineScheduler:
         total_grad_norm = 0.0
 
         def execute_on_tp_rank(tp_rank: int) -> tuple[int, BackwardResult | None, float, str]:
-            """Execute backward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error)."""
+            """Execute backward on a single TP rank. Returns (tp_rank, result, elapsed_ms, error).
+
+            Example:
+                >>> isinstance(tp_rank, int)
+                True
+            """
             gradients = gradients_by_tp.get(tp_rank, b"")
             manager = self._get_manager(stage, tp_rank)
             worker_id = self._get_worker(stage, tp_rank)
@@ -431,6 +501,13 @@ class PipelineScheduler:
 
         Returns:
             List of results for each micro-batch.
+
+        Example:
+            >>> from distensor.training.scheduler import PipelineScheduler
+            >>> scheduler = PipelineScheduler(topology, worker_clients, job_id="job-123")
+            >>> results = scheduler.execute_forward_backward(micro_batches, labels)
+            >>> isinstance(results, list)
+            True
         """
         if len(micro_batches) != len(labels):
             raise ValueError(
@@ -760,5 +837,11 @@ class PipelineScheduler:
         return results
 
     def reset_stats(self) -> None:
-        """Reset scheduler statistics."""
+        """Reset scheduler statistics.
+
+        Example:
+            >>> from distensor.training.scheduler import PipelineScheduler
+            >>> scheduler = PipelineScheduler(topology, worker_clients, job_id="job-123")
+            >>> scheduler.reset_stats()
+        """
         self._stats = SchedulerStats()

@@ -9,6 +9,9 @@ const navigation = [
   { name: 'Runs', href: '/runs' },
 ];
 
+// Docs are bundled at /docs in production, external in dev
+const DOCS_URL = import.meta.env.PROD ? '/docs/index.html' : 'https://distensor.dev/docs';
+
 export function Layout({ children }: LayoutProps) {
   const location = useLocation();
 
@@ -40,6 +43,14 @@ export function Layout({ children }: LayoutProps) {
                     </Link>
                   );
                 })}
+                <a
+                  href={DOCS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-md px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                >
+                  Docs
+                </a>
               </nav>
             </div>
           </div>

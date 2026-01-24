@@ -74,6 +74,12 @@ class StepResult:
         step: Current step number.
         micro_batch_losses: Per micro-batch losses.
         used_workers: Workers that participated in this step.
+
+    Example:
+        >>> from distensor.training.trainer import StepResult
+        >>> result = StepResult(loss=1.0, step=1)
+        >>> result.is_valid()
+        True
     """
 
     loss: float
@@ -87,7 +93,13 @@ class StepResult:
     used_workers: list[str] = field(default_factory=list)
 
     def is_valid(self) -> bool:
-        """Check if loss and gradient norm are valid (not NaN/Inf)."""
+        """Check if loss and gradient norm are valid (not NaN/Inf).
+
+        Example:
+            >>> from distensor.training.trainer import StepResult
+            >>> StepResult(loss=1.0).is_valid()
+            True
+        """
         import math
 
         return not (
@@ -110,6 +122,12 @@ class TrainingResult:
         loss_history: Loss values per step.
         best_loss: Best loss achieved.
         best_step: Step with best loss.
+
+    Example:
+        >>> from distensor.training.trainer import TrainingResult
+        >>> result = TrainingResult(final_loss=0.5, total_steps=10, total_epochs=1)
+        >>> result.best_loss
+        inf
     """
 
     final_loss: float
@@ -311,6 +329,12 @@ class Trainer:
 
         Raises:
             ConfigurationError: If hub_endpoint is missing or not enough nodes are registered.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> report = Trainer(model, optimizer, hub_endpoint="localhost:50051").preflight()
+            >>> report.required_workers >= 1
+            True
         """
         from distensor.sync.groups import WorkerTopology
         from distensor.sync.visualization import visualize_comm_pattern
@@ -498,6 +522,12 @@ class Trainer:
         Returns:
             Mermaid flowchart text (including the ```mermaid fence) suitable for
             embedding in docs or pasting into Mermaid renderers.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> mermaid = Trainer(model, optimizer, hub_endpoint="localhost:50051").visualize_comm_pattern()
+            >>> mermaid.startswith("```mermaid")
+            True
         """
         from distensor.sync.groups import WorkerTopology
         from distensor.sync.visualization import visualize_comm_pattern
@@ -529,27 +559,62 @@ class Trainer:
 
     @property
     def current_step(self) -> int:
-        """Get current training step."""
+        """Get current training step.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> trainer.current_step
+            0
+        """
         return self._current_step
 
     @property
     def current_epoch(self) -> int:
-        """Get current epoch."""
+        """Get current epoch.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> trainer.current_epoch
+            0
+        """
         return self._current_epoch
 
     @property
     def losses(self) -> list[float]:
-        """Get loss history."""
+        """Get loss history.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> isinstance(trainer.losses, list)
+            True
+        """
         return list(self._losses)
 
     @property
     def best_loss(self) -> float:
-        """Get best loss achieved."""
+        """Get best loss achieved.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> isinstance(trainer.best_loss, float)
+            True
+        """
         return self._best_loss
 
     @property
     def is_training(self) -> bool:
-        """Check if currently training."""
+        """Check if currently training.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> trainer.is_training
+            False
+        """
         return self._is_training
 
     def _get_training_state(self) -> TrainingState:
@@ -1139,6 +1204,11 @@ class Trainer:
 
         Returns:
             CheckpointManifest describing saved checkpoint.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> manifest = trainer.save_checkpoint("/tmp/checkpoint")
         """
         from distensor.checkpoint import save_checkpoint
 
@@ -1177,6 +1247,11 @@ class Trainer:
 
         Returns:
             Extra metadata from checkpoint.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> metadata = trainer.load_checkpoint("/tmp/checkpoint")
         """
         from distensor.checkpoint import load_checkpoint
 
@@ -1213,6 +1288,13 @@ class Trainer:
 
         Returns:
             Dict with evaluation metrics (loss, etc.).
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> metrics = trainer.evaluate(data_loader)
+            >>> "loss" in metrics
+            True
         """
         self._model.eval()
         total_loss = 0.0
@@ -1237,7 +1319,13 @@ class Trainer:
         }
 
     def reset(self) -> None:
-        """Reset trainer state."""
+        """Reset trainer state.
+
+        Example:
+            >>> from distensor.training import Trainer
+            >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
+            >>> trainer.reset()
+        """
         self._current_step = 0
         self._current_epoch = 0
         self._losses.clear()

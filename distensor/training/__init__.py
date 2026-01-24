@@ -41,6 +41,12 @@ Example:
     >>> for batch in loader:
     ...     step_result = trainer.train_step(batch["input_ids"], batch["labels"])
     ...     print(f"Loss: {step_result.loss:.4f}")
+
+    Using the default loss config:
+
+    >>> from distensor.training import DEFAULT_LOSS_CONFIG
+    >>> DEFAULT_LOSS_CONFIG.loss_type
+    'cross_entropy'
 """
 
 from distensor.training.compiler import compile_execution_plan, topology_from_assignment

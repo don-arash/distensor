@@ -38,6 +38,16 @@ def distributed_optimizer_step(
 
     Returns:
         Maximum gradient norm reported by workers.
+
+    Example:
+        >>> from distensor.training.optimizer_step import distributed_optimizer_step
+        >>> # client_managers is a mapping of worker_id -> ClientManager
+        >>> max_norm = distributed_optimizer_step(
+        ...     client_managers,
+        ...     current_step=0,
+        ...     job_id="job-123",
+        ...     grad_clip=1.0,
+        ... )
     """
     max_grad_norm = 0.0
     sync_id = f"grad_sync_{current_step + 1}"

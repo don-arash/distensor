@@ -54,6 +54,12 @@ class AlgorithmSelection:
         pipeline_schedule: Pipeline schedule algorithm (gpipe, 1f1b, interleaved).
         optimizer_strategy: Optimizer/state distribution (dp, zero1, zero2, zero3).
         allreduce_algorithm: AllReduce algorithm (ring, tree, etc.).
+
+    Example:
+        >>> from distensor.training.plan import AlgorithmSelection
+        >>> selection = AlgorithmSelection(pipeline_schedule="1f1b", optimizer_strategy="dp")
+        >>> selection.allreduce_algorithm
+        'ring'
     """
 
     pipeline_schedule: str = "1f1b"
@@ -75,7 +81,13 @@ class AlgorithmSelection:
 
 
 class PPBoundarySemantics(Enum):
-    """Semantics for tensor shapes at pipeline stage boundaries."""
+    """Semantics for tensor shapes at pipeline stage boundaries.
+
+    Example:
+        >>> from distensor.training.plan import PPBoundarySemantics
+        >>> PPBoundarySemantics.TP_SHARDED.value
+        'tp_sharded'
+    """
 
     REPLICATED = "replicated"  # Activations are identical across TP ranks
     TP_SHARDED = "tp_sharded"  # Activations are sharded by TP rank
@@ -91,6 +103,12 @@ class PlanInvariants:
         pp_boundary_semantics: Whether PP boundary activations are replicated or TP-sharded.
         last_stage_loss_replicated: Whether loss at last stage is replicated across TP ranks.
         dp_splits_data: Whether DP replicas get disjoint data (True) or identical (False).
+
+    Example:
+        >>> from distensor.training.plan import PlanInvariants, PPBoundarySemantics
+        >>> inv = PlanInvariants(pp_boundary_semantics=PPBoundarySemantics.REPLICATED)
+        >>> inv.dp_splits_data
+        True
     """
 
     pp_boundary_semantics: PPBoundarySemantics = PPBoundarySemantics.TP_SHARDED
@@ -119,6 +137,25 @@ class ExecutionPlan:
         micro_batch_size: Size of each micro-batch.
         grad_accum_steps: Number of gradient accumulation steps.
         metadata: Additional metadata (e.g., model name, compile timestamp).
+
+    Example:
+        >>> from distensor.core.config import InputShardingPolicy, ParallelConfig
+        >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+        >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+        >>> topology = WorkerTopology(
+        ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+        ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+        ... )
+        >>> plan = ExecutionPlan(
+        ...     job_id="job-1",
+        ...     topology=topology,
+        ...     algorithms=AlgorithmSelection(),
+        ...     input_policy=InputShardingPolicy(),
+        ...     invariants=PlanInvariants(),
+        ...     micro_batch_size=1,
+        ... )
+        >>> plan.total_workers
+        1
     """
 
     job_id: str
@@ -138,26 +175,135 @@ class ExecutionPlan:
 
     @property
     def dp_degree(self) -> int:
-        """Data parallel degree from topology."""
+        """Data parallel degree from topology.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(
+            ...         WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),
+            ...         WorkerPosition(worker_id="w2", dp_rank=1, tp_rank=0, pp_stage=0),
+            ...     ),
+            ... )
+            >>> plan = ExecutionPlan(
+            ...     job_id="job-1",
+            ...     topology=topology,
+            ...     algorithms=AlgorithmSelection(),
+            ...     input_policy=InputShardingPolicy(),
+            ...     invariants=PlanInvariants(),
+            ...     micro_batch_size=1,
+            ... )
+            >>> plan.dp_degree
+            2
+        """
         return self.topology.parallel_config.data_parallel
 
     @property
     def tp_degree(self) -> int:
-        """Tensor parallel degree from topology."""
+        """Tensor parallel degree from topology.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1),
+            ...     positions=(
+            ...         WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),
+            ...         WorkerPosition(worker_id="w2", dp_rank=0, tp_rank=1, pp_stage=0),
+            ...     ),
+            ... )
+            >>> plan = ExecutionPlan(
+            ...     job_id="job-1",
+            ...     topology=topology,
+            ...     algorithms=AlgorithmSelection(),
+            ...     input_policy=InputShardingPolicy(),
+            ...     invariants=PlanInvariants(),
+            ...     micro_batch_size=1,
+            ... )
+            >>> plan.tp_degree
+            2
+        """
         return self.topology.parallel_config.tensor_parallel
 
     @property
     def pp_degree(self) -> int:
-        """Pipeline parallel degree from topology."""
+        """Pipeline parallel degree from topology.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=2),
+            ...     positions=(
+            ...         WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),
+            ...         WorkerPosition(worker_id="w2", dp_rank=0, tp_rank=0, pp_stage=1),
+            ...     ),
+            ... )
+            >>> plan = ExecutionPlan(
+            ...     job_id="job-1",
+            ...     topology=topology,
+            ...     algorithms=AlgorithmSelection(),
+            ...     input_policy=InputShardingPolicy(),
+            ...     invariants=PlanInvariants(),
+            ...     micro_batch_size=1,
+            ... )
+            >>> plan.pp_degree
+            2
+        """
         return self.topology.parallel_config.pipeline_parallel
 
     @property
     def total_workers(self) -> int:
-        """Total number of workers."""
+        """Total number of workers.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+            ... )
+            >>> plan = ExecutionPlan(
+            ...     job_id="job-1",
+            ...     topology=topology,
+            ...     algorithms=AlgorithmSelection(),
+            ...     input_policy=InputShardingPolicy(),
+            ...     invariants=PlanInvariants(),
+            ...     micro_batch_size=1,
+            ... )
+            >>> plan.total_workers
+            1
+        """
         return self.topology.num_workers
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize to dict for logging/debugging."""
+        """Serialize to dict for logging/debugging.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+            ... )
+            >>> plan = ExecutionPlan(
+            ...     job_id="job-1",
+            ...     topology=topology,
+            ...     algorithms=AlgorithmSelection(),
+            ...     input_policy=InputShardingPolicy(),
+            ...     invariants=PlanInvariants(),
+            ...     micro_batch_size=1,
+            ... )
+            >>> "job_id" in plan.to_dict()
+            True
+        """
         return {
             "job_id": self.job_id,
             "topology": self.topology.to_dict(),

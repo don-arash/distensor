@@ -15,7 +15,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Metric:
-    """A single metric data point."""
+    """A single metric data point.
+
+    Example:
+        >>> from distensor.cloud.services.telemetry import Metric
+        >>> metric = Metric(name="loss", value=1.23)
+        >>> metric.name
+        'loss'
+    """
 
     name: str
     value: float
@@ -25,7 +32,14 @@ class Metric:
 
 @dataclass
 class LogEntry:
-    """A log entry."""
+    """A log entry.
+
+    Example:
+        >>> from distensor.cloud.services.telemetry import LogEntry
+        >>> entry = LogEntry(level="INFO", message="run started")
+        >>> entry.level
+        'INFO'
+    """
 
     level: str  # "DEBUG", "INFO", "WARNING", "ERROR"
     message: str
@@ -35,7 +49,14 @@ class LogEntry:
 
 @dataclass
 class DataPoint:
-    """A metric data point for queries."""
+    """A metric data point for queries.
+
+    Example:
+        >>> from distensor.cloud.services.telemetry import DataPoint
+        >>> point = DataPoint(timestamp=1700000000.0, value=0.5, labels={})
+        >>> point.value
+        0.5
+    """
 
     timestamp: float
     value: float
@@ -44,7 +65,14 @@ class DataPoint:
 
 @dataclass
 class TimeWindow:
-    """Time window for queries."""
+    """Time window for queries.
+
+    Example:
+        >>> from distensor.cloud.services.telemetry import TimeWindow
+        >>> window = TimeWindow(start=0.0, end=10.0, step_seconds=5)
+        >>> window.step_seconds
+        5
+    """
 
     start: float  # Unix timestamp
     end: float  # Unix timestamp
@@ -57,6 +85,12 @@ class TelemetryService:
     MVP: In-memory storage with size limits.
     Production would use Prometheus/InfluxDB for metrics and
     Loki/Elasticsearch for logs.
+
+    Example:
+        >>> from distensor.cloud.services.telemetry import TelemetryService
+        >>> service = TelemetryService()
+        >>> isinstance(service, TelemetryService)
+        True
     """
 
     def __init__(
@@ -69,6 +103,10 @@ class TelemetryService:
         Args:
             max_metrics_per_run: Max metrics to store per run.
             max_logs_per_run: Max logs to store per run.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import TelemetryService
+            >>> service = TelemetryService(max_metrics_per_run=100)
         """
         self._max_metrics = max_metrics_per_run
         self._max_logs = max_logs_per_run
@@ -87,6 +125,11 @@ class TelemetryService:
 
         Returns:
             Number of metrics ingested.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import Metric, TelemetryService
+            >>> service = TelemetryService()
+            >>> count = service.ingest_metrics("run-1", [Metric(name="loss", value=1.0)])
         """
         if run_id not in self._metrics:
             self._metrics[run_id] = []
@@ -121,6 +164,11 @@ class TelemetryService:
 
         Returns:
             Number of logs ingested.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import LogEntry, TelemetryService
+            >>> service = TelemetryService()
+            >>> count = service.ingest_logs("run-1", [LogEntry(level="INFO", message="ok")])
         """
         if run_id not in self._logs:
             self._logs[run_id] = []
@@ -161,6 +209,15 @@ class TelemetryService:
 
         Returns:
             List of data points.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import Metric, TelemetryService, TimeWindow
+            >>> service = TelemetryService()
+            >>> service.ingest_metrics("run-1", [Metric(name="loss", value=1.0, timestamp=1.0)])
+            1
+            >>> points = service.query_metrics("run-1", "loss", TimeWindow(start=0.0, end=2.0))
+            >>> len(points)
+            1
         """
         if run_id not in self._metrics:
             return []
@@ -203,6 +260,13 @@ class TelemetryService:
 
         Returns:
             List of log entries.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import LogEntry, TelemetryService, TimeWindow
+            >>> service = TelemetryService()
+            >>> service.ingest_logs("run-1", [LogEntry(level="INFO", message="hello", timestamp=1.0)])
+            1
+            >>> logs = service.query_logs("run-1", TimeWindow(start=0.0, end=2.0))
         """
         if run_id not in self._logs:
             return []
@@ -232,6 +296,14 @@ class TelemetryService:
 
         Returns:
             List of unique metric names.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import Metric, TelemetryService
+            >>> service = TelemetryService()
+            >>> service.ingest_metrics("run-1", [Metric(name="loss", value=1.0)])
+            1
+            >>> service.get_metric_names("run-1")
+            ['loss']
         """
         if run_id not in self._metrics:
             return []
@@ -246,6 +318,14 @@ class TelemetryService:
 
         Returns:
             Dict of metric name to latest value.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import Metric, TelemetryService
+            >>> service = TelemetryService()
+            >>> service.ingest_metrics("run-1", [Metric(name="loss", value=1.0, timestamp=1.0)])
+            1
+            >>> service.get_latest_metrics("run-1")["loss"]
+            1.0
         """
         if run_id not in self._metrics:
             return {}
@@ -267,6 +347,12 @@ class TelemetryService:
 
         Returns:
             True if data existed.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import TelemetryService
+            >>> service = TelemetryService()
+            >>> service.delete_run_data("run-1")
+            False
         """
         had_data = run_id in self._metrics or run_id in self._logs
 
@@ -280,6 +366,13 @@ class TelemetryService:
 
         Returns:
             Storage statistics dict.
+
+        Example:
+            >>> from distensor.cloud.services.telemetry import TelemetryService
+            >>> service = TelemetryService()
+            >>> stats = service.get_storage_stats()
+            >>> "total_metrics" in stats
+            True
         """
         return {
             "total_runs_with_metrics": len(self._metrics),

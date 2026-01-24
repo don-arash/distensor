@@ -45,6 +45,20 @@ def topology_from_assignment(assignment: TopologyAssignment) -> WorkerTopology:
 
     Returns:
         WorkerTopology for sync/training use.
+
+    Example:
+        >>> from distensor.hub.registry.topology import TopologyAssignment, NodePosition
+        >>> from distensor.training.compiler import topology_from_assignment
+        >>> assignment = TopologyAssignment(
+        ...     job_id="job-1",
+        ...     dp_degree=1,
+        ...     tp_degree=1,
+        ...     pp_degree=1,
+        ...     positions=[NodePosition(node_id="n1", dp_rank=0, tp_rank=0, pp_stage=0)],
+        ... )
+        >>> topology = topology_from_assignment(assignment)
+        >>> topology.num_workers
+        1
     """
     config = ParallelConfig(
         data_parallel=assignment.dp_degree,

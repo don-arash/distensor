@@ -25,7 +25,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class AllocationConstraints:
-    """Constraints for worker allocation."""
+    """Constraints for worker allocation.
+
+    Example:
+        >>> from distensor.cloud.services.allocation import AllocationConstraints
+        >>> constraints = AllocationConstraints(worker_count=2, min_gpu_memory_gb=40.0)
+        >>> constraints.worker_count
+        2
+    """
 
     compute_backends: list[str] | None = None
     min_gpu_memory_gb: float | None = None
@@ -37,7 +44,27 @@ class AllocationConstraints:
 
 @dataclass
 class AllocationInfo:
-    """Allocation information for API responses."""
+    """Allocation information for API responses.
+
+    Example:
+        >>> from distensor.cloud.services.allocation import AllocationInfo
+        >>> info = AllocationInfo(
+        ...     id="alloc-1",
+        ...     run_id="run-1",
+        ...     worker_id="worker-1",
+        ...     node_id="node-1",
+        ...     endpoint="localhost:50060",
+        ...     p2p_endpoint="localhost:50061",
+        ...     status="PENDING",
+        ...     lease_expires_at=1700000000.0,
+        ...     role="worker",
+        ...     dp_rank=0,
+        ...     tp_rank=0,
+        ...     pp_rank=0,
+        ... )
+        >>> info.status
+        'PENDING'
+    """
 
     id: str
     run_id: str
@@ -58,6 +85,14 @@ class AllocationService:
 
     Allocates workers to runs based on constraints, manages leases,
     and handles drain/evict policies.
+
+    Example:
+        >>> from sqlalchemy import create_engine
+        >>> from sqlalchemy.orm import sessionmaker
+        >>> from distensor.cloud.services.allocation import AllocationService
+        >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+        >>> Session = sessionmaker(bind=engine)
+        >>> service = AllocationService(Session())
     """
 
     def __init__(
@@ -72,6 +107,14 @@ class AllocationService:
             session: Database session.
             redis: Optional Redis client for lease management.
             default_lease_ttl: Default lease TTL in seconds.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
         """
         self._session = session
         self._redis = redis
@@ -93,6 +136,16 @@ class AllocationService:
 
         Raises:
             ValueError: If run not found or insufficient workers.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationConstraints, AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> constraints = AllocationConstraints(worker_count=1)
+            >>> allocations = service.request_allocation("run-1", constraints)
         """
         run_uuid = uuid.UUID(run_id)
 
@@ -182,6 +235,15 @@ class AllocationService:
 
         Returns:
             True if claimed successfully.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> claimed = service.claim_allocation("alloc-1", "node-1")
         """
         alloc_uuid = uuid.UUID(allocation_id)
 
@@ -218,6 +280,15 @@ class AllocationService:
 
         Returns:
             True if activated.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> active = service.activate_allocation("alloc-1")
         """
         alloc_uuid = uuid.UUID(allocation_id)
 
@@ -242,6 +313,15 @@ class AllocationService:
 
         Returns:
             True if released.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> released = service.release_allocation("alloc-1")
         """
         alloc_uuid = uuid.UUID(allocation_id)
 
@@ -279,6 +359,15 @@ class AllocationService:
 
         Returns:
             True if extended.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> extended = service.extend_lease("alloc-1", duration_seconds=600)
         """
         alloc_uuid = uuid.UUID(allocation_id)
 
@@ -313,6 +402,15 @@ class AllocationService:
 
         Returns:
             List of allocations.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> allocations = service.get_run_allocations("run-1")
         """
         run_uuid = uuid.UUID(run_id)
 
@@ -336,6 +434,15 @@ class AllocationService:
 
         Returns:
             Number of released allocations.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> released = service.release_run_allocations("run-1")
         """
         run_uuid = uuid.UUID(run_id)
 
@@ -376,6 +483,15 @@ class AllocationService:
 
         Returns:
             Number of expired allocations.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.allocation import AllocationService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AllocationService(Session())
+            >>> expired = service.expire_stale_allocations()
         """
         now = datetime.now(timezone.utc)
 

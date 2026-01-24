@@ -37,6 +37,11 @@ Example:
     >>>
     >>> # Use the registered loss (serializable to workers)
     >>> config = LossConfig(loss_type="focal", custom_params={"gamma": 2.5})
+
+    >>> # Default loss config (CrossEntropyLoss)
+    >>> from distensor.training import DEFAULT_LOSS_CONFIG
+    >>> DEFAULT_LOSS_CONFIG.loss_type
+    'cross_entropy'
 """
 
 from __future__ import annotations
@@ -137,6 +142,12 @@ def get_registered_losses() -> list[str]:
 
     Returns:
         List of registered loss names.
+
+    Example:
+        >>> from distensor.training.loss import get_registered_losses
+        >>> names = get_registered_losses()
+        >>> isinstance(names, list)
+        True
     """
     return list(_LOSS_REGISTRY.keys())
 
@@ -149,6 +160,11 @@ def is_loss_registered(name: str) -> bool:
 
     Returns:
         True if registered, False otherwise.
+
+    Example:
+        >>> from distensor.training.loss import is_loss_registered
+        >>> is_loss_registered("cross_entropy")
+        False
     """
     return name in _LOSS_REGISTRY
 
@@ -261,6 +277,11 @@ class LossConfig:
 
         Returns:
             True if serializable (built-in or registered), False if custom_fn only.
+
+        Example:
+            >>> from distensor.training.loss import LossConfig
+            >>> LossConfig(loss_type="cross_entropy").is_serializable
+            True
         """
         return self.loss_type != "custom"
 
@@ -271,6 +292,11 @@ class LossConfig:
 
         Returns:
             Dictionary representation of the config.
+
+        Example:
+            >>> from distensor.training.loss import LossConfig
+            >>> LossConfig(loss_type="mse").to_dict()["loss_type"]
+            'mse'
         """
         result = {
             "loss_type": self.loss_type,
@@ -292,6 +318,12 @@ class LossConfig:
 
         Returns:
             LossConfig instance.
+
+        Example:
+            >>> from distensor.training.loss import LossConfig
+            >>> config = LossConfig.from_dict({"loss_type": "bce"})
+            >>> config.loss_type
+            'bce'
         """
         return cls(
             loss_type=data.get("loss_type", "cross_entropy"),
@@ -303,7 +335,12 @@ class LossConfig:
         )
 
 
-# Default configuration for backward compatibility
+#: Default loss configuration for backward compatibility.
+#:
+#: Example:
+#:     >>> from distensor.training import DEFAULT_LOSS_CONFIG
+#:     >>> DEFAULT_LOSS_CONFIG.loss_type
+#:     'cross_entropy'
 DEFAULT_LOSS_CONFIG = LossConfig()
 
 
@@ -412,7 +449,16 @@ class _CustomLossWrapper(nn.Module):
         self._fn = fn
 
     def forward(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        """Compute loss using the wrapped function."""
+        """Compute loss using the wrapped function.
+
+        Example:
+            >>> import torch
+            >>> from distensor.training.loss import _CustomLossWrapper
+            >>> wrapper = _CustomLossWrapper(lambda out, tgt: (out - tgt).abs().mean())
+            >>> loss = wrapper.forward(torch.tensor([1.0]), torch.tensor([0.0]))
+            >>> loss.item()
+            1.0
+        """
         return self._fn(output, target)
 
 

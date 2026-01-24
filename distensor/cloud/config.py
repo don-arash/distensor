@@ -24,6 +24,12 @@ class CloudConfig:
         heartbeat_ttl_seconds: TTL for worker heartbeats in Redis.
         lease_default_ttl_seconds: Default allocation lease TTL.
         api_key_hash_rounds: bcrypt hash rounds for API keys.
+
+    Example:
+        >>> from distensor.cloud import CloudConfig
+        >>> config = CloudConfig(environment="dev", api_port=8000)
+        >>> config.api_port
+        8000
     """
 
     # Database connections
@@ -58,27 +64,63 @@ class CloudConfig:
 
 @dataclass
 class CloudConfigBuilder:
-    """Builder for CloudConfig with environment variable support."""
+    """Builder for CloudConfig with environment variable support.
+
+    Example:
+        >>> from distensor.cloud.config import CloudConfigBuilder
+        >>> builder = CloudConfigBuilder().database_url("postgresql://user:pass@localhost:5432/distensor")
+        >>> config = builder.redis_url("redis://localhost:6379/0").build()
+        >>> config.redis_url
+        'redis://localhost:6379/0'
+    """
 
     _config: dict = field(default_factory=dict)
 
     def database_url(self, url: str) -> CloudConfigBuilder:
-        """Set the database URL."""
+        """Set the database URL.
+
+        Example:
+            >>> from distensor.cloud.config import CloudConfigBuilder
+            >>> builder = CloudConfigBuilder().database_url("postgresql://user:pass@localhost:5432/distensor")
+            >>> builder.build().database_url
+            'postgresql://user:pass@localhost:5432/distensor'
+        """
         self._config["database_url"] = url
         return self
 
     def redis_url(self, url: str) -> CloudConfigBuilder:
-        """Set the Redis URL."""
+        """Set the Redis URL.
+
+        Example:
+            >>> from distensor.cloud.config import CloudConfigBuilder
+            >>> builder = CloudConfigBuilder().redis_url("redis://localhost:6379/0")
+            >>> builder.build().redis_url
+            'redis://localhost:6379/0'
+        """
         self._config["redis_url"] = url
         return self
 
     def environment(self, env: Literal["dev", "staging", "prod"]) -> CloudConfigBuilder:
-        """Set the environment."""
+        """Set the environment.
+
+        Example:
+            >>> from distensor.cloud.config import CloudConfigBuilder
+            >>> builder = CloudConfigBuilder().environment("prod")
+            >>> builder.build().environment
+            'prod'
+        """
         self._config["environment"] = env
         return self
 
     def build(self) -> CloudConfig:
-        """Build the configuration."""
+        """Build the configuration.
+
+        Example:
+            >>> from distensor.cloud.config import CloudConfigBuilder
+            >>> config = CloudConfigBuilder().build()
+            >>> config.api_port
+            8000
+        """
         return CloudConfig(**self._config)
 
     @classmethod
@@ -87,6 +129,12 @@ class CloudConfigBuilder:
 
         Supports loading from a .env file if python-dotenv is installed.
         Environment variable names match those in env.example.
+
+        Example:
+            >>> from distensor.cloud.config import CloudConfigBuilder
+            >>> config = CloudConfigBuilder.from_env()
+            >>> isinstance(config.api_port, int)
+            True
         """
         import os
 

@@ -128,6 +128,9 @@ celerybeat.pid
 # mkdocs documentation
 /site
 
+# Sphinx documentation
+docs/_build/
+
 # OS
 .DS_Store
 .DS_Store?
@@ -175,6 +178,7 @@ ui/build/
 ui/.next/
 ui/package-lock.json
 ui/.pnpm-store/
+ui/apps/*/public/docs/
 
 # Dependencies
 node_modules/

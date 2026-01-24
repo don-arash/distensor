@@ -16,6 +16,12 @@ class NodePosition:
         tp_rank: Tensor parallel rank.
         pp_stage: Pipeline parallel stage.
         sp_rank: Sequence parallel rank (if applicable).
+
+    Example:
+        >>> from distensor.hub import NodePosition
+        >>> pos = NodePosition(node_id="n1", dp_rank=0, tp_rank=1, pp_stage=0)
+        >>> pos.tp_rank
+        1
     """
 
     node_id: str
@@ -36,6 +42,21 @@ class TopologyAssignment:
         pp_degree: Pipeline parallel degree.
         sp_degree: Sequence parallel degree.
         positions: Node position assignments.
+
+    Example:
+        >>> from distensor.hub import NodePosition, TopologyAssignment
+        >>> assignment = TopologyAssignment(
+        ...     job_id="job-1",
+        ...     dp_degree=1,
+        ...     tp_degree=2,
+        ...     pp_degree=1,
+        ...     positions=[
+        ...         NodePosition(node_id="n1", dp_rank=0, tp_rank=0, pp_stage=0),
+        ...         NodePosition(node_id="n2", dp_rank=0, tp_rank=1, pp_stage=0),
+        ...     ],
+        ... )
+        >>> assignment.total_nodes
+        2
     """
 
     job_id: str
@@ -162,7 +183,21 @@ def _infer_p2p_endpoint(compute_endpoint: str) -> str:
 
 
 class TopologyRegistry:
-    """Registry for topology assignments."""
+    """Registry for topology assignments.
+
+    Example:
+        >>> from distensor.hub import TopologyRegistry
+        >>> registry = TopologyRegistry()
+        >>> assignment = registry.assign(
+        ...     job_id="job-1",
+        ...     node_ids=["n1", "n2"],
+        ...     dp_degree=1,
+        ...     tp_degree=2,
+        ...     pp_degree=1,
+        ... )
+        >>> assignment.get_tp_group(dp_rank=0, pp_stage=0)
+        ['n1', 'n2']
+    """
 
     def __init__(self) -> None:
         self._assignments: dict[str, TopologyAssignment] = {}

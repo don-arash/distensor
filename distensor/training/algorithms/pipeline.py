@@ -31,6 +31,12 @@ class PipelineOp:
     - SendActivationOp
     - RecvActivationOp
     - BarrierOp
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import PipelineOp
+        >>> op = PipelineOp(op_type="forward", dp_rank=0, pp_stage=0, micro_batch_id=0)
+        >>> op.op_type
+        'forward'
     """
 
     op_type: str
@@ -44,12 +50,23 @@ class PipelineScheduleCompiler(ABC):
 
     Compilers translate topology and microbatch count into a sequence of
     pipeline operations that the runtime executes.
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import PipelineScheduleCompiler
+        >>> isinstance(PipelineScheduleCompiler, type)
+        True
     """
 
     @property
     @abstractmethod
     def name(self) -> str:
-        """Canonical name of this schedule algorithm."""
+        """Canonical name of this schedule algorithm.
+
+        Example:
+            >>> from distensor.training.algorithms.pipeline import GPipeCompiler
+            >>> GPipeCompiler().name
+            'gpipe'
+        """
 
     @abstractmethod
     def compile(
@@ -67,11 +84,29 @@ class PipelineScheduleCompiler(ABC):
 
         Returns:
             Ordered list of pipeline operations.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.algorithms.pipeline import GPipeCompiler
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+            ... )
+            >>> ops = GPipeCompiler().compile(topology, num_microbatches=2, dp_rank=0)
+            >>> len(ops) > 0
+            True
         """
 
 
 class GPipeCompiler(PipelineScheduleCompiler):
-    """GPipe schedule: all forwards, then all backwards."""
+    """GPipe schedule: all forwards, then all backwards.
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import GPipeCompiler
+        >>> GPipeCompiler().name
+        'gpipe'
+    """
 
     @property
     def name(self) -> str:
@@ -87,6 +122,18 @@ class GPipeCompiler(PipelineScheduleCompiler):
 
         GPipe processes all microbatches through forward passes first,
         then all backward passes in reverse order.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.algorithms.pipeline import GPipeCompiler
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+            ... )
+            >>> ops = GPipeCompiler().compile(topology, num_microbatches=1)
+            >>> ops[0].op_type
+            'forward'
         """
         pp_degree = topology.parallel_config.pipeline_parallel
         ops: list[PipelineOp] = []
@@ -119,7 +166,13 @@ class GPipeCompiler(PipelineScheduleCompiler):
 
 
 class OneFOneBCompiler(PipelineScheduleCompiler):
-    """1F1B schedule: interleaved forward/backward."""
+    """1F1B schedule: interleaved forward/backward.
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import OneFOneBCompiler
+        >>> OneFOneBCompiler().name
+        '1f1b'
+    """
 
     @property
     def name(self) -> str:
@@ -135,6 +188,18 @@ class OneFOneBCompiler(PipelineScheduleCompiler):
 
         1F1B alternates forward and backward passes to reduce memory footprint.
         This is a simplified version; full 1F1B requires more complex scheduling.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.algorithms.pipeline import OneFOneBCompiler
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+            ... )
+            >>> ops = OneFOneBCompiler().compile(topology, num_microbatches=1)
+            >>> ops[-1].op_type
+            'backward'
         """
         pp_degree = topology.parallel_config.pipeline_parallel
         ops: list[PipelineOp] = []
@@ -192,7 +257,13 @@ class OneFOneBCompiler(PipelineScheduleCompiler):
 
 
 class InterleavedCompiler(PipelineScheduleCompiler):
-    """Interleaved 1F1B with virtual stages (chunked)."""
+    """Interleaved 1F1B with virtual stages (chunked).
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import InterleavedCompiler
+        >>> InterleavedCompiler().name
+        'interleaved'
+    """
 
     @property
     def name(self) -> str:
@@ -208,6 +279,18 @@ class InterleavedCompiler(PipelineScheduleCompiler):
 
         Interleaved schedules assign multiple virtual stages per worker
         to reduce pipeline bubble. This is a placeholder for future implementation.
+
+        Example:
+            >>> from distensor.core.config import ParallelConfig
+            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
+            >>> from distensor.training.algorithms.pipeline import InterleavedCompiler
+            >>> topology = WorkerTopology(
+            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
+            ... )
+            >>> ops = InterleavedCompiler().compile(topology, num_microbatches=1)
+            >>> len(ops) > 0
+            True
         """
         # For now, fall back to 1F1B
         return OneFOneBCompiler().compile(topology, num_microbatches, dp_rank)
@@ -227,6 +310,10 @@ def register_pipeline_schedule(name: str, compiler: PipelineScheduleCompiler) ->
     Args:
         name: Schedule name (e.g., "gpipe", "1f1b").
         compiler: Compiler instance.
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import GPipeCompiler, register_pipeline_schedule
+        >>> register_pipeline_schedule("gpipe_custom", GPipeCompiler())
     """
     _PIPELINE_REGISTRY[name] = compiler
 
@@ -242,6 +329,11 @@ def get_pipeline_compiler(name: str) -> PipelineScheduleCompiler:
 
     Raises:
         KeyError: If schedule not registered.
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import get_pipeline_compiler
+        >>> get_pipeline_compiler("gpipe").name
+        'gpipe'
     """
     if name not in _PIPELINE_REGISTRY:
         available = ", ".join(sorted(_PIPELINE_REGISTRY.keys()))
@@ -250,5 +342,11 @@ def get_pipeline_compiler(name: str) -> PipelineScheduleCompiler:
 
 
 def list_pipeline_schedules() -> list[str]:
-    """List available pipeline schedule names."""
+    """List available pipeline schedule names.
+
+    Example:
+        >>> from distensor.training.algorithms.pipeline import list_pipeline_schedules
+        >>> "1f1b" in list_pipeline_schedules()
+        True
+    """
     return sorted(_PIPELINE_REGISTRY.keys())

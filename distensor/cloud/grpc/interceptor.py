@@ -225,6 +225,7 @@ class AuthInterceptor(grpc.ServerInterceptor):
         """
 
         def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
+            """Inject auth context and invoke the handler."""
             # Inject auth context into servicer context
             context.auth = auth_context  # type: ignore
             return handler(request, context)
@@ -247,6 +248,7 @@ class AuthInterceptor(grpc.ServerInterceptor):
         """
 
         def wrapped(request_iterator: Any, context: grpc.ServicerContext) -> Any:
+            """Inject auth context and invoke the streaming handler."""
             context.auth = auth_context  # type: ignore
             return handler(request_iterator, context)
 
@@ -361,6 +363,7 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         """
 
         def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
+            """Record usage around a unary handler invocation."""
             start_time = time.time()
             try:
                 result = handler(request, context)
@@ -390,6 +393,7 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         """
 
         def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
+            """Record usage around a streaming handler invocation."""
             start_time = time.time()
             try:
                 yield from handler(request, context)

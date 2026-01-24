@@ -28,6 +28,12 @@ class CommAlgorithmSpec:
         optimal_for_large_messages: Better for large message sizes.
         requires_power_of_2: Requires power-of-2 group size.
         supports_compression: Supports gradient compression.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import CommAlgorithmSpec
+        >>> spec = CommAlgorithmSpec(optimal_for_large_messages=True)
+        >>> spec.optimal_for_large_messages
+        True
     """
 
     optimal_for_small_messages: bool = False
@@ -37,21 +43,45 @@ class CommAlgorithmSpec:
 
 
 class CommAlgorithm(ABC):
-    """Interface for communication algorithm selection."""
+    """Interface for communication algorithm selection.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import CommAlgorithm
+        >>> isinstance(CommAlgorithm, type)
+        True
+    """
 
     @property
     @abstractmethod
     def name(self) -> str:
-        """Canonical name of this algorithm."""
+        """Canonical name of this algorithm.
+
+        Example:
+            >>> from distensor.training.algorithms.comm import RingAlgorithm
+            >>> RingAlgorithm().name
+            'ring'
+        """
 
     @property
     @abstractmethod
     def spec(self) -> CommAlgorithmSpec:
-        """Algorithm specification for auto-selection."""
+        """Algorithm specification for auto-selection.
+
+        Example:
+            >>> from distensor.training.algorithms.comm import RingAlgorithm
+            >>> RingAlgorithm().spec.optimal_for_large_messages
+            True
+        """
 
 
 class RingAlgorithm(CommAlgorithm):
-    """Ring AllReduce: bandwidth optimal, O(2(n-1)/n * M) data."""
+    """Ring AllReduce: bandwidth optimal, O(2(n-1)/n * M) data.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import RingAlgorithm
+        >>> RingAlgorithm().name
+        'ring'
+    """
 
     @property
     def name(self) -> str:
@@ -66,7 +96,13 @@ class RingAlgorithm(CommAlgorithm):
 
 
 class TreeAlgorithm(CommAlgorithm):
-    """Tree AllReduce: latency optimal for small messages."""
+    """Tree AllReduce: latency optimal for small messages.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import TreeAlgorithm
+        >>> TreeAlgorithm().name
+        'tree'
+    """
 
     @property
     def name(self) -> str:
@@ -81,7 +117,13 @@ class TreeAlgorithm(CommAlgorithm):
 
 
 class ButterflyAlgorithm(CommAlgorithm):
-    """Butterfly AllReduce: O(log n) steps, requires power-of-2."""
+    """Butterfly AllReduce: O(log n) steps, requires power-of-2.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import ButterflyAlgorithm
+        >>> ButterflyAlgorithm().spec.requires_power_of_2
+        True
+    """
 
     @property
     def name(self) -> str:
@@ -97,7 +139,13 @@ class ButterflyAlgorithm(CommAlgorithm):
 
 
 class DirectAlgorithm(CommAlgorithm):
-    """Direct AllReduce: simple gather-scatter for small groups."""
+    """Direct AllReduce: simple gather-scatter for small groups.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import DirectAlgorithm
+        >>> DirectAlgorithm().name
+        'direct'
+    """
 
     @property
     def name(self) -> str:
@@ -112,7 +160,13 @@ class DirectAlgorithm(CommAlgorithm):
 
 
 class HierarchicalAlgorithm(CommAlgorithm):
-    """Hierarchical AllReduce: intra-node then inter-node."""
+    """Hierarchical AllReduce: intra-node then inter-node.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import HierarchicalAlgorithm
+        >>> HierarchicalAlgorithm().name
+        'hierarchical'
+    """
 
     @property
     def name(self) -> str:
@@ -127,7 +181,13 @@ class HierarchicalAlgorithm(CommAlgorithm):
 
 
 class RecursiveHalvingDoublingAlgorithm(CommAlgorithm):
-    """Recursive halving-doubling: O(log n) steps, any group size."""
+    """Recursive halving-doubling: O(log n) steps, any group size.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import RecursiveHalvingDoublingAlgorithm
+        >>> RecursiveHalvingDoublingAlgorithm().name
+        'recursive_halving_doubling'
+    """
 
     @property
     def name(self) -> str:
@@ -158,6 +218,10 @@ def register_comm_algorithm(name: str, algorithm: CommAlgorithm) -> None:
     Args:
         name: Algorithm name (e.g., "ring", "tree").
         algorithm: Algorithm instance.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import RingAlgorithm, register_comm_algorithm
+        >>> register_comm_algorithm("ring_custom", RingAlgorithm())
     """
     _COMM_REGISTRY[name] = algorithm
 
@@ -173,6 +237,12 @@ def get_comm_algorithm(name: str) -> CommAlgorithm:
 
     Raises:
         KeyError: If algorithm not registered.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import get_comm_algorithm
+        >>> algo = get_comm_algorithm("ring")
+        >>> algo.name
+        'ring'
     """
     if name not in _COMM_REGISTRY:
         available = ", ".join(sorted(_COMM_REGISTRY.keys()))
@@ -181,5 +251,11 @@ def get_comm_algorithm(name: str) -> CommAlgorithm:
 
 
 def list_comm_algorithms() -> list[str]:
-    """List available communication algorithm names."""
+    """List available communication algorithm names.
+
+    Example:
+        >>> from distensor.training.algorithms.comm import list_comm_algorithms
+        >>> "ring" in list_comm_algorithms()
+        True
+    """
     return sorted(_COMM_REGISTRY.keys())

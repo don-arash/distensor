@@ -99,7 +99,14 @@ from distensor.proto.services_pb2_grpc import (
 
 @dataclass(frozen=True)
 class ClientConfig:
-    """Configuration for gRPC client connections."""
+    """Configuration for gRPC client connections.
+
+    Example:
+        >>> from distensor.comm.grpc_client import ClientConfig
+        >>> config = ClientConfig(endpoint="localhost:50051", insecure=True)
+        >>> config.endpoint
+        'localhost:50051'
+    """
 
     endpoint: str
     timeout_seconds: float = 30.0

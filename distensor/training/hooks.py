@@ -28,6 +28,12 @@ class TrainingState:
         grad_norm: Current gradient norm.
         learning_rate: Current learning rate.
         is_training: Whether model is in training mode.
+
+    Example:
+        >>> from distensor.training.hooks import TrainingState
+        >>> state = TrainingState(epoch=1, step=10, loss=0.5)
+        >>> state.step
+        10
     """
 
     epoch: int = 0
@@ -51,23 +57,51 @@ class TrainingCallback(ABC):  # noqa: B024
     """
 
     def on_train_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
-        """Called at the start of training."""
+        """Called at the start of training.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback
+            >>> callback = TrainingCallback()
+            >>> isinstance(callback, TrainingCallback)
+            True
+        """
         pass
 
     def on_train_end(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
-        """Called at the end of training."""
+        """Called at the end of training.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback
+            >>> callback = TrainingCallback()
+            >>> callback.on_train_end(None, TrainingState())
+        """
         pass
 
     def on_epoch_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
-        """Called at the start of each epoch."""
+        """Called at the start of each epoch.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> TrainingCallback().on_epoch_begin(None, TrainingState(epoch=0))
+        """
         pass
 
     def on_epoch_end(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
-        """Called at the end of each epoch."""
+        """Called at the end of each epoch.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> TrainingCallback().on_epoch_end(None, TrainingState(epoch=0))
+        """
         pass
 
     def on_step_begin(self, trainer: Trainer, state: TrainingState) -> None:  # noqa: B027
-        """Called at the start of each training step."""
+        """Called at the start of each training step.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> TrainingCallback().on_step_begin(None, TrainingState(step=1))
+        """
         pass
 
     def on_step_end(  # noqa: B027
@@ -76,7 +110,13 @@ class TrainingCallback(ABC):  # noqa: B024
         state: TrainingState,
         result: StepResult,
     ) -> None:
-        """Called at the end of each training step."""
+        """Called at the end of each training step.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> from distensor.training.trainer import StepResult
+            >>> TrainingCallback().on_step_end(None, TrainingState(), StepResult(loss=0.0))
+        """
         pass
 
     def on_checkpoint_save(  # noqa: B027
@@ -85,7 +125,12 @@ class TrainingCallback(ABC):  # noqa: B024
         state: TrainingState,
         path: str,
     ) -> None:
-        """Called after saving a checkpoint."""
+        """Called after saving a checkpoint.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> TrainingCallback().on_checkpoint_save(None, TrainingState(), "/tmp/checkpoint.pt")
+        """
         pass
 
     def on_checkpoint_load(  # noqa: B027
@@ -94,13 +139,23 @@ class TrainingCallback(ABC):  # noqa: B024
         state: TrainingState,
         path: str,
     ) -> None:
-        """Called after loading a checkpoint."""
+        """Called after loading a checkpoint.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> TrainingCallback().on_checkpoint_load(None, TrainingState(), "/tmp/checkpoint.pt")
+        """
         pass
 
     def should_stop(self, trainer: Trainer, state: TrainingState) -> bool:
         """Return True to request early stopping.
 
         Called after each step. If any callback returns True, training stops.
+
+        Example:
+            >>> from distensor.training.hooks import TrainingCallback, TrainingState
+            >>> TrainingCallback().should_stop(None, TrainingState())
+            False
         """
         del trainer, state
         return False
@@ -112,6 +167,12 @@ class LoggingCallback(TrainingCallback):
     Args:
         log_every_n_steps: Log every N steps.
         log_level: Logging level (default: INFO).
+
+    Example:
+        >>> from distensor.training.hooks import LoggingCallback
+        >>> callback = LoggingCallback(log_every_n_steps=5)
+        >>> callback._log_every
+        5
     """
 
     def __init__(
@@ -163,6 +224,12 @@ class EarlyStoppingCallback(TrainingCallback):
         patience: Number of steps to wait for improvement.
         min_delta: Minimum change to qualify as improvement.
         check_every_n_steps: Check for improvement every N steps.
+
+    Example:
+        >>> from distensor.training.hooks import EarlyStoppingCallback
+        >>> callback = EarlyStoppingCallback(patience=20, min_delta=0.01)
+        >>> callback._patience
+        20
     """
 
     def __init__(

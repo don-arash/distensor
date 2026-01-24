@@ -28,6 +28,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Apply the initial cloud database schema."""
     # Users table (trainers)
     op.create_table(
         "users",
@@ -252,6 +253,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Revert the initial cloud database schema."""
     op.drop_table("api_keys")
     op.drop_table("ledger_events")
     op.drop_table("allocations")

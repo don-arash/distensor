@@ -54,6 +54,12 @@ class ModelSpecs:
         hidden_size: Hidden dimension size (for activation estimation).
         num_layers: Number of layers (for PP stage estimation).
         sequence_length: Maximum sequence length (for activation estimation).
+
+    Example:
+        >>> from distensor.hub import ModelSpecs
+        >>> specs = ModelSpecs(num_params=7_000_000_000, dtype="bf16")
+        >>> specs.optimizer_strategy
+        'dp'
     """
 
     num_params: int
@@ -93,6 +99,12 @@ class PlacementMapping:
         node_order: Ordered list of node IDs for sequential assignment.
         device_groups: Mapping from device type to list of node IDs.
         tp_group_assignments: Optional explicit TP group node assignments.
+
+    Example:
+        >>> from distensor.hub import PlacementMapping
+        >>> mapping = PlacementMapping(node_order=["n1", "n2"])
+        >>> mapping.to_dict()["node_order"]
+        ['n1', 'n2']
     """
 
     node_order: list[str] = field(default_factory=list)
@@ -118,6 +130,18 @@ class BatchRecommendation:
         global_batch_size: Resulting global batch size.
         max_micro_batch: Maximum micro-batch that fits in memory.
         reasoning: Human-readable explanation.
+
+    Example:
+        >>> from distensor.hub import BatchRecommendation
+        >>> rec = BatchRecommendation(
+        ...     micro_batch_size=2,
+        ...     grad_accum_steps=4,
+        ...     global_batch_size=16,
+        ...     max_micro_batch=4,
+        ...     reasoning="Fits in memory",
+        ... )
+        >>> rec.global_batch_size
+        16
     """
 
     micro_batch_size: int
@@ -148,6 +172,24 @@ class PlannerResult:
         memory_per_rank_gb: Estimated memory per rank in GB.
         feasible: Whether the plan is feasible.
         issues: List of issues or warnings.
+
+    Example:
+        >>> from distensor.core.config import ParallelConfig
+        >>> from distensor.hub import BatchRecommendation, PlacementMapping, PlannerResult
+        >>> result = PlannerResult(
+        ...     parallel_config=ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1),
+        ...     placement=PlacementMapping(node_order=["n1", "n2"]),
+        ...     batch_recommendation=BatchRecommendation(
+        ...         micro_batch_size=1,
+        ...         grad_accum_steps=1,
+        ...         global_batch_size=2,
+        ...         max_micro_batch=2,
+        ...         reasoning="Fits in memory",
+        ...     ),
+        ...     memory_per_rank_gb=12.0,
+        ... )
+        >>> result.feasible
+        True
     """
 
     parallel_config: ParallelConfig
@@ -462,6 +504,17 @@ def plan_parallelism(
 
     Raises:
         ConfigurationError: If no feasible configuration exists.
+
+    Example:
+        >>> from distensor.hub import ModelSpecs, NodeInfo, plan_parallelism
+        >>> nodes = [
+        ...     NodeInfo(node_id="n1", endpoint="localhost:50060", gpu_memory_gb=40.0),
+        ...     NodeInfo(node_id="n2", endpoint="localhost:50061", gpu_memory_gb=40.0),
+        ... ]
+        >>> specs = ModelSpecs(num_params=1_000_000_000, dtype="bf16")
+        >>> result = plan_parallelism(nodes, specs)
+        >>> result.parallel_config.total_workers
+        2
     """
     n_nodes = len(nodes)
 
@@ -633,6 +686,14 @@ def format_planner_result(result: PlannerResult) -> str:
 
     Returns:
         Multi-line formatted string.
+
+    Example:
+        >>> from distensor.hub import ModelSpecs, NodeInfo, format_planner_result, plan_parallelism
+        >>> nodes = [NodeInfo(node_id="n1", endpoint="localhost:50060", gpu_memory_gb=40.0)]
+        >>> specs = ModelSpecs(num_params=100_000_000, dtype="bf16")
+        >>> output = format_planner_result(plan_parallelism(nodes, specs))
+        >>> "Planner Result" in output
+        True
     """
     lines = [
         "Planner Result:",

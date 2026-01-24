@@ -24,7 +24,19 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class UsageEvent:
-    """Usage event to record in the ledger."""
+    """Usage event to record in the ledger.
+
+    Example:
+        >>> from distensor.cloud.services.accounting import UsageEvent
+        >>> event = UsageEvent(
+        ...     run_id="6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d",
+        ...     worker_id="3a1b2c3d-4e5f-6789-9abc-def012345678",
+        ...     event_type="USAGE_HEARTBEAT",
+        ...     duration_seconds=5.0,
+        ... )
+        >>> event.event_type
+        'USAGE_HEARTBEAT'
+    """
 
     run_id: str
     worker_id: str
@@ -38,7 +50,21 @@ class UsageEvent:
 
 @dataclass
 class UsageSummary:
-    """Usage summary for a run."""
+    """Usage summary for a run.
+
+    Example:
+        >>> from distensor.cloud.services.accounting import UsageSummary
+        >>> summary = UsageSummary(
+        ...     run_id="run-1",
+        ...     total_duration_seconds=120.0,
+        ...     total_steps=1000,
+        ...     total_bytes_transferred=2048,
+        ...     worker_count=4,
+        ...     event_count=12,
+        ... )
+        >>> summary.worker_count
+        4
+    """
 
     run_id: str
     total_duration_seconds: float
@@ -50,7 +76,21 @@ class UsageSummary:
 
 @dataclass
 class ProviderUsage:
-    """Usage summary for a provider."""
+    """Usage summary for a provider.
+
+    Example:
+        >>> from distensor.cloud.services.accounting import ProviderUsage
+        >>> usage = ProviderUsage(
+        ...     provider_id="provider-1",
+        ...     total_duration_seconds=300.0,
+        ...     total_steps=2000,
+        ...     total_bytes_transferred=4096,
+        ...     run_count=2,
+        ...     worker_count=8,
+        ... )
+        >>> usage.run_count
+        2
+    """
 
     provider_id: str
     total_duration_seconds: float
@@ -62,7 +102,15 @@ class ProviderUsage:
 
 @dataclass
 class DateRange:
-    """Date range for queries."""
+    """Date range for queries.
+
+    Example:
+        >>> from datetime import datetime, timedelta
+        >>> from distensor.cloud.services.accounting import DateRange
+        >>> period = DateRange(start=datetime.utcnow(), end=datetime.utcnow() + timedelta(days=1))
+        >>> period.start <= period.end
+        True
+    """
 
     start: datetime
     end: datetime
@@ -73,6 +121,15 @@ class AccountingService:
 
     MVP: Tracks usage events only. Pricing and payouts are deferred.
     The ledger is append-only for auditability.
+
+    Example:
+        >>> from sqlalchemy import create_engine
+        >>> from sqlalchemy.orm import sessionmaker
+        >>> from distensor.cloud.services.accounting import AccountingService
+        >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+        >>> Session = sessionmaker(bind=engine)
+        >>> session = Session()
+        >>> service = AccountingService(session)
     """
 
     def __init__(self, session: Session) -> None:
@@ -80,6 +137,14 @@ class AccountingService:
 
         Args:
             session: Database session.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
         """
         self._session = session
 
@@ -91,6 +156,20 @@ class AccountingService:
 
         Returns:
             Event ID.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService, UsageEvent
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> event = UsageEvent(
+            ...     run_id="6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d",
+            ...     worker_id="3a1b2c3d-4e5f-6789-9abc-def012345678",
+            ...     event_type="USAGE_START",
+            ... )
+            >>> event_id = service.record_usage_event(event)
         """
         run_uuid = uuid.UUID(event.run_id)
         worker_uuid = uuid.UUID(event.worker_id)
@@ -128,6 +207,17 @@ class AccountingService:
 
         Returns:
             True if acknowledged.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> acknowledged = service.acknowledge_event(
+            ...     "6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d"
+            ... )
         """
         try:
             event_uuid = uuid.UUID(event_id)
@@ -152,6 +242,15 @@ class AccountingService:
 
         Returns:
             UsageSummary or None if no events.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> summary = service.get_usage_summary("run-1")
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -195,6 +294,15 @@ class AccountingService:
 
         Returns:
             List of events.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> events = service.get_run_events("run-1", limit=10)
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -224,6 +332,20 @@ class AccountingService:
 
         Returns:
             ProviderUsage or None.
+
+        Example:
+            >>> from datetime import datetime, timedelta
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService, DateRange
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> period = DateRange(
+            ...     start=datetime.utcnow() - timedelta(days=7),
+            ...     end=datetime.utcnow(),
+            ... )
+            >>> usage = service.get_provider_usage("provider-1", period)
         """
         try:
             provider_uuid = uuid.UUID(provider_id)
@@ -273,6 +395,20 @@ class AccountingService:
 
         Returns:
             Usage statistics dict.
+
+        Example:
+            >>> from datetime import datetime, timedelta
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService, DateRange
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> period = DateRange(
+            ...     start=datetime.utcnow() - timedelta(days=1),
+            ...     end=datetime.utcnow(),
+            ... )
+            >>> usage = service.get_worker_usage("worker-1", period)
         """
         try:
             worker_uuid = uuid.UUID(worker_id)
@@ -315,6 +451,15 @@ class AccountingService:
 
         Returns:
             List of event dicts.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.accounting import AccountingService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AccountingService(Session())
+            >>> events = service.export_audit_trail("run-1")
         """
         try:
             run_uuid = uuid.UUID(run_id)

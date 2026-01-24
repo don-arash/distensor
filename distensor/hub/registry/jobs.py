@@ -10,7 +10,13 @@ from enum import IntEnum
 
 
 class JobState(IntEnum):
-    """Job lifecycle states."""
+    """Job lifecycle states.
+
+    Example:
+        >>> from distensor.hub import JobState
+        >>> JobState.RUNNING.value
+        3
+    """
 
     UNSPECIFIED = 0
     PENDING = 1  # Submitted, waiting for resources
@@ -39,6 +45,12 @@ class JobRecord:
         assigned_nodes: List of assigned node IDs.
         error_message: Error message if failed.
         metadata: Additional job metadata.
+
+    Example:
+        >>> from distensor.hub import JobRecord, JobState
+        >>> record = JobRecord(job_id="job-1", user_id="user-1", state=JobState.PENDING)
+        >>> record.state
+        <JobState.PENDING: 1>
     """
 
     job_id: str
@@ -75,7 +87,15 @@ JobStateCallback = Callable[[str, JobState, JobState], None]
 
 
 class JobRegistry:
-    """Thread-safe registry of training jobs."""
+    """Thread-safe registry of training jobs.
+
+    Example:
+        >>> from distensor.hub import JobRegistry, JobState
+        >>> registry = JobRegistry()
+        >>> job_id = registry.create(user_id="user-1", total_steps=100)
+        >>> registry.update_state(job_id, JobState.RUNNING)
+        True
+    """
 
     def __init__(self) -> None:
         self._jobs: dict[str, JobRecord] = {}

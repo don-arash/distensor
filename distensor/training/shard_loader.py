@@ -48,6 +48,12 @@ class ShardMetadata:
         checksum: SHA256 checksum of serialized data.
         is_first_stage: Whether this is the first pipeline stage.
         is_last_stage: Whether this is the last pipeline stage.
+
+    Example:
+        >>> from distensor.training.shard_loader import ShardMetadata
+        >>> meta = ShardMetadata(job_id="job-1", stage_id=0, module_names=["layer1"])
+        >>> meta.is_first_stage
+        False
     """
 
     job_id: str
@@ -70,6 +76,12 @@ class ShardLoadResult:
         total_bytes: Total bytes transferred.
         errors: List of error messages.
         metadata: List of shard metadata.
+
+    Example:
+        >>> from distensor.training.shard_loader import ShardLoadResult
+        >>> result = ShardLoadResult(success=True, shards_loaded=2)
+        >>> result.success
+        True
     """
 
     success: bool = True
@@ -394,6 +406,19 @@ class ShardLoader:
 
         Returns:
             ShardLoadResult with load statistics.
+
+        Example:
+            >>> from distensor.training.shard_loader import ShardLoader
+            >>> loader = ShardLoader(
+            ...     model=model,
+            ...     topology=topology,
+            ...     client_managers=clients,
+            ...     job_id="job-123",
+            ...     node_endpoints=node_endpoints,
+            ... )
+            >>> result = loader.load_shards({0: ["layer1"]})
+            >>> result.success in (True, False)
+            True
         """
         from distensor.proto import JobId, LoadShardRequest
 
@@ -657,6 +682,15 @@ def extract_optimizer_config(optimizer: torch.optim.Optimizer) -> OptimizerConfi
 
     Returns:
         OptimizerConfig proto message.
+
+    Example:
+        >>> import torch
+        >>> from distensor.training.shard_loader import extract_optimizer_config
+        >>> model = torch.nn.Linear(2, 2)
+        >>> opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
+        >>> config = extract_optimizer_config(opt)
+        >>> config.learning_rate
+        0.0001
     """
     from distensor.proto import OptimizerConfig
 

@@ -11,6 +11,13 @@ class NodeRegistry:
     """Thread-safe registry of compute nodes in the mesh.
 
     Tracks node registration, heartbeats, and availability.
+
+    Example:
+        >>> from distensor.hub import NodeInfo, NodeRegistry
+        >>> registry = NodeRegistry()
+        >>> registry.register("node-1", NodeInfo(node_id="node-1", endpoint="localhost:50060"))
+        >>> registry.count()
+        1
     """
 
     def __init__(self, stale_timeout: float = 30.0) -> None:

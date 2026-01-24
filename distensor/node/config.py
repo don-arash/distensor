@@ -102,6 +102,12 @@ class ShardMetadata:
         param_bytes: Size in bytes.
         is_first_stage: Whether this is the first pipeline stage.
         is_last_stage: Whether this is the last pipeline stage.
+
+    Example:
+        >>> from distensor.node.config import ShardMetadata
+        >>> meta = ShardMetadata(job_id="job-1", stage_id=0, layer_names=["layer1"])
+        >>> meta.stage_id
+        0
     """
 
     job_id: str = ""

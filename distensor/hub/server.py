@@ -549,7 +549,12 @@ class Hub:
 
 
 def main() -> None:
-    """CLI entry point for distensor-hub."""
+    """CLI entry point for distensor-hub.
+
+    Example:
+        >>> # Run via module entry point:
+        >>> # python -m distensor.hub --port 50051 --no-auth
+    """
     import argparse
     import os
 
@@ -619,6 +624,12 @@ def main() -> None:
     hub = Hub(config)
 
     def handle_signal(signum: int, frame) -> None:
+        """Handle termination signals for graceful hub shutdown.
+
+        Args:
+            signum: Signal number (e.g., SIGINT, SIGTERM).
+            frame: Current stack frame (unused).
+        """
         del signum, frame
         hub.stop()
 

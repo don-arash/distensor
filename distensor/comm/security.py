@@ -14,7 +14,18 @@ CREDENTIALS_FILE = Path.home() / ".distensor" / "credentials"
 
 @dataclass(frozen=True)
 class TLSConfig:
-    """TLS configuration for secure connections."""
+    """TLS configuration for secure connections.
+
+    Example:
+        >>> from pathlib import Path
+        >>> from distensor.comm.security import TLSConfig
+        >>> tls = TLSConfig(
+        ...     private_key_path=Path("/path/to/key.pem"),
+        ...     certificate_chain_path=Path("/path/to/cert.pem"),
+        ... )
+        >>> tls.verify
+        True
+    """
 
     root_certs_path: Path | None = None
     private_key_path: Path | None = None

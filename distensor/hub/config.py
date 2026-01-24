@@ -28,6 +28,12 @@ class HubConfig:
         enforce_protocol_version: Require protocol version compatibility.
         database_url: PostgreSQL URL for HybridNodeRegistry (None = in-memory).
         redis_url: Redis URL for HybridNodeRegistry (None = in-memory).
+
+    Example:
+        >>> from distensor.hub import HubConfig
+        >>> config = HubConfig(port=50051, auth_required=False)
+        >>> config.port
+        50051
     """
 
     port: int = 50051
@@ -51,7 +57,16 @@ class HubConfig:
 
     @property
     def use_hybrid_registry(self) -> bool:
-        """Check if cloud storage is configured for HybridNodeRegistry."""
+        """Check if cloud storage is configured for HybridNodeRegistry.
+
+        Example:
+            >>> from distensor.hub import HubConfig
+            >>> HubConfig(
+            ...     database_url="postgresql://user:pass@localhost:5432/distensor",
+            ...     redis_url="redis://localhost:6379/0",
+            ... ).use_hybrid_registry
+            True
+        """
         return self.database_url is not None and self.redis_url is not None
 
 
@@ -72,6 +87,12 @@ class NodeInfo:
         capabilities: Additional capability flags.
         distensor_version: disTensor package version reported by the node.
         protocol_version: Protocol version reported by the node.
+
+    Example:
+        >>> from distensor.hub import NodeInfo
+        >>> node = NodeInfo(node_id="node-1", endpoint="localhost:50060", gpu_type="A100")
+        >>> node.node_id
+        'node-1'
     """
 
     node_id: str

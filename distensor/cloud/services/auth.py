@@ -33,7 +33,14 @@ API_KEY_LENGTH: int = 32
 
 @dataclass
 class AuthResult:
-    """Result of authentication attempt."""
+    """Result of authentication attempt.
+
+    Example:
+        >>> from distensor.cloud.services.auth import AuthResult
+        >>> result = AuthResult(success=True, user_id="user-1", scopes=["runs:read"])
+        >>> result.success
+        True
+    """
 
     success: bool
     user_id: str | None = None
@@ -44,7 +51,20 @@ class AuthResult:
 
 @dataclass
 class RunCredential:
-    """Short-lived credential for a training run."""
+    """Short-lived credential for a training run.
+
+    Example:
+        >>> from distensor.cloud.services.auth import RunCredential
+        >>> cred = RunCredential(
+        ...     run_id="run-1",
+        ...     token="token",
+        ...     worker_ids=["node-1"],
+        ...     expires_at=1700000000.0,
+        ...     scopes=["runs:read"],
+        ... )
+        >>> cred.run_id
+        'run-1'
+    """
 
     run_id: str
     token: str
@@ -58,6 +78,14 @@ class AuthService:
 
     Provides authentication for trainers (users), providers, and run-scoped
     credentials for trainer↔worker authentication.
+
+    Example:
+        >>> from sqlalchemy import create_engine
+        >>> from sqlalchemy.orm import sessionmaker
+        >>> from distensor.cloud.services.auth import AuthService
+        >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+        >>> Session = sessionmaker(bind=engine)
+        >>> service = AuthService(Session())
     """
 
     def __init__(
@@ -74,6 +102,14 @@ class AuthService:
             redis: Optional Redis client for credential caching.
             hash_rounds: Not used (we use SHA256 for speed, not bcrypt).
             run_credential_ttl: TTL for run credentials in seconds.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
         """
         self._session = session
         self._redis = redis
@@ -105,6 +141,20 @@ class AuthService:
 
         Raises:
             ValueError: If owner not found.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> raw_key, record = service.create_api_key(
+            ...     owner_id="6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d",
+            ...     owner_type="user",
+            ...     name="CLI",
+            ...     scopes=["runs:read"],
+            ... )
         """
         owner_uuid = uuid.UUID(owner_id)
 
@@ -164,6 +214,15 @@ class AuthService:
 
         Returns:
             AuthResult with user/provider info if valid.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> result = service.validate_api_key("dt_u_abcdefghijklmnopqrstuvwxyz123456")
         """
         if not raw_key or not raw_key.startswith(f"{API_KEY_PREFIX}_"):
             return AuthResult(success=False, error="Invalid key format")
@@ -205,6 +264,15 @@ class AuthService:
 
         Returns:
             True if revoked, False if not found.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> revoked = service.revoke_api_key("6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d")
         """
         try:
             key_uuid = uuid.UUID(key_id)
@@ -236,6 +304,18 @@ class AuthService:
 
         Returns:
             List of API keys.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> keys = service.list_api_keys(
+            ...     owner_id="6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d",
+            ...     owner_type="user",
+            ... )
         """
         owner_uuid = uuid.UUID(owner_id)
 
@@ -270,6 +350,19 @@ class AuthService:
 
         Returns:
             RunCredential with token and metadata.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> credential = service.create_run_credential(
+            ...     run_id="run-1",
+            ...     user_id="user-1",
+            ...     worker_ids=["node-1", "node-2"],
+            ... )
         """
         token = f"{API_KEY_PREFIX}_r_{secrets.token_urlsafe(32)}"
         expires_at = time.time() + (ttl or self._run_credential_ttl)
@@ -311,6 +404,15 @@ class AuthService:
 
         Returns:
             AuthResult with run info if valid.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> result = service.validate_run_credential("dt_r_token", worker_id="node-1")
         """
         if not token or not token.startswith(f"{API_KEY_PREFIX}_r_"):
             return AuthResult(success=False, error="Invalid run credential format")
@@ -340,6 +442,15 @@ class AuthService:
 
         Returns:
             True if revoked.
+
+        Example:
+            >>> from sqlalchemy import create_engine
+            >>> from sqlalchemy.orm import sessionmaker
+            >>> from distensor.cloud.services.auth import AuthService
+            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
+            >>> Session = sessionmaker(bind=engine)
+            >>> service = AuthService(Session())
+            >>> revoked = service.revoke_run_credential("dt_r_token")
         """
         if self._redis:
             return self._redis.revoke_token(token)

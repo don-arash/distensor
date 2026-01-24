@@ -25,6 +25,17 @@ class PreflightReport:
         comm: Rendered communication-pattern visualizations.
         mesh_topology: Measured network topology snapshot (if requested).
         graphviz_dot: Mesh-based Graphviz DOT visualization (if topology measured).
+
+    Example:
+        >>> from distensor.training.preflight import PreflightReport
+        >>> report = PreflightReport(
+        ...     job_id="job-1",
+        ...     required_workers=2,
+        ...     candidate_worker_ids=("w1", "w2"),
+        ...     comm=comm_visualization,
+        ... )
+        >>> report.required_workers
+        2
     """
 
     job_id: str
@@ -35,7 +46,19 @@ class PreflightReport:
     graphviz_dot: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize to JSON-compatible dict."""
+        """Serialize to JSON-compatible dict.
+
+        Example:
+            >>> from distensor.training.preflight import PreflightReport
+            >>> report = PreflightReport(
+            ...     job_id="job-1",
+            ...     required_workers=1,
+            ...     candidate_worker_ids=("w1",),
+            ...     comm=comm_visualization,
+            ... )
+            >>> "job_id" in report.to_dict()
+            True
+        """
         result: dict[str, Any] = {
             "job_id": self.job_id,
             "required_workers": self.required_workers,

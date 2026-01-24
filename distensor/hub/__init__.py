@@ -3,6 +3,13 @@
 The hub is the central control plane for distributed training. It manages
 node registration, job lifecycle, and topology assignment.
 
+Relationship to disTensor Cloud:
+    The hub is the authoritative, gRPC-based control plane that workers
+    talk to directly (registration and heartbeats). The cloud API provides
+    HTTP dashboards, allocations, and billing by reading hub-backed state
+    from Redis/Postgres. Training can continue even if the cloud API is
+    unavailable, but the hub is on the critical training path.
+
 Example:
     from distensor.hub import Hub, HubConfig
 
