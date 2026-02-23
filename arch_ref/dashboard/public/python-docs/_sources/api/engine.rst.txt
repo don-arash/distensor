@@ -1,0 +1,134 @@
+Execution Engines
+=================
+
+Engines handle the actual execution of training tasks on local or
+remote compute resources.
+
+Overview
+--------
+
+Engine types:
+
+- **LocalEngine**: Executes tasks on the local machine
+- **DistributedEngine**: Coordinates execution across remote workers
+
+Base Engine
+-----------
+
+.. automodule:: distensor.engine.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Example:
+
+.. code-block:: python
+
+   from distensor.engine.base import Engine
+
+   class MyEngine(Engine):
+       def execute_task(self, task):
+           # Execute the task
+           pass
+
+       def get_tensor(self, ref):
+           # Retrieve tensor by reference
+           pass
+
+
+Local Engine
+------------
+
+.. automodule:: distensor.engine.local
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+The local engine executes all tasks on the current machine:
+
+.. code-block:: python
+
+   from distensor.engine.local import LocalEngine
+
+   engine = LocalEngine(device="cuda")
+
+   # Execute a task
+   result = engine.execute_task(task)
+
+
+Distributed Engine
+------------------
+
+.. automodule:: distensor.engine.distributed
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+The distributed engine coordinates work across remote workers:
+
+.. code-block:: python
+
+   from distensor.engine.distributed import DistributedEngine
+
+   engine = DistributedEngine(
+       coordinator_url="http://localhost:3001",
+   )
+
+   # Connect to the coordinator
+   engine.connect()
+
+   # Submit task for remote execution
+   result = engine.submit_task(task)
+
+
+Model Partitioner
+-----------------
+
+.. automodule:: distensor.engine.partitioner
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+The partitioner creates execution plans for distributed training:
+
+.. code-block:: python
+
+   from distensor.engine.partitioner import ModelPartitioner, ExecutionPlan
+   from distensor.graph import ComputeGraph
+
+   # Create partitioner from compute graph
+   partitioner = ModelPartitioner(graph, workers)
+   
+   # Generate execution plan
+   plan = partitioner.create_execution_plan()
+   
+   # Check assignments
+   for node_id, assignment in plan.node_assignments.items():
+       print(f"{node_id}: {assignment.worker_ids}")
+
+
+Optimizer State
+---------------
+
+.. automodule:: distensor.engine.optimizer_state
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Remote optimizer state management:
+
+.. code-block:: python
+
+   from distensor.engine.optimizer_state import RemoteOptimizerState
+
+   state = RemoteOptimizerState(
+       job_id="job-123",
+       storage_url="s3://bucket/optimizer/",
+   )
+
+   # Save state
+   state.save(optimizer.state_dict())
+
+   # Load state
+   state_dict = state.load()
+   optimizer.load_state_dict(state_dict)

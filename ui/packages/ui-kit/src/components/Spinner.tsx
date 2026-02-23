@@ -1,5 +1,3 @@
-import React from 'react';
-
 export interface SpinnerProps {
   size?: 'sm' | 'md' | 'lg';
   className?: string;
@@ -14,7 +12,7 @@ export function Spinner({ size = 'md', className = '' }: SpinnerProps) {
 
   return (
     <svg
-      className={`animate-spin text-blue-600 ${sizeStyles[size]} ${className}`}
+      className={`animate-spin text-primary-600 ${sizeStyles[size]} ${className}`}
       fill="none"
       viewBox="0 0 24 24"
     >
@@ -37,7 +35,7 @@ export function Spinner({ size = 'md', className = '' }: SpinnerProps) {
 
 export function LoadingOverlay() {
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-white bg-opacity-75">
+    <div className="absolute inset-0 flex items-center justify-center bg-[rgb(var(--dt-surface)/0.8)]">
       <Spinner size="lg" />
     </div>
   );

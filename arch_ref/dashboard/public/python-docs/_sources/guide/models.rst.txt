@@ -1,0 +1,215 @@
+Models Guide
+============
+
+disTensor supports multiple ways to define and use models for both local and
+distributed training.
+
+Built-in Models
+---------------
+
+disTensor includes several pre-configured architectures that work out of the box.
+
+Vision Transformer (ViT)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+For image classification tasks:
+
+.. code-block:: python
+
+   model = distensor.Model.from_config(
+       "vit",
+       image_size=224,
+       patch_size=16,
+       embed_dim=768,
+       depth=12,
+       num_heads=12,
+       num_classes=1000,
+   )
+
+Feed-Forward Network
+~~~~~~~~~~~~~~~~~~~~
+
+A simple MLP for tabular data:
+
+.. code-block:: python
+
+   model = distensor.Model.from_config(
+       "ffn",
+       input_dim=784,
+       hidden_dims=[512, 256],
+       output_dim=10,
+   )
+
+MiniGPT (Language Model)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+A small GPT-style language model for testing distributed training:
+
+.. code-block:: python
+
+   model = distensor.Model.from_config(
+       "minigpt",
+       vocab_size=256,      # Character-level (ASCII)
+       max_seq_len=128,     # Maximum sequence length
+       embed_dim=64,        # Embedding dimension
+       num_heads=2,         # Attention heads
+       num_layers=2,        # Transformer layers
+       dropout=0.1,
+   )
+
+The MiniGPT model uses tensor parallelism with ``ParallelLinear`` layers
+for distributed training across multiple workers.
+
+
+Custom Models with ``from_factory()``
+-------------------------------------
+
+For mesh training, you can send custom PyTorch models to remote workers
+using ``from_factory()``. The model class and its arguments are serialized
+with ``cloudpickle`` and reconstructed on the worker.
+
+.. code-block:: python
+
+   import torch.nn as nn
+   import distensor as ds
+
+   class TinyGPT(nn.Module):
+       """A custom GPT model for character-level text generation."""
+
+       def __init__(self, vocab_size=256, embed_dim=64, num_layers=2):
+           super().__init__()
+           self.tok_emb = nn.Embedding(vocab_size, embed_dim)
+           self.pos_emb = nn.Embedding(128, embed_dim)
+           self.blocks = nn.ModuleList([
+               nn.TransformerEncoderLayer(embed_dim, nhead=2, batch_first=True)
+               for _ in range(num_layers)
+           ])
+           self.ln_f = nn.LayerNorm(embed_dim)
+           self.lm_head = nn.Linear(embed_dim, vocab_size)
+
+       def forward(self, x):
+           b, t = x.shape
+           tok_emb = self.tok_emb(x)
+           pos_emb = self.pos_emb(torch.arange(t, device=x.device))
+           x = tok_emb + pos_emb
+           for block in self.blocks:
+               x = block(x)
+           x = self.ln_f(x)
+           return self.lm_head(x)
+
+   # Create model spec with factory
+   model = ds.Model(
+       ds.ModelSpec.from_factory(
+           TinyGPT,
+           vocab_size=256,
+           embed_dim=64,
+           num_layers=2,
+       )
+   )
+
+   # Use in mesh training
+   with ds.mesh() as mesh:
+       job = mesh.train(model=model, data=data, epochs=10, optimizer=optimizer)
+
+**Note:** The model class must be importable or defined in your script.
+``cloudpickle`` handles classes defined in ``__main__``, so you can define
+models directly in your training script.
+
+
+Wrapping Existing Models
+------------------------
+
+For local training, wrap your own PyTorch models:
+
+.. code-block:: python
+
+   import distensor
+   import distensor.nn as nn
+
+   class CustomCNN(nn.Module):
+       def __init__(self):
+           super().__init__()
+           self.features = nn.Sequential(
+               nn.Conv2d(3, 64, 3, padding=1),
+               nn.ReLU(),
+               nn.MaxPool2d(2),
+               nn.Conv2d(64, 128, 3, padding=1),
+               nn.ReLU(),
+               nn.MaxPool2d(2),
+           )
+           self.classifier = nn.Sequential(
+               nn.AdaptiveAvgPool2d(1),
+               nn.Flatten(),
+               nn.Linear(128, 10),
+           )
+
+       def forward(self, x):
+           x = self.features(x)
+           return self.classifier(x)
+
+   # Wrap for local training
+   model = distensor.wrap(CustomCNN())
+
+
+HuggingFace Models
+------------------
+
+Load models from HuggingFace Hub:
+
+.. code-block:: python
+
+   # Requires: pip install distensor[hf]
+   model = distensor.Model.from_pretrained("bert-base-uncased")
+
+
+Model Parallelism
+-----------------
+
+For large models, disTensor uses tensor parallelism with ``ParallelLinear``:
+
+.. code-block:: python
+
+   from distensor.nn.parallel import ParallelLinear, ParallelMode
+
+   class ParallelMLP(nn.Module):
+       def __init__(self, embed_dim, hidden_dim, world_size=1):
+           super().__init__()
+           # Column-parallel: split output across workers
+           self.fc1 = ParallelLinear(
+               embed_dim, hidden_dim,
+               parallel_mode=ParallelMode.COLUMN,
+               world_size=world_size,
+           )
+           # Row-parallel: split input across workers
+           self.fc2 = ParallelLinear(
+               hidden_dim, embed_dim,
+               parallel_mode=ParallelMode.ROW,
+               world_size=world_size,
+           )
+
+       def forward(self, x):
+           x = F.gelu(self.fc1(x))
+           return self.fc2(x)
+
+The coordinator analyzes the model graph and distributes layers optimally.
+
+
+Model Specification Methods
+---------------------------
+
+Summary of how to create models:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Method
+     - Use Case
+   * - ``Model.from_config("name", **kwargs)``
+     - Built-in architectures (vit, minigpt, ffn)
+   * - ``Model(ModelSpec.from_factory(cls, **kwargs))``
+     - Custom models for mesh training
+   * - ``Model.from_pretrained("hf-model-id")``
+     - HuggingFace Hub models
+   * - ``distensor.wrap(module)``
+     - Existing PyTorch modules (local training)

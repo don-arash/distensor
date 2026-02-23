@@ -1,7 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import '@distensor/ui-kit/styles';
 
 body {
-  @apply bg-gray-50 text-gray-900 antialiased;
+  @apply antialiased;
 }

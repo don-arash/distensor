@@ -19,7 +19,7 @@ export function Card({
 
   return (
     <div
-      className={`bg-white rounded-lg border border-gray-200 shadow-sm ${paddingStyles[padding]} ${className}`}
+      className={`rounded-2xl glass-card shadow-[0_0_40px_rgba(0,0,0,0.25)] ${paddingStyles[padding]} ${className}`}
       {...props}
     >
       {children}
@@ -33,7 +33,7 @@ export function CardHeader({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={`border-b border-gray-200 pb-4 mb-4 ${className}`} {...props}>
+    <div className={`border-b border-white/5 pb-4 mb-4 ${className}`} {...props}>
       {children}
     </div>
   );
@@ -45,7 +45,10 @@ export function CardTitle({
   ...props
 }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
-    <h3 className={`text-lg font-semibold text-gray-900 ${className}`} {...props}>
+    <h3
+      className={`text-lg font-semibold text-white ${className}`}
+      {...props}
+    >
       {children}
     </h3>
   );
@@ -57,7 +60,10 @@ export function CardDescription({
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <p className={`text-sm text-gray-500 mt-1 ${className}`} {...props}>
+    <p
+      className={`text-sm text-white/60 mt-1 ${className}`}
+      {...props}
+    >
       {children}
     </p>
   );

@@ -1,0 +1,1667 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Verification System" href="verification.html"><link rel="prev" title="Execution Engines" href="engine.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.09.25 -->
+        <title>Storage Backends - disTensor Documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=580074bf" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #6366f1;
+  --color-brand-content: #6366f1;
+  --color-admonition-background: #f0f0ff;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #818cf8;
+  --color-brand-content: #818cf8;
+  --color-admonition-background: #1e1e3f;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #818cf8;
+  --color-brand-content: #818cf8;
+  --color-admonition-background: #1e1e3f;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">disTensor Documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">disTensor Documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../guide/mnist_tutorial.html">MNIST Tutorial: End-to-End Distributed Training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guide/training.html">Training Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guide/models.html">Models Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guide/data.html">Data Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guide/distributed.html">Distributed Training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guide/architecture.html">Mesh Communication Architecture</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="sdk.html">SDK Reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="nn.html">Neural Network Modules</a></li>
+<li class="toctree-l1"><a class="reference internal" href="core.html">Core Abstractions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="graph.html">Compute Graph</a></li>
+<li class="toctree-l1"><a class="reference internal" href="engine.html">Execution Engines</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Storage Backends</a></li>
+<li class="toctree-l1"><a class="reference internal" href="verification.html">Verification System</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../changelog.html">Changelog</a></li>
+</ul>
+
+</div>
+</div>
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/api/storage.rst.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="storage-backends">
+<h1>Storage Backends<a class="headerlink" href="#storage-backends" title="Link to this heading">¶</a></h1>
+<p>Storage backends for model weights, checkpoints, and tensor exchange
+between workers.</p>
+<section id="overview">
+<h2>Overview<a class="headerlink" href="#overview" title="Link to this heading">¶</a></h2>
+<p>Distensor uses storage backends to:</p>
+<ul class="simple">
+<li><p>Save and load model checkpoints</p></li>
+<li><p>Exchange tensors between workers in distributed training</p></li>
+<li><p>Store optimizer state for resumable training</p></li>
+</ul>
+</section>
+<section id="module-distensor.storage.store">
+<span id="storage-store"></span><h2>Storage Store<a class="headerlink" href="#module-distensor.storage.store" title="Link to this heading">¶</a></h2>
+<p>Base storage backend interface.</p>
+<p>This module provides the abstract StorageBackend interface that all
+storage implementations must follow.</p>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="k">class</span><span class="w"> </span><span class="nc">MyStorage</span><span class="p">(</span><span class="n">StorageBackend</span><span class="p">):</span>
+<span class="gp">... </span>    <span class="k">def</span><span class="w"> </span><span class="nf">put</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">tensor</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TensorRef</span><span class="p">:</span>
+<span class="gp">... </span>        <span class="c1"># Store tensor</span>
+<span class="gp">... </span>        <span class="k">pass</span>
+<span class="gp">... </span>    <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ref</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">TensorRef</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="gp">... </span>        <span class="c1"># Retrieve tensor</span>
+<span class="gp">... </span>        <span class="k">pass</span>
+</pre></div>
+</div>
+</div>
+<dl class="py class">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">distensor.storage.store.</span></span><span class="sig-name descname"><span class="pre">StorageConfig</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">max_size_bytes=0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">eviction_policy='lru'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">compression=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">compression_level=6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verify_on_read=True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra=&lt;factory&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageConfig"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageConfig" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/library/functions.html#object" title="(in Python v3.14)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<p>Configuration for storage backends.</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.max_size_bytes">
+<span class="sig-name descname"><span class="pre">max_size_bytes</span></span><a class="headerlink" href="#distensor.storage.store.StorageConfig.max_size_bytes" title="Link to this definition">¶</a></dt>
+<dd><p>Maximum storage size in bytes.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)">int</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.eviction_policy">
+<span class="sig-name descname"><span class="pre">eviction_policy</span></span><a class="headerlink" href="#distensor.storage.store.StorageConfig.eviction_policy" title="Link to this definition">¶</a></dt>
+<dd><p>Policy for evicting tensors (“lru”, “fifo”).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.compression">
+<span class="sig-name descname"><span class="pre">compression</span></span><a class="headerlink" href="#distensor.storage.store.StorageConfig.compression" title="Link to this definition">¶</a></dt>
+<dd><p>Whether to compress stored tensors.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.compression_level">
+<span class="sig-name descname"><span class="pre">compression_level</span></span><a class="headerlink" href="#distensor.storage.store.StorageConfig.compression_level" title="Link to this definition">¶</a></dt>
+<dd><p>Compression level (1-9).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)">int</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.verify_on_read">
+<span class="sig-name descname"><span class="pre">verify_on_read</span></span><a class="headerlink" href="#distensor.storage.store.StorageConfig.verify_on_read" title="Link to this definition">¶</a></dt>
+<dd><p>Whether to verify hash on read.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">config</span> <span class="o">=</span> <span class="n">StorageConfig</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">max_size_bytes</span><span class="o">=</span><span class="mi">10</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">,</span>  <span class="c1"># 10GB</span>
+<span class="gp">... </span>    <span class="n">eviction_policy</span><span class="o">=</span><span class="s2">&quot;lru&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">compression</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="gp">... </span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id0">
+<span class="sig-name descname"><span class="pre">max_size_bytes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0</span></em><a class="headerlink" href="#id0" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id1">
+<span class="sig-name descname"><span class="pre">eviction_policy</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'lru'</span></em><a class="headerlink" href="#id1" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id2">
+<span class="sig-name descname"><span class="pre">compression</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)"><span class="pre">bool</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#id2" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id3">
+<span class="sig-name descname"><span class="pre">compression_level</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">6</span></em><a class="headerlink" href="#id3" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id4">
+<span class="sig-name descname"><span class="pre">verify_on_read</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)"><span class="pre">bool</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#id4" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.extra">
+<span class="sig-name descname"><span class="pre">extra</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#dict" title="(in Python v3.14)"><span class="pre">dict</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.14)"><span class="pre">Any</span></a><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#distensor.storage.store.StorageConfig.extra" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageConfig.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">max_size_bytes=0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">eviction_policy='lru'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">compression=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">compression_level=6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verify_on_read=True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra=&lt;factory&gt;</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#distensor.storage.store.StorageConfig.__init__" title="Link to this definition">¶</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">distensor.storage.store.</span></span><span class="sig-name descname"><span class="pre">StorageBackend</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/library/abc.html#abc.ABC" title="(in Python v3.14)"><code class="xref py py-class docutils literal notranslate"><span class="pre">ABC</span></code></a></p>
+<p>Abstract base class for tensor storage backends.</p>
+<p>StorageBackend defines the interface for content-addressed tensor
+storage. Implementations can use local filesystem, S3, GCS, etc.</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.config">
+<span class="sig-name descname"><span class="pre">config</span></span><a class="headerlink" href="#distensor.storage.store.StorageBackend.config" title="Link to this definition">¶</a></dt>
+<dd><p>Storage configuration.</p>
+</dd></dl>
+
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="k">class</span><span class="w"> </span><span class="nc">MyStorage</span><span class="p">(</span><span class="n">StorageBackend</span><span class="p">):</span>
+<span class="gp">... </span>    <span class="k">def</span><span class="w"> </span><span class="nf">put</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">tensor</span><span class="p">):</span>
+<span class="gp">... </span>        <span class="n">ref</span> <span class="o">=</span> <span class="n">TensorRef</span><span class="o">.</span><span class="n">from_tensor</span><span class="p">(</span><span class="n">tensor</span><span class="p">)</span>
+<span class="gp">... </span>        <span class="c1"># Store tensor bytes...</span>
+<span class="gp">... </span>        <span class="k">return</span> <span class="n">ref</span>
+</pre></div>
+</div>
+</div>
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialize storage backend.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>config</strong> (<a class="reference internal" href="#distensor.storage.store.StorageConfig" title="distensor.storage.store.StorageConfig"><em>StorageConfig</em></a><em> | </em><em>None</em>) – Storage configuration.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.put">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">put</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tensor</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.put"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.put" title="Link to this definition">¶</a></dt>
+<dd><p>Store a tensor and return its reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>tensor</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>torch.Tensor</em></a>) – Tensor to store.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>TensorRef for the stored tensor.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>TensorRef</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.get">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">get</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.get"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.get" title="Link to this definition">¶</a></dt>
+<dd><p>Retrieve a tensor by hash or reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Tensor if found, None otherwise.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)">torch.Tensor</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.contains">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">contains</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.contains"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.contains" title="Link to this definition">¶</a></dt>
+<dd><p>Check if tensor exists in storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if tensor exists.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.remove">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">remove</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.remove"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.remove" title="Link to this definition">¶</a></dt>
+<dd><p>Remove a tensor from storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if tensor was removed.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.clear">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">clear</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.clear"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.clear" title="Link to this definition">¶</a></dt>
+<dd><p>Clear all tensors from storage.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.put_many">
+<span class="sig-name descname"><span class="pre">put_many</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tensors</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.put_many"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.put_many" title="Link to this definition">¶</a></dt>
+<dd><p>Store multiple tensors.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>tensors</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#list" title="(in Python v3.14)"><em>list</em></a><em>[</em><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>torch.Tensor</em></a><em>]</em>) – List of tensors to store.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>List of TensorRef objects.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#list" title="(in Python v3.14)">list</a>[TensorRef]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.get_many">
+<span class="sig-name descname"><span class="pre">get_many</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">refs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.get_many"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.get_many" title="Link to this definition">¶</a></dt>
+<dd><p>Retrieve multiple tensors.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>refs</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#list" title="(in Python v3.14)"><em>list</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em><em>]</em>) – List of content hashes or TensorRefs.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>List of tensors (None for missing).</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#list" title="(in Python v3.14)">list</a>[<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)">torch.Tensor</a> | None]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.size_bytes">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">size_bytes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><a class="headerlink" href="#distensor.storage.store.StorageBackend.size_bytes" title="Link to this definition">¶</a></dt>
+<dd><p>Get total size of stored tensors in bytes.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.count">
+<em class="property"><span class="pre">abstract</span><span class="w"> </span><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">count</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><a class="headerlink" href="#distensor.storage.store.StorageBackend.count" title="Link to this definition">¶</a></dt>
+<dd><p>Get number of stored tensors.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.get_stats">
+<span class="sig-name descname"><span class="pre">get_stats</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.get_stats"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.get_stats" title="Link to this definition">¶</a></dt>
+<dd><p>Get storage statistics.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Dictionary with storage metrics.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#dict" title="(in Python v3.14)">dict</a>[<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a>, <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.14)"><em>Any</em></a>]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.__len__">
+<span class="sig-name descname"><span class="pre">__len__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.__len__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.__len__" title="Link to this definition">¶</a></dt>
+<dd><p>Get number of stored tensors.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.store.StorageBackend.__contains__">
+<span class="sig-name descname"><span class="pre">__contains__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/store.html#StorageBackend.__contains__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.store.StorageBackend.__contains__" title="Link to this definition">¶</a></dt>
+<dd><p>Check if tensor exists.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="module-distensor.storage.local">
+<span id="local-storage"></span><h2>Local Storage<a class="headerlink" href="#module-distensor.storage.local" title="Link to this heading">¶</a></h2>
+<p>Local filesystem storage backend.</p>
+<p>This module provides LocalStore for storing tensors on the local
+filesystem with content-addressed naming.</p>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.storage</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalStore</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">LocalStore</span><span class="p">(</span><span class="s2">&quot;./tensor_cache&quot;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ref</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">tensor</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">retrieved</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ref</span><span class="o">.</span><span class="n">hash</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py class">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">distensor.storage.local.</span></span><span class="sig-name descname"><span class="pre">LocalStore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#distensor.storage.store.StorageBackend" title="distensor.storage.store.StorageBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">StorageBackend</span></code></a></p>
+<p>Local filesystem storage for tensors.</p>
+<p>Stores tensors as files on the local filesystem using content-
+addressed naming (hash as filename).</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.root_path">
+<span class="sig-name descname"><span class="pre">root_path</span></span><a class="headerlink" href="#distensor.storage.local.LocalStore.root_path" title="Link to this definition">¶</a></dt>
+<dd><p>Root directory for storage.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.config">
+<span class="sig-name descname"><span class="pre">config</span></span><a class="headerlink" href="#distensor.storage.local.LocalStore.config" title="Link to this definition">¶</a></dt>
+<dd><p>Storage configuration.</p>
+</dd></dl>
+
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">LocalStore</span><span class="p">(</span><span class="s2">&quot;./cache/tensors&quot;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ref</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">1024</span><span class="p">,</span> <span class="mi">1024</span><span class="p">))</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Stored: </span><span class="si">{</span><span class="n">ref</span><span class="o">.</span><span class="n">hash</span><span class="p">[:</span><span class="mi">16</span><span class="p">]</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">tensor</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ref</span><span class="o">.</span><span class="n">hash</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialize local storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>root_path</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><a class="reference external" href="https://docs.python.org/3/library/pathlib.html#pathlib.Path" title="(in Python v3.14)"><em>Path</em></a>) – Root directory for tensor storage.</p></li>
+<li><p><strong>config</strong> (<a class="reference internal" href="#distensor.storage.store.StorageConfig" title="distensor.storage.store.StorageConfig"><em>StorageConfig</em></a><em> | </em><em>None</em>) – Storage configuration.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.put">
+<span class="sig-name descname"><span class="pre">put</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tensor</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.put"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.put" title="Link to this definition">¶</a></dt>
+<dd><p>Store a tensor and return its reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>tensor</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>Tensor</em></a>) – Tensor to store.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>TensorRef for the stored tensor.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>TensorRef</em></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.get">
+<span class="sig-name descname"><span class="pre">get</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.get"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.get" title="Link to this definition">¶</a></dt>
+<dd><p>Retrieve a tensor by hash or reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Tensor if found, None otherwise.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>Tensor</em></a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.contains">
+<span class="sig-name descname"><span class="pre">contains</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.contains"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.contains" title="Link to this definition">¶</a></dt>
+<dd><p>Check if tensor exists in storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if tensor exists.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.remove">
+<span class="sig-name descname"><span class="pre">remove</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.remove"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.remove" title="Link to this definition">¶</a></dt>
+<dd><p>Remove a tensor from storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if tensor was removed.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.clear">
+<span class="sig-name descname"><span class="pre">clear</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.clear"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.clear" title="Link to this definition">¶</a></dt>
+<dd><p>Clear all tensors from storage.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.size_bytes">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">size_bytes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><a class="headerlink" href="#distensor.storage.local.LocalStore.size_bytes" title="Link to this definition">¶</a></dt>
+<dd><p>Get total size of stored tensors in bytes.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.count">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">count</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><a class="headerlink" href="#distensor.storage.local.LocalStore.count" title="Link to this definition">¶</a></dt>
+<dd><p>Get number of stored tensors.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.list_refs">
+<span class="sig-name descname"><span class="pre">list_refs</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.list_refs"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.list_refs" title="Link to this definition">¶</a></dt>
+<dd><p>List all tensor references.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>List of TensorRef objects.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#list" title="(in Python v3.14)">list</a>[<em>TensorRef</em>]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.get_ref">
+<span class="sig-name descname"><span class="pre">get_ref</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">content_hash</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.get_ref"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.get_ref" title="Link to this definition">¶</a></dt>
+<dd><p>Get TensorRef by hash.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>content_hash</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Content hash.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>TensorRef if found, None otherwise.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>TensorRef</em> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.local.LocalStore.get_stats">
+<span class="sig-name descname"><span class="pre">get_stats</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/local.html#LocalStore.get_stats"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.local.LocalStore.get_stats" title="Link to this definition">¶</a></dt>
+<dd><p>Get storage statistics.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Dictionary with storage metrics.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#dict" title="(in Python v3.14)">dict</a>[<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a>, <a class="reference external" href="https://docs.python.org/3/library/functions.html#float" title="(in Python v3.14)">float</a> | <a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)">int</a> | <a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a>]</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<p>Example:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.storage.local</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalStore</span>
+
+<span class="n">store</span> <span class="o">=</span> <span class="n">LocalStore</span><span class="p">(</span><span class="s2">&quot;/path/to/checkpoints&quot;</span><span class="p">)</span>
+
+<span class="c1"># Save tensor</span>
+<span class="n">store</span><span class="o">.</span><span class="n">save_tensor</span><span class="p">(</span><span class="s2">&quot;weights&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">state_dict</span><span class="p">())</span>
+
+<span class="c1"># Load tensor</span>
+<span class="n">weights</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">load_tensor</span><span class="p">(</span><span class="s2">&quot;weights&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="module-distensor.storage.remote">
+<span id="remote-storage"></span><h2>Remote Storage<a class="headerlink" href="#module-distensor.storage.remote" title="Link to this heading">¶</a></h2>
+<p>Remote storage backends for distributed tensors.</p>
+<p>This module provides RemoteStore for storing tensors on cloud
+storage services like S3, GCS, and Azure Blob Storage.</p>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.storage</span><span class="w"> </span><span class="kn">import</span> <span class="n">RemoteStore</span><span class="p">,</span> <span class="n">S3Config</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">config</span> <span class="o">=</span> <span class="n">S3Config</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">bucket</span><span class="o">=</span><span class="s2">&quot;my-tensor-bucket&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">prefix</span><span class="o">=</span><span class="s2">&quot;training/&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">region</span><span class="o">=</span><span class="s2">&quot;us-east-1&quot;</span><span class="p">,</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">RemoteStore</span><span class="o">.</span><span class="n">from_s3</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ref</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">tensor</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py class">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">distensor.storage.remote.</span></span><span class="sig-name descname"><span class="pre">S3Config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bucket</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix=''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">region='us-east-1'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">access_key=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">secret_key=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_url=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra=&lt;factory&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#S3Config"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.S3Config" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/library/functions.html#object" title="(in Python v3.14)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<p>Configuration for S3 storage.</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.bucket">
+<span class="sig-name descname"><span class="pre">bucket</span></span><a class="headerlink" href="#distensor.storage.remote.S3Config.bucket" title="Link to this definition">¶</a></dt>
+<dd><p>S3 bucket name.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.prefix">
+<span class="sig-name descname"><span class="pre">prefix</span></span><a class="headerlink" href="#distensor.storage.remote.S3Config.prefix" title="Link to this definition">¶</a></dt>
+<dd><p>Key prefix for all objects.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.region">
+<span class="sig-name descname"><span class="pre">region</span></span><a class="headerlink" href="#distensor.storage.remote.S3Config.region" title="Link to this definition">¶</a></dt>
+<dd><p>AWS region.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.access_key">
+<span class="sig-name descname"><span class="pre">access_key</span></span><a class="headerlink" href="#distensor.storage.remote.S3Config.access_key" title="Link to this definition">¶</a></dt>
+<dd><p>AWS access key (or from env).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.secret_key">
+<span class="sig-name descname"><span class="pre">secret_key</span></span><a class="headerlink" href="#distensor.storage.remote.S3Config.secret_key" title="Link to this definition">¶</a></dt>
+<dd><p>AWS secret key (or from env).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.endpoint_url">
+<span class="sig-name descname"><span class="pre">endpoint_url</span></span><a class="headerlink" href="#distensor.storage.remote.S3Config.endpoint_url" title="Link to this definition">¶</a></dt>
+<dd><p>Custom endpoint (for S3-compatible services).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">config</span> <span class="o">=</span> <span class="n">S3Config</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">bucket</span><span class="o">=</span><span class="s2">&quot;my-bucket&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">prefix</span><span class="o">=</span><span class="s2">&quot;tensors/&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">region</span><span class="o">=</span><span class="s2">&quot;us-east-1&quot;</span><span class="p">,</span>
+<span class="gp">... </span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id5">
+<span class="sig-name descname"><span class="pre">bucket</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a></em><a class="headerlink" href="#id5" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id6">
+<span class="sig-name descname"><span class="pre">prefix</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">''</span></em><a class="headerlink" href="#id6" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id7">
+<span class="sig-name descname"><span class="pre">region</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'us-east-1'</span></em><a class="headerlink" href="#id7" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id8">
+<span class="sig-name descname"><span class="pre">access_key</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/constants.html#None" title="(in Python v3.14)"><span class="pre">None</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#id8" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id9">
+<span class="sig-name descname"><span class="pre">secret_key</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/constants.html#None" title="(in Python v3.14)"><span class="pre">None</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#id9" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id10">
+<span class="sig-name descname"><span class="pre">endpoint_url</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/constants.html#None" title="(in Python v3.14)"><span class="pre">None</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#id10" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.extra">
+<span class="sig-name descname"><span class="pre">extra</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#dict" title="(in Python v3.14)"><span class="pre">dict</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.14)"><span class="pre">Any</span></a><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#distensor.storage.remote.S3Config.extra" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.S3Config.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bucket</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix=''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">region='us-east-1'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">access_key=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">secret_key=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_url=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra=&lt;factory&gt;</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#distensor.storage.remote.S3Config.__init__" title="Link to this definition">¶</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="distensor.storage.remote.GCSConfig">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">distensor.storage.remote.</span></span><span class="sig-name descname"><span class="pre">GCSConfig</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bucket</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">project</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">credentials_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#GCSConfig"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.GCSConfig" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/library/functions.html#object" title="(in Python v3.14)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<p>Configuration for Google Cloud Storage.</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.GCSConfig.bucket">
+<span class="sig-name descname"><span class="pre">bucket</span></span><a class="headerlink" href="#distensor.storage.remote.GCSConfig.bucket" title="Link to this definition">¶</a></dt>
+<dd><p>GCS bucket name.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.GCSConfig.prefix">
+<span class="sig-name descname"><span class="pre">prefix</span></span><a class="headerlink" href="#distensor.storage.remote.GCSConfig.prefix" title="Link to this definition">¶</a></dt>
+<dd><p>Object prefix.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.GCSConfig.project">
+<span class="sig-name descname"><span class="pre">project</span></span><a class="headerlink" href="#distensor.storage.remote.GCSConfig.project" title="Link to this definition">¶</a></dt>
+<dd><p>GCP project ID.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.GCSConfig.credentials_file">
+<span class="sig-name descname"><span class="pre">credentials_file</span></span><a class="headerlink" href="#distensor.storage.remote.GCSConfig.credentials_file" title="Link to this definition">¶</a></dt>
+<dd><p>Path to credentials JSON.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id11">
+<span class="sig-name descname"><span class="pre">bucket</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a></em><a class="headerlink" href="#id11" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id12">
+<span class="sig-name descname"><span class="pre">prefix</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">''</span></em><a class="headerlink" href="#id12" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id13">
+<span class="sig-name descname"><span class="pre">project</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/constants.html#None" title="(in Python v3.14)"><span class="pre">None</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#id13" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="id14">
+<span class="sig-name descname"><span class="pre">credentials_file</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/constants.html#None" title="(in Python v3.14)"><span class="pre">None</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#id14" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.GCSConfig.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bucket</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">project</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">credentials_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#distensor.storage.remote.GCSConfig.__init__" title="Link to this definition">¶</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">distensor.storage.remote.</span></span><span class="sig-name descname"><span class="pre">RemoteStore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backend</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backend_config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#distensor.storage.store.StorageBackend" title="distensor.storage.store.StorageBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">StorageBackend</span></code></a></p>
+<p>Remote cloud storage for tensors.</p>
+<p>Stores tensors on cloud storage services using content-addressed
+naming. Currently supports S3 and S3-compatible services.</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.backend">
+<span class="sig-name descname"><span class="pre">backend</span></span><a class="headerlink" href="#distensor.storage.remote.RemoteStore.backend" title="Link to this definition">¶</a></dt>
+<dd><p>Storage backend type (“s3”, “gcs”, “azure”).</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.config">
+<span class="sig-name descname"><span class="pre">config</span></span><a class="headerlink" href="#distensor.storage.remote.RemoteStore.config" title="Link to this definition">¶</a></dt>
+<dd><p>Storage configuration.</p>
+</dd></dl>
+
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">RemoteStore</span><span class="o">.</span><span class="n">from_s3</span><span class="p">(</span><span class="n">s3_config</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ref</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">tensor</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">retrieved</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ref</span><span class="o">.</span><span class="n">hash</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backend</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backend_config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialize remote storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>backend</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Backend type (“s3”, “gcs”).</p></li>
+<li><p><strong>backend_config</strong> (<a class="reference internal" href="#distensor.storage.remote.S3Config" title="distensor.storage.remote.S3Config"><em>S3Config</em></a><em> | </em><a class="reference internal" href="#distensor.storage.remote.GCSConfig" title="distensor.storage.remote.GCSConfig"><em>GCSConfig</em></a>) – Backend-specific configuration.</p></li>
+<li><p><strong>config</strong> (<a class="reference internal" href="#distensor.storage.store.StorageConfig" title="distensor.storage.store.StorageConfig"><em>StorageConfig</em></a><em> | </em><em>None</em>) – General storage configuration.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.from_s3">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">from_s3</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s3_config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.from_s3"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.from_s3" title="Link to this definition">¶</a></dt>
+<dd><p>Create S3-backed storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>s3_config</strong> (<a class="reference internal" href="#distensor.storage.remote.S3Config" title="distensor.storage.remote.S3Config"><em>S3Config</em></a>) – S3 configuration.</p></li>
+<li><p><strong>config</strong> (<a class="reference internal" href="#distensor.storage.store.StorageConfig" title="distensor.storage.store.StorageConfig"><em>StorageConfig</em></a><em> | </em><em>None</em>) – General storage configuration.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>RemoteStore configured for S3.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#distensor.storage.remote.RemoteStore" title="distensor.storage.remote.RemoteStore"><em>RemoteStore</em></a></p>
+</dd>
+</dl>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">RemoteStore</span><span class="o">.</span><span class="n">from_s3</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">S3Config</span><span class="p">(</span><span class="n">bucket</span><span class="o">=</span><span class="s2">&quot;my-bucket&quot;</span><span class="p">,</span> <span class="n">region</span><span class="o">=</span><span class="s2">&quot;us-east-1&quot;</span><span class="p">)</span>
+<span class="gp">... </span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.from_gcs">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">from_gcs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gcs_config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.from_gcs"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.from_gcs" title="Link to this definition">¶</a></dt>
+<dd><p>Create GCS-backed storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>gcs_config</strong> (<a class="reference internal" href="#distensor.storage.remote.GCSConfig" title="distensor.storage.remote.GCSConfig"><em>GCSConfig</em></a>) – GCS configuration.</p></li>
+<li><p><strong>config</strong> (<a class="reference internal" href="#distensor.storage.store.StorageConfig" title="distensor.storage.store.StorageConfig"><em>StorageConfig</em></a><em> | </em><em>None</em>) – General storage configuration.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>RemoteStore configured for GCS.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#distensor.storage.remote.RemoteStore" title="distensor.storage.remote.RemoteStore"><em>RemoteStore</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.put">
+<span class="sig-name descname"><span class="pre">put</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tensor</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.put"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.put" title="Link to this definition">¶</a></dt>
+<dd><p>Store a tensor and return its reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>tensor</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>Tensor</em></a>) – Tensor to store.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>TensorRef for the stored tensor.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>TensorRef</em></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.get">
+<span class="sig-name descname"><span class="pre">get</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.get"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.get" title="Link to this definition">¶</a></dt>
+<dd><p>Retrieve a tensor by hash or reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Tensor if found, None otherwise.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>Tensor</em></a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.contains">
+<span class="sig-name descname"><span class="pre">contains</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.contains"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.contains" title="Link to this definition">¶</a></dt>
+<dd><p>Check if tensor exists in storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if tensor exists.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.remove">
+<span class="sig-name descname"><span class="pre">remove</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.remove"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.remove" title="Link to this definition">¶</a></dt>
+<dd><p>Remove a tensor from storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash string or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if tensor was removed.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/functions.html#bool" title="(in Python v3.14)">bool</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.clear">
+<span class="sig-name descname"><span class="pre">clear</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.clear"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.clear" title="Link to this definition">¶</a></dt>
+<dd><p>Clear all tensors from storage.</p>
+<p>Warning: This deletes all objects with the configured prefix!</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.size_bytes">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">size_bytes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><a class="headerlink" href="#distensor.storage.remote.RemoteStore.size_bytes" title="Link to this definition">¶</a></dt>
+<dd><p>Get total size of stored tensors in bytes.</p>
+<p>Note: This only reflects locally cached refs, not all remote objects.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.count">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">count</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><span class="pre">int</span></a></em><a class="headerlink" href="#distensor.storage.remote.RemoteStore.count" title="Link to this definition">¶</a></dt>
+<dd><p>Get number of cached tensor refs.</p>
+<p>Note: This only reflects locally cached refs.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.get_stats">
+<span class="sig-name descname"><span class="pre">get_stats</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.get_stats"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.get_stats" title="Link to this definition">¶</a></dt>
+<dd><p>Get storage statistics.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.upload_tensor">
+<span class="sig-name descname"><span class="pre">upload_tensor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tensor</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.upload_tensor"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.upload_tensor" title="Link to this definition">¶</a></dt>
+<dd><p>Upload a tensor directly with optional custom key.</p>
+<p>This method allows uploading with a specific key instead of
+content-addressed storage, useful for named model weights.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>tensor</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>Tensor</em></a>) – Tensor to upload.</p></li>
+<li><p><strong>key</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>None</em>) – Optional custom key (default: content hash).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>TensorRef for the uploaded tensor.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>TensorRef</em></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.download_tensor">
+<span class="sig-name descname"><span class="pre">download_tensor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key_or_ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.download_tensor"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.download_tensor" title="Link to this definition">¶</a></dt>
+<dd><p>Download a tensor by key or reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>key_or_ref</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Custom key, content hash, or TensorRef.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Tensor if found, None otherwise.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.9)"><em>Tensor</em></a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.get_presigned_url">
+<span class="sig-name descname"><span class="pre">get_presigned_url</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ref_or_key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expires_in</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3600</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.get_presigned_url"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.get_presigned_url" title="Link to this definition">¶</a></dt>
+<dd><p>Generate a presigned URL for worker access.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ref_or_key</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>TensorRef</em>) – Content hash, TensorRef, or custom key.</p></li>
+<li><p><strong>expires_in</strong> (<a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><em>int</em></a>) – URL expiration time in seconds (default: 1 hour).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Presigned URL string, or None if not supported.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="distensor.storage.remote.RemoteStore.list_tensors">
+<span class="sig-name descname"><span class="pre">list_tensors</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prefix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/remote.html#RemoteStore.list_tensors"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.remote.RemoteStore.list_tensors" title="Link to this definition">¶</a></dt>
+<dd><p>List tensor keys in storage.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>prefix</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>None</em>) – Optional prefix filter.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>List of tensor keys.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#list" title="(in Python v3.14)">list</a>[<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a>]</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<p>Supported backends:</p>
+<ul class="simple">
+<li><p><strong>S3</strong> - Amazon S3 and S3-compatible storage</p></li>
+<li><p><strong>GCS</strong> - Google Cloud Storage</p></li>
+<li><p><strong>Azure</strong> - Azure Blob Storage</p></li>
+</ul>
+<p>Example:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.storage.remote</span><span class="w"> </span><span class="kn">import</span> <span class="n">RemoteStore</span>
+
+<span class="c1"># S3</span>
+<span class="n">store</span> <span class="o">=</span> <span class="n">RemoteStore</span><span class="p">(</span><span class="s2">&quot;s3://my-bucket/checkpoints/&quot;</span><span class="p">)</span>
+
+<span class="c1"># GCS</span>
+<span class="n">store</span> <span class="o">=</span> <span class="n">RemoteStore</span><span class="p">(</span><span class="s2">&quot;gs://my-bucket/checkpoints/&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="module-distensor.storage.adapters">
+<span id="storage-adapters"></span><h2>Storage Adapters<a class="headerlink" href="#module-distensor.storage.adapters" title="Link to this heading">¶</a></h2>
+<p>Storage adapters for SDK tensor store creation.</p>
+<p>This module provides helper functions to create tensor stores from
+SDK credentials and configuration.</p>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.storage.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_tensor_store</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Credentials</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">create_tensor_store</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">credentials</span><span class="o">=</span><span class="n">Credentials</span><span class="o">.</span><span class="n">from_env</span><span class="p">(),</span>
+<span class="gp">... </span>    <span class="n">backend</span><span class="o">=</span><span class="s2">&quot;s3&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">bucket</span><span class="o">=</span><span class="s2">&quot;my-tensor-bucket&quot;</span><span class="p">,</span>
+<span class="gp">... </span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<dl class="py function">
+<dt class="sig sig-object py" id="distensor.storage.adapters.create_tensor_store">
+<span class="sig-prename descclassname"><span class="pre">distensor.storage.adapters.</span></span><span class="sig-name descname"><span class="pre">create_tensor_store</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">credentials</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backend</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'s3'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bucket</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'tensors/'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">region</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/adapters.html#create_tensor_store"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.adapters.create_tensor_store" title="Link to this definition">¶</a></dt>
+<dd><p>Create a tensor store from SDK credentials.</p>
+<p>This is a convenience function that bridges the SDK Credentials
+with the storage RemoteStore, making it easy to create remote
+tensor storage for mesh training.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>credentials</strong> (<a class="reference internal" href="sdk.html#distensor.Credentials" title="distensor.Credentials"><em>Credentials</em></a><em> | </em><em>None</em>) – SDK Credentials object. If None, loads from environment.</p></li>
+<li><p><strong>backend</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Storage backend (“s3” or “gcs”).</p></li>
+<li><p><strong>bucket</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>None</em>) – Bucket name. Required for remote backends.</p></li>
+<li><p><strong>prefix</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Object key prefix (default: “tensors/”).</p></li>
+<li><p><strong>region</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a><em> | </em><em>None</em>) – AWS region (for S3) or project (for GCS).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>RemoteStore configured for the specified backend.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/exceptions.html#ValueError" title="(in Python v3.14)"><strong>ValueError</strong></a> – If backend is unsupported or bucket is missing.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#distensor.storage.remote.RemoteStore" title="distensor.storage.remote.RemoteStore">RemoteStore</a></p>
+</dd>
+</dl>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Using environment credentials</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">create_tensor_store</span><span class="p">(</span><span class="n">backend</span><span class="o">=</span><span class="s2">&quot;s3&quot;</span><span class="p">,</span> <span class="n">bucket</span><span class="o">=</span><span class="s2">&quot;my-bucket&quot;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Using explicit credentials</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">creds</span> <span class="o">=</span> <span class="n">Credentials</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">aws_access_key</span><span class="o">=</span><span class="s2">&quot;AKIA...&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">aws_secret_key</span><span class="o">=</span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">aws_region</span><span class="o">=</span><span class="s2">&quot;us-east-1&quot;</span><span class="p">,</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">create_tensor_store</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">credentials</span><span class="o">=</span><span class="n">creds</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">backend</span><span class="o">=</span><span class="s2">&quot;s3&quot;</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">bucket</span><span class="o">=</span><span class="s2">&quot;my-bucket&quot;</span><span class="p">,</span>
+<span class="gp">... </span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="distensor.storage.adapters.create_tensor_store_from_uri">
+<span class="sig-prename descclassname"><span class="pre">distensor.storage.adapters.</span></span><span class="sig-name descname"><span class="pre">create_tensor_store_from_uri</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">uri</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">credentials</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'tensors/'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/adapters.html#create_tensor_store_from_uri"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.adapters.create_tensor_store_from_uri" title="Link to this definition">¶</a></dt>
+<dd><p>Create a tensor store from a URI.</p>
+<p>Parses the URI to determine the backend and bucket automatically.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>uri</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Storage URI (e.g., “s3://my-bucket” or “gs://my-bucket”).</p></li>
+<li><p><strong>credentials</strong> (<a class="reference internal" href="sdk.html#distensor.Credentials" title="distensor.Credentials"><em>Credentials</em></a><em> | </em><em>None</em>) – SDK Credentials object. If None, loads from environment.</p></li>
+<li><p><strong>prefix</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Object key prefix (default: “tensors/”).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>RemoteStore configured for the URI.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/exceptions.html#ValueError" title="(in Python v3.14)"><strong>ValueError</strong></a> – If URI scheme is not supported.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#distensor.storage.remote.RemoteStore" title="distensor.storage.remote.RemoteStore">RemoteStore</a></p>
+</dd>
+</dl>
+<div class="admonition-example admonition">
+<p class="admonition-title">Example</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">create_tensor_store_from_uri</span><span class="p">(</span><span class="s2">&quot;s3://my-tensor-bucket&quot;</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">create_tensor_store_from_uri</span><span class="p">(</span><span class="s2">&quot;gs://my-gcs-bucket&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="distensor.storage.adapters.get_presigned_upload_url">
+<span class="sig-prename descclassname"><span class="pre">distensor.storage.adapters.</span></span><span class="sig-name descname"><span class="pre">get_presigned_upload_url</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">store</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expires_in</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3600</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/adapters.html#get_presigned_upload_url"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.adapters.get_presigned_upload_url" title="Link to this definition">¶</a></dt>
+<dd><p>Generate a presigned URL for uploading to the store.</p>
+<p>This is useful for workers to upload tensors directly to storage
+without going through the coordinator.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>store</strong> (<a class="reference internal" href="#distensor.storage.remote.RemoteStore" title="distensor.storage.remote.RemoteStore"><em>RemoteStore</em></a>) – RemoteStore instance.</p></li>
+<li><p><strong>key</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Object key to upload to.</p></li>
+<li><p><strong>expires_in</strong> (<a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><em>int</em></a>) – URL expiration time in seconds (default: 1 hour).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Presigned upload URL, or None if not supported.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="distensor.storage.adapters.estimate_storage_cost">
+<span class="sig-prename descclassname"><span class="pre">distensor.storage.adapters.</span></span><span class="sig-name descname"><span class="pre">estimate_storage_cost</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">size_bytes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">storage_class</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'standard'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">region</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'us-east-1'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/distensor/storage/adapters.html#estimate_storage_cost"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#distensor.storage.adapters.estimate_storage_cost" title="Link to this definition">¶</a></dt>
+<dd><p>Estimate storage costs for a given size.</p>
+<p>Provides rough cost estimates for storing tensors on cloud storage.
+Actual costs may vary based on pricing changes and actual usage patterns.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>size_bytes</strong> (<a class="reference external" href="https://docs.python.org/3/library/functions.html#int" title="(in Python v3.14)"><em>int</em></a>) – Total size in bytes.</p></li>
+<li><p><strong>storage_class</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Storage class (“standard”, “infrequent”, “archive”).</p></li>
+<li><p><strong>region</strong> (<a class="reference external" href="https://docs.python.org/3/library/stdtypes.html#str" title="(in Python v3.14)"><em>str</em></a>) – Cloud region.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><ul class="simple">
+<li><p>storage_monthly_usd: Monthly storage cost</p></li>
+<li><p>transfer_per_gb_usd: Transfer cost per GB</p></li>
+<li><p>size_gb: Size in GB</p></li>
+</ul>
+</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Dictionary with cost estimates</p>
+</dd>
+</dl>
+</dd></dl>
+
+<p>Example:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.storage.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_tensor_store</span>
+
+<span class="c1"># Create appropriate store based on URL</span>
+<span class="n">store</span> <span class="o">=</span> <span class="n">create_tensor_store</span><span class="p">(</span><span class="s2">&quot;s3://bucket/path/&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="verification.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Verification System</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="engine.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Execution Engines</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2025, disTensor Team
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Storage Backends</a><ul>
+<li><a class="reference internal" href="#overview">Overview</a></li>
+<li><a class="reference internal" href="#module-distensor.storage.store">Storage Store</a><ul>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig"><code class="docutils literal notranslate"><span class="pre">StorageConfig</span></code></a><ul>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.max_size_bytes"><code class="docutils literal notranslate"><span class="pre">StorageConfig.max_size_bytes</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.eviction_policy"><code class="docutils literal notranslate"><span class="pre">StorageConfig.eviction_policy</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.compression"><code class="docutils literal notranslate"><span class="pre">StorageConfig.compression</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.compression_level"><code class="docutils literal notranslate"><span class="pre">StorageConfig.compression_level</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.verify_on_read"><code class="docutils literal notranslate"><span class="pre">StorageConfig.verify_on_read</span></code></a></li>
+<li><a class="reference internal" href="#id0"><code class="docutils literal notranslate"><span class="pre">StorageConfig.max_size_bytes</span></code></a></li>
+<li><a class="reference internal" href="#id1"><code class="docutils literal notranslate"><span class="pre">StorageConfig.eviction_policy</span></code></a></li>
+<li><a class="reference internal" href="#id2"><code class="docutils literal notranslate"><span class="pre">StorageConfig.compression</span></code></a></li>
+<li><a class="reference internal" href="#id3"><code class="docutils literal notranslate"><span class="pre">StorageConfig.compression_level</span></code></a></li>
+<li><a class="reference internal" href="#id4"><code class="docutils literal notranslate"><span class="pre">StorageConfig.verify_on_read</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.extra"><code class="docutils literal notranslate"><span class="pre">StorageConfig.extra</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageConfig.__init__"><code class="docutils literal notranslate"><span class="pre">StorageConfig.__init__()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend"><code class="docutils literal notranslate"><span class="pre">StorageBackend</span></code></a><ul>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.config"><code class="docutils literal notranslate"><span class="pre">StorageBackend.config</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.__init__"><code class="docutils literal notranslate"><span class="pre">StorageBackend.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.put"><code class="docutils literal notranslate"><span class="pre">StorageBackend.put()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.get"><code class="docutils literal notranslate"><span class="pre">StorageBackend.get()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.contains"><code class="docutils literal notranslate"><span class="pre">StorageBackend.contains()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.remove"><code class="docutils literal notranslate"><span class="pre">StorageBackend.remove()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.clear"><code class="docutils literal notranslate"><span class="pre">StorageBackend.clear()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.put_many"><code class="docutils literal notranslate"><span class="pre">StorageBackend.put_many()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.get_many"><code class="docutils literal notranslate"><span class="pre">StorageBackend.get_many()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.size_bytes"><code class="docutils literal notranslate"><span class="pre">StorageBackend.size_bytes</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.count"><code class="docutils literal notranslate"><span class="pre">StorageBackend.count</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.get_stats"><code class="docutils literal notranslate"><span class="pre">StorageBackend.get_stats()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.__len__"><code class="docutils literal notranslate"><span class="pre">StorageBackend.__len__()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.store.StorageBackend.__contains__"><code class="docutils literal notranslate"><span class="pre">StorageBackend.__contains__()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#module-distensor.storage.local">Local Storage</a><ul>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore"><code class="docutils literal notranslate"><span class="pre">LocalStore</span></code></a><ul>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.root_path"><code class="docutils literal notranslate"><span class="pre">LocalStore.root_path</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.config"><code class="docutils literal notranslate"><span class="pre">LocalStore.config</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.__init__"><code class="docutils literal notranslate"><span class="pre">LocalStore.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.put"><code class="docutils literal notranslate"><span class="pre">LocalStore.put()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.get"><code class="docutils literal notranslate"><span class="pre">LocalStore.get()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.contains"><code class="docutils literal notranslate"><span class="pre">LocalStore.contains()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.remove"><code class="docutils literal notranslate"><span class="pre">LocalStore.remove()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.clear"><code class="docutils literal notranslate"><span class="pre">LocalStore.clear()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.size_bytes"><code class="docutils literal notranslate"><span class="pre">LocalStore.size_bytes</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.count"><code class="docutils literal notranslate"><span class="pre">LocalStore.count</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.list_refs"><code class="docutils literal notranslate"><span class="pre">LocalStore.list_refs()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.get_ref"><code class="docutils literal notranslate"><span class="pre">LocalStore.get_ref()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.local.LocalStore.get_stats"><code class="docutils literal notranslate"><span class="pre">LocalStore.get_stats()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#module-distensor.storage.remote">Remote Storage</a><ul>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config"><code class="docutils literal notranslate"><span class="pre">S3Config</span></code></a><ul>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.bucket"><code class="docutils literal notranslate"><span class="pre">S3Config.bucket</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.prefix"><code class="docutils literal notranslate"><span class="pre">S3Config.prefix</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.region"><code class="docutils literal notranslate"><span class="pre">S3Config.region</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.access_key"><code class="docutils literal notranslate"><span class="pre">S3Config.access_key</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.secret_key"><code class="docutils literal notranslate"><span class="pre">S3Config.secret_key</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.endpoint_url"><code class="docutils literal notranslate"><span class="pre">S3Config.endpoint_url</span></code></a></li>
+<li><a class="reference internal" href="#id5"><code class="docutils literal notranslate"><span class="pre">S3Config.bucket</span></code></a></li>
+<li><a class="reference internal" href="#id6"><code class="docutils literal notranslate"><span class="pre">S3Config.prefix</span></code></a></li>
+<li><a class="reference internal" href="#id7"><code class="docutils literal notranslate"><span class="pre">S3Config.region</span></code></a></li>
+<li><a class="reference internal" href="#id8"><code class="docutils literal notranslate"><span class="pre">S3Config.access_key</span></code></a></li>
+<li><a class="reference internal" href="#id9"><code class="docutils literal notranslate"><span class="pre">S3Config.secret_key</span></code></a></li>
+<li><a class="reference internal" href="#id10"><code class="docutils literal notranslate"><span class="pre">S3Config.endpoint_url</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.extra"><code class="docutils literal notranslate"><span class="pre">S3Config.extra</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.S3Config.__init__"><code class="docutils literal notranslate"><span class="pre">S3Config.__init__()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#distensor.storage.remote.GCSConfig"><code class="docutils literal notranslate"><span class="pre">GCSConfig</span></code></a><ul>
+<li><a class="reference internal" href="#distensor.storage.remote.GCSConfig.bucket"><code class="docutils literal notranslate"><span class="pre">GCSConfig.bucket</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.GCSConfig.prefix"><code class="docutils literal notranslate"><span class="pre">GCSConfig.prefix</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.GCSConfig.project"><code class="docutils literal notranslate"><span class="pre">GCSConfig.project</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.GCSConfig.credentials_file"><code class="docutils literal notranslate"><span class="pre">GCSConfig.credentials_file</span></code></a></li>
+<li><a class="reference internal" href="#id11"><code class="docutils literal notranslate"><span class="pre">GCSConfig.bucket</span></code></a></li>
+<li><a class="reference internal" href="#id12"><code class="docutils literal notranslate"><span class="pre">GCSConfig.prefix</span></code></a></li>
+<li><a class="reference internal" href="#id13"><code class="docutils literal notranslate"><span class="pre">GCSConfig.project</span></code></a></li>
+<li><a class="reference internal" href="#id14"><code class="docutils literal notranslate"><span class="pre">GCSConfig.credentials_file</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.GCSConfig.__init__"><code class="docutils literal notranslate"><span class="pre">GCSConfig.__init__()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore"><code class="docutils literal notranslate"><span class="pre">RemoteStore</span></code></a><ul>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.backend"><code class="docutils literal notranslate"><span class="pre">RemoteStore.backend</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.config"><code class="docutils literal notranslate"><span class="pre">RemoteStore.config</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.__init__"><code class="docutils literal notranslate"><span class="pre">RemoteStore.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.from_s3"><code class="docutils literal notranslate"><span class="pre">RemoteStore.from_s3()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.from_gcs"><code class="docutils literal notranslate"><span class="pre">RemoteStore.from_gcs()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.put"><code class="docutils literal notranslate"><span class="pre">RemoteStore.put()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.get"><code class="docutils literal notranslate"><span class="pre">RemoteStore.get()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.contains"><code class="docutils literal notranslate"><span class="pre">RemoteStore.contains()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.remove"><code class="docutils literal notranslate"><span class="pre">RemoteStore.remove()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.clear"><code class="docutils literal notranslate"><span class="pre">RemoteStore.clear()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.size_bytes"><code class="docutils literal notranslate"><span class="pre">RemoteStore.size_bytes</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.count"><code class="docutils literal notranslate"><span class="pre">RemoteStore.count</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.get_stats"><code class="docutils literal notranslate"><span class="pre">RemoteStore.get_stats()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.upload_tensor"><code class="docutils literal notranslate"><span class="pre">RemoteStore.upload_tensor()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.download_tensor"><code class="docutils literal notranslate"><span class="pre">RemoteStore.download_tensor()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.get_presigned_url"><code class="docutils literal notranslate"><span class="pre">RemoteStore.get_presigned_url()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.remote.RemoteStore.list_tensors"><code class="docutils literal notranslate"><span class="pre">RemoteStore.list_tensors()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#module-distensor.storage.adapters">Storage Adapters</a><ul>
+<li><a class="reference internal" href="#distensor.storage.adapters.create_tensor_store"><code class="docutils literal notranslate"><span class="pre">create_tensor_store()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.adapters.create_tensor_store_from_uri"><code class="docutils literal notranslate"><span class="pre">create_tensor_store_from_uri()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.adapters.get_presigned_upload_url"><code class="docutils literal notranslate"><span class="pre">get_presigned_upload_url()</span></code></a></li>
+<li><a class="reference internal" href="#distensor.storage.adapters.estimate_storage_cost"><code class="docutils literal notranslate"><span class="pre">estimate_storage_cost()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=38b66d78"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=fd10adb8"></script>
+    </body>
+</html>

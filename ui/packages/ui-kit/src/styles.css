@@ -1,4 +1,95 @@
-/* Base Tailwind imports - apps should import this */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    /* Modern Theme Variables (Hex) */
+    --background: #05050A;
+    --foreground: #ffffff;
+    
+    /* Legacy Compat (R G B) - Mapped to Dark Theme */
+    --dt-bg: 5 5 10;
+    --dt-surface: 10 15 28;
+    --dt-muted: 20 25 38;
+    --dt-border: 40 45 58;
+    --dt-text: 255 255 255;
+    --dt-text-muted: 148 163 184;
+    
+    --dt-primary: 0 240 255;
+    --dt-primary-foreground: 255 255 255;
+    --dt-success: 16 185 129;
+    --dt-warning: 245 158 11;
+    --dt-danger: 239 68 68;
+    --dt-info: 59 130 246;
+  }
+
+  html {
+    @apply h-full;
+  }
+
+  body {
+    @apply h-full antialiased bg-background text-white selection:bg-primary-500/30 selection:text-primary-100;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+
+  code,
+  pre {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+@layer utilities {
+  /* Grid Background */
+  .bg-grid-pattern {
+    background-size: 40px 40px;
+    background-image: 
+      linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    mask-image: radial-gradient(circle at 50% 50%, black 40%, transparent 100%);
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, black 40%, transparent 100%);
+  }
+
+  /* Glass Utilities */
+  .glass-panel {
+    background-color: rgba(10, 15, 28, 0.6);
+    backdrop-filter: blur(24px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+  }
+
+  .glass-card {
+    background-color: rgba(20, 25, 38, 0.4);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    transition: border-color 0.3s;
+  }
+
+  .glass-card:hover {
+    border-color: rgba(0, 240, 255, 0.3);
+  }
+
+  .text-glow {
+    text-shadow: 0 0 20px rgba(0, 240, 255, 0.5);
+  }
+  
+  /* Custom Scrollbar */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+}

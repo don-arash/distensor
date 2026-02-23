@@ -1,0 +1,124 @@
+Neural Network Modules
+======================
+
+The ``distensor.nn`` module provides neural network layers that can be
+used with Distensor's training infrastructure, including tensor-parallel
+layers for distributed training.
+
+Module Base
+-----------
+
+.. automodule:: distensor.nn.module
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+
+Lazy Modules
+------------
+
+Lazy modules defer weight allocation until the first forward pass,
+which is useful for large models that shouldn't be fully instantiated
+on a single machine.
+
+.. automodule:: distensor.nn.lazy
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+
+Parallel Layers
+---------------
+
+Parallel layers support tensor parallelism for distributed training
+across multiple workers.
+
+.. automodule:: distensor.nn.parallel
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+ParallelLinear
+~~~~~~~~~~~~~~
+
+The ``ParallelLinear`` layer supports column-parallel and row-parallel
+modes for distributing matrix multiplications across workers:
+
+.. code-block:: python
+
+   from distensor.nn.parallel import ParallelLinear, ParallelMode
+
+   # Column-parallel: split output features across workers
+   fc1 = ParallelLinear(
+       in_features=768,
+       out_features=3072,
+       parallel_mode=ParallelMode.COLUMN,
+       world_size=4,
+   )
+
+   # Row-parallel: split input features across workers
+   fc2 = ParallelLinear(
+       in_features=3072,
+       out_features=768,
+       parallel_mode=ParallelMode.ROW,
+       world_size=4,
+   )
+
+Example: Parallel MLP
+~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   import torch.nn as nn
+   import torch.nn.functional as F
+   from distensor.nn.parallel import ParallelLinear, ParallelMode
+
+   class ParallelMLP(nn.Module):
+       def __init__(self, embed_dim, hidden_dim, world_size=1):
+           super().__init__()
+           # First linear: column-parallel (split output)
+           self.fc1 = ParallelLinear(
+               embed_dim, hidden_dim,
+               parallel_mode=ParallelMode.COLUMN,
+               world_size=world_size,
+           )
+           # Second linear: row-parallel (split input)
+           self.fc2 = ParallelLinear(
+               hidden_dim, embed_dim,
+               parallel_mode=ParallelMode.ROW,
+               world_size=world_size,
+           )
+
+       def forward(self, x):
+           x = F.gelu(self.fc1(x))
+           return self.fc2(x)
+
+
+Optimizer
+---------
+
+.. automodule:: distensor.nn.optim
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+OptimizerSpec
+~~~~~~~~~~~~~
+
+Configure remote optimizers:
+
+.. code-block:: python
+
+   from distensor.nn.optim import OptimizerSpec
+
+   optimizer = OptimizerSpec(
+       name="adamw",
+       lr=1e-4,
+       weight_decay=0.01,
+       beta1=0.9,
+       beta2=0.999,
+   )
+
+   # Convert to/from protobuf for transmission
+   proto = optimizer.to_proto()
+   restored = OptimizerSpec.from_proto(proto)

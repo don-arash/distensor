@@ -1,0 +1,1400 @@
+MNIST Tutorial: End-to-End Distributed Training
+===============================================
+
+This tutorial walks you through training a TinyGPT classifier on MNIST using disTensor's
+distributed mesh. You'll learn how to:
+
+1. Define a custom transformer model for image classification
+2. Load MNIST dataset locally
+3. Configure the training loop
+4. Distribute training across the disTensor mesh
+
+Overview
+--------
+
+We'll build a TinyGPT that treats each MNIST image (28×28 = 784 pixels) as a sequence
+and uses transformer self-attention to classify handwritten digits (0-9).
+
+The complete example is available at:
+
+.. code-block:: bash
+
+   python/examples/mnist_tinygpt.py
+
+**Key Modules Used:**
+
+- :mod:`distensor.sdk` - Main SDK interface
+- :mod:`distensor.sdk.model` - Model specification (``Model``, ``ModelSpec``)
+- :mod:`distensor.sdk.data` - Data sources (``Data``, ``DataSource``)
+- :mod:`distensor.sdk.mesh` - Mesh session (``mesh()``, ``MeshSession``)
+- :mod:`distensor.nn.optim` - Optimizer specs (``OptimizerSpec``)
+
+
+Prerequisites
+-------------
+
+Before running the example:
+
+1. **Start the disTensor server:**
+
+   .. code-block:: bash
+
+      cd server && bun run dev
+
+2. **Start a worker daemon:**
+
+   .. code-block:: bash
+
+      cd python && uv run python -m distensor.worker.daemon
+
+3. **Run the example:**
+
+   .. code-block:: bash
+
+      cd python && uv run python examples/mnist_tinygpt.py
+
+
+Step 1: Define the TinyGPT Model
+--------------------------------
+
+First, we define a transformer-based classifier. The model treats each pixel as a
+"token" in a sequence, applies self-attention to learn spatial relationships,
+and outputs class logits.
+
+.. code-block:: python
+
+   import torch
+   import torch.nn as nn
+
+   class TinyGPTClassifier(nn.Module):
+       """A tiny GPT-style transformer for image classification.
+       
+       Treats images as sequences of pixels and applies transformer
+       self-attention for classification.
+       
+       Args:
+           num_pixels: Number of pixels (784 for MNIST 28x28).
+           num_classes: Number of output classes (10 for digits).
+           embed_dim: Embedding dimension.
+           num_heads: Number of attention heads.
+           num_layers: Number of transformer layers.
+           dropout: Dropout probability.
+       """
+       
+       def __init__(
+           self,
+           num_pixels: int = 784,
+           num_classes: int = 10,
+           embed_dim: int = 64,
+           num_heads: int = 4,
+           num_layers: int = 2,
+           dropout: float = 0.1,
+       ) -> None:
+           super().__init__()
+           
+           # Pixel value embedding (0-255 -> embed_dim)
+           self.pixel_emb = nn.Embedding(256, embed_dim)
+           
+           # Positional embedding for pixel positions
+           self.pos_emb = nn.Embedding(num_pixels, embed_dim)
+           
+           # Transformer encoder blocks
+           self.blocks = nn.ModuleList([
+               TransformerBlock(embed_dim, num_heads, dropout)
+               for _ in range(num_layers)
+           ])
+           
+           # Classification head
+           self.ln_f = nn.LayerNorm(embed_dim)
+           self.classifier = nn.Sequential(
+               nn.Linear(embed_dim, embed_dim),
+               nn.GELU(),
+               nn.Dropout(dropout),
+               nn.Linear(embed_dim, num_classes),
+           )
+       
+       def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
+           """Forward pass.
+           
+           Args:
+               pixel_values: [batch, 784] integers 0-255
+               
+           Returns:
+               Class logits [batch, 10]
+           """
+           batch_size, seq_len = pixel_values.shape
+           pixel_values = pixel_values.clamp(0, 255).long()
+           
+           # Embed pixels and positions
+           positions = torch.arange(seq_len, device=pixel_values.device)
+           x = self.pixel_emb(pixel_values) + self.pos_emb(positions)
+           
+           # Apply transformer blocks
+           for block in self.blocks:
+               x = block(x)
+           
+           # Global average pooling + classification
+           x = self.ln_f(x).mean(dim=1)
+           return self.classifier(x)
+
+**Transformer Block:**
+
+.. code-block:: python
+
+   class TransformerBlock(nn.Module):
+       """Pre-norm transformer block."""
+       
+       def __init__(self, embed_dim: int, num_heads: int, dropout: float):
+           super().__init__()
+           self.ln1 = nn.LayerNorm(embed_dim)
+           self.attn = nn.MultiheadAttention(
+               embed_dim, num_heads, dropout=dropout, batch_first=True
+           )
+           self.ln2 = nn.LayerNorm(embed_dim)
+           self.mlp = nn.Sequential(
+               nn.Linear(embed_dim, 4 * embed_dim),
+               nn.GELU(),
+               nn.Dropout(dropout),
+               nn.Linear(4 * embed_dim, embed_dim),
+               nn.Dropout(dropout),
+           )
+       
+       def forward(self, x: torch.Tensor) -> torch.Tensor:
+           # Self-attention with residual
+           x_norm = self.ln1(x)
+           attn_out, _ = self.attn(x_norm, x_norm, x_norm)
+           x = x + attn_out
+           
+           # FFN with residual
+           x = x + self.mlp(self.ln2(x))
+           return x
+
+.. seealso::
+
+   - :mod:`distensor.models.minigpt` - Built-in MiniGPT model
+   - :class:`distensor.sdk.model.ModelSpec` - Model specification
+
+
+Step 2: Load MNIST Dataset Locally
+----------------------------------
+
+disTensor supports loading datasets locally via torchvision. The data is cached
+in ``./data`` for subsequent runs.
+
+**Using DataSource.from_torchvision():**
+
+.. code-block:: python
+
+   import distensor as ds
+   
+   # Create data specification for MNIST
+   data = ds.Data(
+       source=ds.DataSource.from_torchvision("mnist", train=True),
+       batch_size=64,
+       shuffle=True,
+   )
+
+This uses :class:`distensor.sdk.data.DataSource` with the torchvision backend.
+The dataset is downloaded to ``./data`` on both the client and worker.
+
+**Custom Dataset Wrapper (optional):**
+
+If you need more control over preprocessing, create a custom wrapper:
+
+.. code-block:: python
+
+   from torchvision import datasets, transforms
+   
+   class MNISTForTransformer:
+       """MNIST wrapper that flattens images to sequences."""
+       
+       def __init__(self, train: bool = True, data_dir: str = "./data"):
+           transform = transforms.ToTensor()
+           self.dataset = datasets.MNIST(
+               root=data_dir,
+               train=train,
+               download=True,
+               transform=transform,
+           )
+       
+       def __len__(self) -> int:
+           return len(self.dataset)
+       
+       def __getitem__(self, idx: int):
+           image, label = self.dataset[idx]
+           
+           # Flatten [1, 28, 28] -> [784]
+           pixel_values = image.view(-1)
+           
+           # Convert to [0, 255] integers
+           pixel_values = (pixel_values * 255).long()
+           
+           return pixel_values, label
+
+.. seealso::
+
+   - :class:`distensor.sdk.data.Data` - High-level data interface
+   - :class:`distensor.sdk.data.DataSource` - Data source specification
+   - :class:`distensor.sdk.data.SourceType` - Supported source types
+
+
+Step 3: Configure Training
+--------------------------
+
+Set up your training hyperparameters:
+
+.. code-block:: python
+
+   config = {
+       # Model
+       "num_pixels": 784,
+       "num_classes": 10,
+       "embed_dim": 64,
+       "num_heads": 4,
+       "num_layers": 2,
+       "dropout": 0.1,
+       
+       # Training
+       "batch_size": 64,
+       "epochs": 10,
+       "learning_rate": 1e-3,
+       "weight_decay": 0.01,
+       
+       # disTensor
+       "min_workers": 1,
+       "checkpoint_interval": "5m",
+   }
+
+**Optimizer Specification:**
+
+Use :class:`distensor.nn.optim.OptimizerSpec` to configure the optimizer that
+will run on the remote worker:
+
+.. code-block:: python
+
+   optimizer = ds.OptimizerSpec(
+       name="adamw",
+       lr=config["learning_rate"],
+       weight_decay=config["weight_decay"],
+       beta1=0.9,
+       beta2=0.999,
+   )
+
+.. seealso::
+
+   - :class:`distensor.nn.optim.OptimizerSpec` - Remote optimizer configuration
+   - :mod:`distensor.job.config` - Job configuration options
+
+
+Step 4: Distribute with disTensor Mesh
+--------------------------------------
+
+Now we put it all together using the :func:`distensor.sdk.mesh.mesh` context manager.
+
+**4.1 Connect to disTensor:**
+
+.. code-block:: python
+
+   import distensor as ds
+   
+   # Connect to the coordinator
+   ds.connect(
+       api_key="your-api-key",
+       base_url="http://localhost:3001",
+   )
+
+**4.2 Wait for Workers:**
+
+.. code-block:: python
+
+   # Get client and wait for workers
+   client = ds.get_client()
+   stats = client.wait_for_workers(
+       min_workers=1,
+       timeout=30,
+       poll_interval=1,
+   )
+   print(f"Found {stats['network']['activeWorkers']} workers")
+
+**4.3 Define Model with from_factory():**
+
+Use :meth:`ModelSpec.from_factory() <distensor.sdk.model.ModelSpec.from_factory>`
+to send your custom model class to remote workers:
+
+.. code-block:: python
+
+   model = ds.Model(
+       ds.ModelSpec.from_factory(
+           TinyGPTClassifier,
+           num_pixels=784,
+           num_classes=10,
+           embed_dim=64,
+           num_heads=4,
+           num_layers=2,
+           dropout=0.1,
+       )
+   )
+
+The model class is serialized with ``cloudpickle`` and reconstructed on the worker.
+
+**4.4 Create Mesh Session and Train:**
+
+.. code-block:: python
+
+   # Progress callback
+   def on_progress(event: ds.MeshProgress) -> None:
+       loss = event.metrics.get("loss", 0) if event.metrics else 0
+       acc = event.metrics.get("accuracy", 0) if event.metrics else 0
+       print(f"Epoch {event.epoch + 1} | Loss: {loss:.4f} | Acc: {acc:.2%}")
+   
+   # Train with mesh
+   with ds.mesh(min_workers=1, checkpoint_interval="5m") as mesh:
+       # Submit training job
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=10,
+           optimizer=optimizer,
+           loss="cross_entropy",
+           on_progress=on_progress,
+       )
+       print(f"Job submitted: {job.id}")
+       
+       # Wait for completion
+       metrics = mesh.wait(job.id, timeout=600)
+       print(f"Training complete! Loss: {metrics['final_loss']}")
+
+**4.5 Download Checkpoints:**
+
+After training, download the model checkpoint:
+
+.. code-block:: python
+
+       # List available checkpoints
+       checkpoints = mesh.list_checkpoints(job.id)
+       for cp in checkpoints:
+           print(f"Checkpoint: {cp['id']} (epoch {cp['epoch']})")
+       
+       # Download the model
+       mesh.download_model(job.id, "mnist_model.pt")
+
+.. seealso::
+
+   - :func:`distensor.sdk.mesh.mesh` - Mesh context manager
+   - :class:`distensor.sdk.mesh.MeshSession` - Mesh session methods
+   - :class:`distensor.sdk.mesh.MeshJob` - Job information
+
+
+What Happens Under the Hood
+---------------------------
+
+When you call ``mesh.train()``, disTensor performs several steps to distribute
+your model efficiently. Understanding this pipeline helps you optimize performance.
+
+**1. Model Serialization**
+
+Your model class is serialized using ``cloudpickle``:
+
+.. code-block:: python
+
+   # When you use from_factory():
+   model = ds.Model(
+       ds.ModelSpec.from_factory(TinyGPTClassifier, num_pixels=784, ...)
+   )
+   
+   # disTensor serializes:
+   # - The TinyGPTClassifier class definition
+   # - Constructor arguments (num_pixels, embed_dim, etc.)
+   # - Sent to workers who reconstruct the model
+
+**2. Graph Analysis**
+
+The :class:`~distensor.graph.analyzer.GraphAnalyzer` traces your model to build
+a compute graph (:class:`~distensor.graph.ir.ComputeGraph`).
+
+**Key imports:** :mod:`distensor.graph.analyzer`, :mod:`distensor.graph.ir`
+
+.. code-block:: python
+
+   from distensor.graph.analyzer import GraphAnalyzer
+   from distensor.graph.ir import ComputeGraph
+   
+   # disTensor analyzes your model automatically:
+   # 1. Traces forward pass operations
+   # 2. Identifies layer types (Linear, Attention, Embedding, etc.)
+   # 3. Determines distribution hints per operation
+   # 4. Creates backward pass graph for gradients
+   
+   # You can also manually analyze a model:
+   # analyzer = GraphAnalyzer()
+   # forward_graph = analyzer.analyze_forward(model, example_input)
+   # backward_graph = analyzer.analyze_backward(forward_graph)
+
+The analyzer identifies operation types (:class:`~distensor.graph.ir.OpType`)
+and assigns distribution hints (:class:`~distensor.graph.ir.DistributionHint`).
+
+**Key classes:** :class:`~distensor.graph.ir.OpType`, :class:`~distensor.graph.ir.DistributionHint`,
+:class:`~distensor.graph.ir.Node`, :class:`~distensor.graph.ir.TensorSpec`
+
+.. code-block:: python
+
+   from distensor.graph.ir import OpType, DistributionHint, Node, TensorSpec
+   
+   # Operation types determine parallelization strategy:
+   # - OpType.EMBEDDING → ROW_PARALLEL (split vocab dimension)
+   # - OpType.MULTI_HEAD_ATTENTION → HEAD_PARALLEL (split heads)
+   # - OpType.LINEAR → COLUMN_PARALLEL (split output dim)
+   # - OpType.LAYER_NORM → REPLICATE (needs full tensor)
+   
+   # For TinyGPTClassifier, the analyzer discovers:
+   # - pixel_emb: Embedding → ROW_PARALLEL hint
+   # - attn: MultiHeadAttention → HEAD_PARALLEL hint
+   # - classifier: Linear → COLUMN_PARALLEL hint
+
+.. seealso::
+
+   - :class:`distensor.graph.analyzer.GraphAnalyzer` - Base analyzer class
+   - :class:`distensor.graph.ir.ComputeGraph` - Compute graph container
+   - :class:`distensor.graph.ir.Node` - Graph node representation
+   - :class:`distensor.graph.ir.OpType` - Operation type enumeration
+   - :class:`distensor.graph.ir.DistributionHint` - Distribution strategy hints
+   - :class:`distensor.graph.ir.TensorSpec` - Tensor shape/dtype specification
+
+**3. Model Partitioning**
+
+The :class:`~distensor.engine.partitioner.ModelPartitioner` creates an
+:class:`~distensor.engine.partitioner.ExecutionPlan`.
+
+**Key imports:** :mod:`distensor.engine.partitioner`, :mod:`distensor.platforms.tensor_parallel`
+
+.. code-block:: python
+
+   from distensor.engine.partitioner import (
+       ModelPartitioner,
+       ExecutionPlan,
+       NodeAssignment,
+   )
+   from distensor.platforms.tensor_parallel import TensorPartition
+   
+   # The partitioner:
+   # 1. Analyzes worker capabilities (GPU memory, compute)
+   # 2. Assigns operations to workers based on hints
+   # 3. Determines tensor partition dimensions
+   # 4. Identifies synchronization points
+   
+   # Example execution plan for 2 workers:
+   # - pixel_emb: Split embedding rows [0:128] and [128:256]
+   # - attn: Each worker handles 2 of 4 attention heads
+   # - classifier: Split output dimension [0:5] and [5:10]
+   # - sync_points: All-reduce after attention, before loss
+
+**Key classes:** :class:`~distensor.engine.partitioner.ModelPartitioner`,
+:class:`~distensor.engine.partitioner.ExecutionPlan`,
+:class:`~distensor.engine.partitioner.NodeAssignment`,
+:class:`~distensor.platforms.tensor_parallel.TensorPartition`
+
+.. seealso::
+
+   - :mod:`distensor.engine.partitioner` - Partitioning module
+   - :mod:`distensor.platforms.tensor_parallel` - Tensor parallelism utilities
+
+**4. Distributed Execution**
+
+Workers execute their assigned operations in parallel:
+
+.. code-block:: text
+
+   ┌─────────────────┐     ┌─────────────────┐
+   │   Worker 0      │     │   Worker 1      │
+   │                 │     │                 │
+   │ pixel_emb[0:128]│     │pixel_emb[128:256]│
+   │ attn heads 0,1  │     │ attn heads 2,3  │
+   │ classifier[:5]  │     │ classifier[5:10]│
+   └────────┬────────┘     └────────┬────────┘
+            │                       │
+            └───────┬───────────────┘
+                    │
+            ┌───────▼───────┐
+            │  All-Reduce   │  ← Gradient synchronization
+            │  (gradients)  │
+            └───────────────┘
+
+**5. Optimizer State Distribution**
+
+Optimizer state (momentum, variance) is also partitioned across workers:
+
+.. code-block:: python
+
+   # Your OptimizerSpec describes the configuration
+   optimizer = ds.OptimizerSpec(name="adamw", lr=1e-3, ...)
+   
+   # disTensor creates distributed optimizer state:
+   # - Each worker holds state for their parameter partitions
+   # - Reduces memory per worker
+   # - State synchronized only when needed (e.g., checkpointing)
+
+.. seealso::
+
+   - :mod:`distensor.graph` - Graph IR and analysis
+   - :class:`distensor.graph.analyzer.GraphAnalyzer` - Model analysis
+   - :class:`distensor.graph.ir.ComputeGraph` - Compute graph representation
+   - :class:`distensor.graph.ir.OpType` - Operation types
+   - :class:`distensor.graph.ir.DistributionHint` - Distribution strategies
+   - :class:`distensor.engine.partitioner.ModelPartitioner` - Partitioning
+   - :class:`distensor.engine.partitioner.ExecutionPlan` - Execution plan
+
+
+Using Custom Optimizers
+-----------------------
+
+disTensor provides the :mod:`distensor.nn.optim` module for configuring
+optimizers that run on remote workers.
+
+**Built-in Optimizer Classes**
+
+Use the convenience classes for common optimizers:
+
+.. code-block:: python
+
+   from distensor.nn.optim import RemoteAdamW, RemoteSGD
+   
+   # AdamW with tensor parallelism
+   optimizer = RemoteAdamW(
+       lr=5e-4,
+       weight_decay=0.05,
+       beta1=0.9,
+       beta2=0.999,
+       tensor_parallelism=4,  # Shard optimizer state across 4 workers
+   )
+   
+   # SGD with Nesterov momentum
+   optimizer = RemoteSGD(
+       lr=0.01,
+       momentum=0.9,
+       weight_decay=1e-4,
+       nesterov=True,
+   )
+
+**Custom Optimizer Configuration**
+
+For full control, use :class:`~distensor.nn.optim.OptimizerSpec` directly:
+
+.. code-block:: python
+
+   from distensor.nn.optim import OptimizerSpec
+   
+   # Custom configuration with all parameters
+   optimizer = OptimizerSpec(
+       name="adamw",
+       lr=1e-3,
+       weight_decay=0.01,
+       beta1=0.9,
+       beta2=0.999,
+       epsilon=1e-8,
+       tensor_parallelism=2,
+       extra={
+           # Additional optimizer-specific options
+           "amsgrad": True,
+           "fused": True,  # Use fused CUDA kernels if available
+       },
+   )
+
+**Learning Rate Schedules**
+
+Configure learning rate schedules via the ``extra`` field:
+
+.. code-block:: python
+
+   optimizer = ds.OptimizerSpec(
+       name="adamw",
+       lr=1e-3,
+       extra={
+           # Cosine annealing with warmup
+           "lr_scheduler": "cosine",
+           "warmup_steps": 100,
+           "min_lr": 1e-5,
+           
+           # Or linear warmup + decay
+           # "lr_scheduler": "linear",
+           # "warmup_ratio": 0.1,
+       },
+   )
+
+**Gradient Clipping**
+
+Enable gradient clipping to stabilize training:
+
+.. code-block:: python
+
+   optimizer = ds.OptimizerSpec(
+       name="adamw",
+       lr=1e-3,
+       extra={
+           "max_grad_norm": 1.0,  # Clip gradients to this norm
+           # Or clip by value:
+           # "max_grad_value": 0.5,
+       },
+   )
+
+**Complete Example with Custom Optimizer**
+
+.. code-block:: python
+
+   import distensor as ds
+   from distensor.nn.optim import RemoteAdamW
+   
+   # Custom optimizer with all bells and whistles
+   optimizer = RemoteAdamW(
+       lr=5e-4,
+       weight_decay=0.05,
+       beta1=0.9,
+       beta2=0.98,  # Lower beta2 for transformers
+       epsilon=1e-6,
+       tensor_parallelism=2,
+       # Extra configuration via kwargs
+       amsgrad=False,
+       fused=True,
+   )
+   
+   # Add scheduler config
+   optimizer.extra["lr_scheduler"] = "cosine"
+   optimizer.extra["warmup_steps"] = 500
+   optimizer.extra["max_grad_norm"] = 1.0
+   
+   # Use in training
+   with ds.mesh(min_workers=2) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=20,
+           optimizer=optimizer,
+           loss="cross_entropy",
+       )
+       mesh.wait(job.id)
+
+.. seealso::
+
+   - :mod:`distensor.nn.optim` - Optimizer module
+   - :class:`distensor.nn.optim.OptimizerSpec` - Base optimizer spec
+   - :class:`distensor.nn.optim.RemoteAdamW` - AdamW optimizer
+   - :class:`distensor.nn.optim.RemoteSGD` - SGD optimizer
+
+
+Extending with Custom Optimizers
+--------------------------------
+
+If you need an optimizer that isn't built into disTensor (e.g., Muon, SOAP, Shampoo),
+you can extend :class:`~distensor.nn.optim.OptimizerSpec` to create your own.
+
+**Example: Adding Muon Optimizer**
+
+`Muon <https://github.com/KellerJordan/modded-nanogpt>`_ is a momentum-based optimizer
+that uses orthogonalization. Here's how to add it to disTensor:
+
+.. code-block:: python
+
+   from distensor.nn.optim import OptimizerSpec
+   from dataclasses import dataclass
+   from typing import Any
+   
+   @dataclass
+   class RemoteMuon(OptimizerSpec):
+       """Muon optimizer configured for remote mesh execution.
+       
+       Muon uses Newton-Schulz orthogonalization on the momentum
+       buffer for improved training dynamics.
+       
+       Args:
+           lr: Learning rate (default: 0.02).
+           momentum: Momentum factor (default: 0.95).
+           nesterov: Use Nesterov momentum (default: True).
+           ns_steps: Newton-Schulz iteration steps (default: 5).
+           tensor_parallelism: Tensor parallel sharding degree.
+       """
+       
+       def __init__(
+           self,
+           lr: float = 0.02,
+           momentum: float = 0.95,
+           nesterov: bool = True,
+           ns_steps: int = 5,
+           tensor_parallelism: int = 1,
+           **extra: Any,
+       ) -> None:
+           extra_config = dict(extra)
+           extra_config["nesterov"] = nesterov
+           extra_config["ns_steps"] = ns_steps
+           
+           super().__init__(
+               name="muon",  # Register as "muon" optimizer
+               lr=lr,
+               weight_decay=0.0,  # Muon doesn't use weight decay
+               beta1=0.0,
+               beta2=0.0,
+               epsilon=0.0,
+               momentum=momentum,
+               tensor_parallelism=tensor_parallelism,
+               extra=extra_config,
+           )
+   
+   # Usage:
+   optimizer = RemoteMuon(
+       lr=0.02,
+       momentum=0.95,
+       ns_steps=5,
+       tensor_parallelism=2,
+   )
+   
+   with ds.mesh(min_workers=2) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=10,
+           optimizer=optimizer,
+       )
+
+**Registering Custom Optimizers on Workers**
+
+For the worker to recognize your custom optimizer, you need to register it.
+Create a file that workers can import:
+
+.. code-block:: python
+
+   # my_optimizers.py - Include this in your project
+   
+   import torch
+   import torch.nn as nn
+   
+   class Muon(torch.optim.Optimizer):
+       """Muon optimizer implementation.
+       
+       From: https://github.com/KellerJordan/modded-nanogpt
+       """
+       
+       def __init__(
+           self,
+           params,
+           lr: float = 0.02,
+           momentum: float = 0.95,
+           nesterov: bool = True,
+           ns_steps: int = 5,
+       ):
+           defaults = dict(
+               lr=lr,
+               momentum=momentum,
+               nesterov=nesterov,
+               ns_steps=ns_steps,
+           )
+           super().__init__(params, defaults)
+       
+       @torch.no_grad()
+       def step(self, closure=None):
+           loss = None
+           if closure is not None:
+               with torch.enable_grad():
+                   loss = closure()
+           
+           for group in self.param_groups:
+               lr = group["lr"]
+               momentum = group["momentum"]
+               nesterov = group["nesterov"]
+               ns_steps = group["ns_steps"]
+               
+               for p in group["params"]:
+                   if p.grad is None:
+                       continue
+                   
+                   d_p = p.grad
+                   
+                   # Get or initialize momentum buffer
+                   state = self.state[p]
+                   if "momentum_buffer" not in state:
+                       state["momentum_buffer"] = torch.zeros_like(p)
+                   
+                   buf = state["momentum_buffer"]
+                   buf.mul_(momentum).add_(d_p)
+                   
+                   # Apply Newton-Schulz orthogonalization
+                   if p.dim() >= 2:
+                       buf_orth = self._newton_schulz(buf, ns_steps)
+                   else:
+                       buf_orth = buf
+                   
+                   if nesterov:
+                       d_p = d_p.add(buf_orth, alpha=momentum)
+                   else:
+                       d_p = buf_orth
+                   
+                   p.add_(d_p, alpha=-lr)
+           
+           return loss
+       
+       def _newton_schulz(self, G, steps=5):
+           """Newton-Schulz orthogonalization."""
+           a, b, c = (3.4445, -4.7750, 2.0315)
+           X = G.view(G.shape[0], -1)
+           X = X / (X.norm() + 1e-7)
+           
+           if X.shape[0] > X.shape[1]:
+               X = X.T
+               transpose = True
+           else:
+               transpose = False
+           
+           for _ in range(steps):
+               A = X @ X.T
+               B = b * A + c * A @ A
+               X = a * X + B @ X
+           
+           if transpose:
+               X = X.T
+           
+           return X.view_as(G)
+   
+   # Register with disTensor's optimizer factory
+   def register_custom_optimizers():
+       """Call this on worker startup to register custom optimizers."""
+       from distensor.worker.executor import register_optimizer
+       
+       register_optimizer("muon", Muon)
+
+**Using Custom Optimizer in Training**
+
+.. code-block:: python
+
+   import distensor as ds
+   from my_optimizers import RemoteMuon
+   
+   # Connect and setup
+   ds.connect(api_key="your-api-key")
+   
+   model = ds.Model.from_config("minigpt", vocab_size=256, embed_dim=64)
+   data = ds.Data("synthetic_text", batch_size=32)
+   
+   # Use custom Muon optimizer
+   optimizer = RemoteMuon(
+       lr=0.02,
+       momentum=0.95,
+       ns_steps=5,
+   )
+   
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=10,
+           optimizer=optimizer,
+           loss="cross_entropy",
+       )
+       mesh.wait(job.id)
+
+.. seealso::
+
+   - :class:`distensor.nn.optim.OptimizerSpec` - Base class to extend
+   - :class:`distensor.nn.optim.RemoteAdamW` - Example implementation
+   - :mod:`distensor.worker.executor` - Worker execution (optimizer registration)
+
+
+Extending with Custom Tokenizers
+--------------------------------
+
+For language model training, you may need custom tokenizers. disTensor supports
+both built-in tokenizers and custom implementations.
+
+**Using Built-in Tokenizer Configs**
+
+The :class:`~distensor.sdk.data.TokenizerConfig` class provides preset configurations:
+
+.. code-block:: python
+
+   from distensor.sdk.data import TokenizerConfig, DataSource
+   
+   # Character-level tokenization (built-in)
+   char_config = TokenizerConfig.for_character(vocab_size=256)
+   
+   # GPT-2 tokenization (requires transformers)
+   gpt2_config = TokenizerConfig.for_gpt2()
+   
+   # Custom tokenizer config
+   custom_config = TokenizerConfig(
+       vocab_size=32000,
+       max_seq_len=2048,
+       pad_token_id=0,
+       bos_token_id=1,
+       eos_token_id=2,
+       tokenizer_name="my-custom-tokenizer",
+   )
+   
+   # Use with text data
+   data = ds.Data(
+       source=DataSource.from_text_file(
+           "./data/corpus.txt",
+           tokenizer_config=custom_config,
+       ),
+       batch_size=32,
+   )
+
+**Creating a Custom Tokenizer Class**
+
+Extend the :class:`~distensor.sdk.data.CharacterTokenizer` or create your own:
+
+.. code-block:: python
+
+   from distensor.sdk.data import CharacterTokenizer
+   
+   class BytePairTokenizer:
+       """Custom BPE tokenizer wrapper.
+       
+       Wraps a pre-trained BPE tokenizer for use with disTensor.
+       """
+       
+       def __init__(
+           self,
+           vocab_file: str,
+           merges_file: str,
+           vocab_size: int = 32000,
+       ):
+           self.vocab_size = vocab_size
+           self.pad_token_id = 0
+           self.bos_token_id = 1
+           self.eos_token_id = 2
+           
+           # Load your BPE vocab and merges
+           self.vocab = self._load_vocab(vocab_file)
+           self.merges = self._load_merges(merges_file)
+           self.encoder = {v: k for k, v in enumerate(self.vocab)}
+           self.decoder = {k: v for k, v in enumerate(self.vocab)}
+       
+       def _load_vocab(self, path: str) -> list[str]:
+           with open(path) as f:
+               return [line.strip() for line in f]
+       
+       def _load_merges(self, path: str) -> list[tuple[str, str]]:
+           with open(path) as f:
+               return [tuple(line.strip().split()) for line in f]
+       
+       def encode(self, text: str) -> list[int]:
+           """Encode text to token IDs."""
+           # Implement BPE encoding
+           tokens = self._bpe_encode(text)
+           return [self.encoder.get(t, 0) for t in tokens]
+       
+       def decode(self, token_ids: list[int]) -> str:
+           """Decode token IDs to text."""
+           tokens = [self.decoder.get(tid, "") for tid in token_ids]
+           return "".join(tokens)
+       
+       def _bpe_encode(self, text: str) -> list[str]:
+           # Your BPE implementation
+           # ... (merge operations)
+           return list(text)  # Placeholder
+   
+   # Use custom tokenizer
+   tokenizer = BytePairTokenizer(
+       vocab_file="./vocab.txt",
+       merges_file="./merges.txt",
+   )
+   
+   # Tokenize your data manually
+   text = "Hello, world!"
+   token_ids = tokenizer.encode(text)
+   print(f"Tokens: {token_ids}")
+
+**Using HuggingFace Tokenizers**
+
+For most use cases, HuggingFace tokenizers are recommended:
+
+.. code-block:: python
+
+   from distensor.sdk.data import DataSource, TokenizerConfig
+   
+   # Use any HuggingFace tokenizer
+   config = TokenizerConfig(
+       vocab_size=50257,
+       max_seq_len=1024,
+       tokenizer_name="gpt2",  # Or "meta-llama/Llama-2-7b", etc.
+   )
+   
+   data = ds.Data(
+       source=DataSource.from_text_file(
+           "./data/corpus.txt",
+           tokenizer_config=config,
+       ),
+       batch_size=32,
+   )
+   
+   # Or use from_huggingface for pre-tokenized datasets
+   data = ds.Data(
+       source=DataSource.from_huggingface(
+           "wikitext",
+           split="train",
+           subset="wikitext-2-v1",
+       ),
+       batch_size=32,
+   )
+
+**Custom Text Dataset with Tokenizer**
+
+Create a complete custom text dataset:
+
+.. code-block:: python
+
+   import torch
+   from torch.utils.data import Dataset
+   from transformers import AutoTokenizer
+   
+   class CustomTextDataset(Dataset):
+       """Custom text dataset with HuggingFace tokenizer."""
+       
+       def __init__(
+           self,
+           texts: list[str],
+           tokenizer_name: str = "gpt2",
+           max_length: int = 512,
+       ):
+           self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
+           self.max_length = max_length
+           
+           # Tokenize all texts
+           self.encodings = self.tokenizer(
+               texts,
+               truncation=True,
+               padding="max_length",
+               max_length=max_length,
+               return_tensors="pt",
+           )
+       
+       def __len__(self) -> int:
+           return len(self.encodings["input_ids"])
+       
+       def __getitem__(self, idx: int):
+           input_ids = self.encodings["input_ids"][idx]
+           # For language modeling, labels are shifted inputs
+           labels = input_ids.clone()
+           return input_ids, labels
+   
+   # Load your texts
+   with open("./data/corpus.txt") as f:
+       texts = f.readlines()
+   
+   # Create dataset
+   dataset = CustomTextDataset(
+       texts=texts,
+       tokenizer_name="gpt2",
+       max_length=512,
+   )
+   
+   # Use with disTensor
+   data = ds.Data(
+       source=ds.DataSource(
+           source_type=ds.SourceType.CUSTOM,
+           path="custom",
+           config={"dataset": dataset},
+       ),
+       batch_size=32,
+   )
+
+.. seealso::
+
+   - :class:`distensor.sdk.data.TokenizerConfig` - Tokenizer configuration
+   - :class:`distensor.sdk.data.CharacterTokenizer` - Built-in character tokenizer
+   - :class:`distensor.sdk.data.TextFileDataset` - Text file dataset
+   - :func:`distensor.sdk.data.create_text_dataloader` - Text dataloader helper
+
+
+Using Your Own Data
+-------------------
+
+disTensor supports various data sources through the :class:`~distensor.sdk.data.DataSource`
+class. Here's how to use your own data.
+
+**Local Files and Directories**
+
+Load data from local files or directories:
+
+.. code-block:: python
+
+   import distensor as ds
+   
+   # From local directory
+   data = ds.Data(
+       source=ds.DataSource.from_local("./my_dataset/"),
+       batch_size=32,
+   )
+   
+   # From a specific file (CSV, Parquet, etc.)
+   data = ds.Data(
+       source=ds.DataSource.from_local("./data/train.csv"),
+       batch_size=32,
+   )
+
+**Custom PyTorch Dataset**
+
+Wrap your own ``torch.utils.data.Dataset``:
+
+.. code-block:: python
+
+   import torch
+   from torch.utils.data import Dataset, DataLoader
+   import distensor as ds
+   
+   class MyCustomDataset(Dataset):
+       """Your custom dataset implementation."""
+       
+       def __init__(self, data_path: str, transform=None):
+           self.data_path = data_path
+           self.transform = transform
+           # Load your data
+           self.samples = self._load_data()
+       
+       def _load_data(self):
+           # Load from CSV, JSON, images, etc.
+           import pandas as pd
+           df = pd.read_csv(self.data_path)
+           return list(df.itertuples(index=False))
+       
+       def __len__(self) -> int:
+           return len(self.samples)
+       
+       def __getitem__(self, idx: int):
+           sample = self.samples[idx]
+           x = torch.tensor(sample[:-1], dtype=torch.float32)
+           y = torch.tensor(sample[-1], dtype=torch.long)
+           
+           if self.transform:
+               x = self.transform(x)
+           
+           return x, y
+   
+   # Use with disTensor
+   dataset = MyCustomDataset("./data/train.csv")
+   data = ds.Data(
+       source=ds.DataSource(
+           source_type=ds.SourceType.CUSTOM,
+           path="custom",
+           config={"dataset": dataset},
+       ),
+       batch_size=64,
+   )
+
+**Cloud Storage (S3, GCS, Azure)**
+
+Load data from cloud storage:
+
+.. code-block:: python
+
+   import distensor as ds
+   
+   # From AWS S3
+   data = ds.Data(
+       source=ds.DataSource.from_s3(
+           "s3://my-bucket/training-data/",
+           credentials=ds.Credentials(
+               aws_access_key="AKIA...",
+               aws_secret_key="...",
+               aws_region="us-west-2",
+           ),
+       ),
+       batch_size=64,
+   )
+   
+   # From Google Cloud Storage
+   data = ds.Data(
+       source=ds.DataSource.from_gcs(
+           "gs://my-bucket/data/",
+           credentials=ds.Credentials.from_env(),  # Uses GOOGLE_APPLICATION_CREDENTIALS
+       ),
+       batch_size=64,
+   )
+
+**HuggingFace Datasets**
+
+Load datasets from HuggingFace Hub:
+
+.. code-block:: python
+
+   import distensor as ds
+   
+   # Load any HuggingFace dataset
+   data = ds.Data(
+       source=ds.DataSource.from_huggingface(
+           "wikitext",
+           split="train",
+           subset="wikitext-2-v1",
+       ),
+       batch_size=32,
+   )
+   
+   # With custom preprocessing
+   data = ds.Data(
+       source=ds.DataSource.from_huggingface("imdb", split="train"),
+       batch_size=32,
+   )
+   data.read(lambda row: (row["text"], row["label"]))
+
+**Text Files for Language Models**
+
+For training language models on text corpora:
+
+.. code-block:: python
+
+   import distensor as ds
+   from distensor.sdk.data import TokenizerConfig
+   
+   # Character-level tokenization
+   data = ds.Data(
+       source=ds.DataSource.from_text_file(
+           "./data/corpus.txt",
+           tokenizer_config=TokenizerConfig.for_character(vocab_size=256),
+       ),
+       batch_size=32,
+   )
+   
+   # GPT-2 tokenization (requires transformers)
+   data = ds.Data(
+       source=ds.DataSource.from_text_file(
+           "./data/corpus.txt",
+           tokenizer_config=TokenizerConfig.for_gpt2(),
+       ),
+       batch_size=32,
+   )
+
+**Adding Transforms**
+
+Apply transformations to your data:
+
+.. code-block:: python
+
+   data = ds.Data(
+       source=ds.DataSource.from_torchvision("cifar10"),
+       batch_size=64,
+   )
+   
+   # Add standard transforms
+   data.add_transform("normalize", mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5])
+   data.add_transform("random_horizontal_flip", p=0.5)
+   data.add_transform("random_crop", size=32, padding=4)
+   
+   # Custom transform function
+   def my_augment(x):
+       # Your custom augmentation
+       return x + torch.randn_like(x) * 0.1
+   
+   data.add_transform("custom", fn=my_augment)
+
+**Data Distribution to Workers**
+
+When training starts, disTensor handles data distribution:
+
+.. code-block:: text
+
+   1. DataSource specification is serialized and sent to workers
+   2. Each worker loads data locally (or from cloud storage)
+   3. Workers coordinate to avoid duplicate batches (data parallelism)
+   4. For large datasets, workers can stream from cloud storage
+
+For best performance:
+
+- **Small datasets**: Use ``from_torchvision()`` - cached locally
+- **Medium datasets**: Use ``from_local()`` with NFS/shared storage
+- **Large datasets**: Use ``from_s3()`` or ``from_gcs()`` for streaming
+
+.. seealso::
+
+   - :class:`distensor.sdk.data.Data` - High-level data interface
+   - :class:`distensor.sdk.data.DataSource` - Data source specification
+   - :class:`distensor.sdk.data.SourceType` - All supported source types
+   - :class:`distensor.sdk.data.Credentials` - Cloud credentials
+   - :class:`distensor.sdk.data.TokenizerConfig` - Tokenizer configuration
+
+
+Complete Example
+----------------
+
+The full example is in ``examples/mnist_tinygpt.py``:
+
+.. code-block:: bash
+
+   cd python && uv run python examples/mnist_tinygpt.py
+
+**Expected Output:**
+
+.. code-block:: text
+
+   📥 Verifying local MNIST dataset...
+   Loaded MNIST train: 60000 samples
+   Loaded MNIST test: 10000 samples
+   
+   ======================================================================
+     MNIST Classification with TinyGPT - Distributed Training
+   ======================================================================
+   
+   📡 [1/6] Connecting to disTensor coordinator...
+       ✓ Connected to http://localhost:3001
+   
+   ⏳ [2/6] Waiting for available workers...
+       ✓ Found 1 active worker(s)
+         - MPS: 1 workers, 8.0 GB
+   
+   🧠 [3/6] Defining TinyGPT model...
+       ✓ Model: TinyGPTClassifier
+         - Pixels: 784 (28x28 flattened)
+         - Classes: 10
+         - Embed dim: 64
+         - Layers: 2, Heads: 4
+   
+   📊 [4/6] Setting up MNIST data (local)...
+       ✓ Dataset: MNIST (torchvision)
+         - Batch size: 64
+   
+   ⚙️  [5/6] Configuring optimizer...
+       ✓ Optimizer: AdamW
+         - Learning rate: 0.001
+   
+   🚀 [6/6] Starting distributed training...
+       ✓ Job submitted: abc12345...
+       ✓ Estimated cost: $0.0012
+   
+       Training progress:
+       ------------------------------------------------------------
+       [██░░░░░░░░░░░░░░░░░░] Epoch 1/10 | Loss: 2.3012 | Acc: 11.23%
+       [████░░░░░░░░░░░░░░░░] Epoch 2/10 | Loss: 1.8234 | Acc: 45.67%
+       ...
+       [████████████████████] Epoch 10/10 | Loss: 0.2145 | Acc: 93.45%
+       ------------------------------------------------------------
+   
+       ✓ Training complete!
+         - Final loss: 0.2145
+         - Accuracy: 93.45%
+
+
+API Reference
+-------------
+
+**SDK Modules:**
+
+- :mod:`distensor.sdk` - Main SDK entry point
+- :mod:`distensor.sdk.init` - Initialization (``connect()``, ``init()``)
+- :mod:`distensor.sdk.model` - Model specification
+- :mod:`distensor.sdk.data` - Data sources
+- :mod:`distensor.sdk.mesh` - Mesh training
+- :mod:`distensor.nn.optim` - Optimizers
+
+**Classes:**
+
+- :class:`~distensor.sdk.model.Model` - Model wrapper
+- :class:`~distensor.sdk.model.ModelSpec` - Model configuration
+- :class:`~distensor.sdk.data.Data` - Data wrapper
+- :class:`~distensor.sdk.data.DataSource` - Data source specification
+- :class:`~distensor.sdk.mesh.MeshSession` - Mesh session
+- :class:`~distensor.nn.optim.OptimizerSpec` - Optimizer configuration
+
+
+Next Steps
+----------
+
+- :doc:`distributed` - Learn more about distributed training strategies
+- :doc:`models` - Explore built-in models (ViT, MiniGPT)
+- :doc:`data` - Data loading options and transforms
+- :doc:`training` - Advanced training techniques
+

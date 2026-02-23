@@ -1,0 +1,109 @@
+disTensor Documentation
+=======================
+
+**disTensor** is a two-sided marketplace for distributed ML training.
+Researchers pip install it and train models with ~3 lines of code changes.
+Compute providers run a worker app that earns them money for GPU time.
+
+Local Training
+--------------
+
+.. code-block:: python
+
+   import distensor
+
+   distensor.init(mode="local", device="cuda")
+
+   model = distensor.Model.from_config("vit", embed_dim=192, depth=6)
+   data = distensor.Data("cifar10", batch_size=64)
+
+   metrics = distensor.train(model, data, epochs=10)
+
+Mesh Training (Distributed)
+---------------------------
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.connect(api_key="your-api-key")
+
+   model = ds.Model.from_config("minigpt", vocab_size=256, embed_dim=64)
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(num_samples=1000, seq_len=64),
+       batch_size=16,
+   )
+   optimizer = ds.OptimizerSpec(name="adamw", lr=3e-3)
+
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(model, data, epochs=50, optimizer=optimizer)
+       mesh.wait(job.id)
+
+Custom Models
+-------------
+
+Send your own PyTorch models to remote workers:
+
+.. code-block:: python
+
+   import torch.nn as nn
+   import distensor as ds
+
+   class TinyGPT(nn.Module):
+       def __init__(self, vocab_size=256, embed_dim=64):
+           super().__init__()
+           self.tok_emb = nn.Embedding(vocab_size, embed_dim)
+           self.lm_head = nn.Linear(embed_dim, vocab_size)
+
+       def forward(self, x):
+           return self.lm_head(self.tok_emb(x))
+
+   model = ds.Model(ds.ModelSpec.from_factory(TinyGPT, vocab_size=256))
+
+   with ds.mesh() as mesh:
+       job = mesh.train(model, data, epochs=10, optimizer=optimizer)
+
+.. toctree::
+   :maxdepth: 4
+   :caption: Getting Started
+
+   quickstart
+   installation
+
+.. toctree::
+   :maxdepth: 2
+   :caption: User Guide
+
+   guide/mnist_tutorial
+   guide/training
+   guide/models
+   guide/data
+   guide/distributed
+   guide/architecture
+
+.. toctree::
+   :maxdepth: 2
+   :caption: API Reference
+
+   api/sdk
+   api/nn
+   api/core
+   api/graph
+   api/engine
+   api/storage
+   api/verification
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Development
+
+   contributing
+   changelog
+
+
+Indices and tables
+==================
+
+* :ref:`genindex`
+* :ref:`modindex`
+* :ref:`search`

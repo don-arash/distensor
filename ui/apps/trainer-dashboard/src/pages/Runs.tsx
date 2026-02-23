@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { Badge, Card, Spinner, Table } from '@distensor/ui-kit';
+import { Badge, Card, PageHeader, Spinner, Table } from '@distensor/ui-kit';
 
 import { useApi } from '../hooks/useApi';
 
@@ -66,9 +66,10 @@ export function Runs() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Training Runs</h1>
-      </div>
+      <PageHeader
+        title="Training Runs"
+        subtitle="Track active and historical training workloads."
+      />
 
       <Card>
         <Table
@@ -97,20 +98,20 @@ export function Runs() {
               case 'progress':
                 return (
                   <div className="flex items-center gap-2">
-                    <div className="w-24 bg-gray-200 rounded-full h-2">
+                    <div className="w-24 bg-[rgb(var(--dt-muted))] rounded-full h-2">
                       <div
                         className="bg-primary-600 h-2 rounded-full"
                         style={{ width: `${run.progress * 100}%` }}
                       />
                     </div>
-                    <span className="text-sm text-gray-600">
+                    <span className="text-sm text-[rgb(var(--dt-text-muted))]">
                       {(run.progress * 100).toFixed(0)}%
                     </span>
                   </div>
                 );
               case 'created_at':
                 return (
-                  <span className="text-sm text-gray-600">
+                  <span className="text-sm text-[rgb(var(--dt-text-muted))]">
                     {new Date(run.created_at * 1000).toLocaleString()}
                   </span>
                 );

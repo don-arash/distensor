@@ -1,0 +1,97 @@
+Contributing
+============
+
+We welcome contributions to disTensor!
+
+Development Setup
+-----------------
+
+1. Clone the repository:
+
+   .. code-block:: bash
+
+      git clone https://github.com/distensor/distensor.git
+      cd distensor/python
+
+2. Create a virtual environment:
+
+   .. code-block:: bash
+
+      python -m venv .venv
+      source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+
+3. Install in development mode:
+
+   .. code-block:: bash
+
+      pip install -e ".[dev]"
+
+
+Running Tests
+-------------
+
+Run the test suite:
+
+.. code-block:: bash
+
+   pytest tests/
+
+With coverage:
+
+.. code-block:: bash
+
+   pytest tests/ --cov=distensor --cov-report=html
+
+
+Code Style
+----------
+
+We use Ruff for linting and formatting:
+
+.. code-block:: bash
+
+   # Check code
+   ruff check .
+
+   # Format code
+   ruff format .
+
+
+Type Checking
+-------------
+
+Run mypy for type checking:
+
+.. code-block:: bash
+
+   mypy distensor/
+
+
+Documentation
+-------------
+
+Build documentation locally:
+
+.. code-block:: bash
+
+   cd docs
+   make html
+
+View at ``docs/_build/html/index.html``.
+
+
+Pull Request Guidelines
+-----------------------
+
+1. Fork the repository
+2. Create a feature branch
+3. Write tests for new functionality
+4. Ensure all tests pass
+5. Submit a pull request
+
+Please include:
+
+- Clear description of changes
+- Tests for new functionality
+- Updated documentation if needed
+

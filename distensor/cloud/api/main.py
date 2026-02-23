@@ -94,6 +94,23 @@ def create_app(config: CloudConfig | None = None) -> FastAPI:
             "docs": "/docs" if config.environment != "prod" else None,
         }
 
+    @app.get("/cloud")
+    async def cloud_root() -> dict:
+        """Public cloud API routes (non-admin)."""
+        return {
+            "name": "disTensor Cloud API",
+            "version": "1.0.0",
+            "docs": "/docs" if config.environment != "prod" else None,
+            "routes": {
+                "health": "/health",
+                "runs": "/runs",
+                "workers": "/workers",
+                "allocations": "/allocations",
+                "usage": "/usage",
+                "websocket": "/ws",
+            },
+        }
+
     return app
 
 

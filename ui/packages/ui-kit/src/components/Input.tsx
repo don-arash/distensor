@@ -19,21 +19,21 @@ export function Input({
       {label && (
         <label
           htmlFor={inputId}
-          className="block text-sm font-medium text-gray-700 mb-1"
+          className="block text-sm font-medium text-white/70 mb-1"
         >
           {label}
         </label>
       )}
       <input
         id={inputId}
-        className={`block w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
+        className={`block w-full px-4 py-3 border rounded-xl shadow-sm bg-white/5 text-white placeholder:text-white/30 focus:outline-none focus:ring-1 focus:ring-primary-500/40 focus:border-primary-500/40 ${
           error
-            ? 'border-red-300 text-red-900 placeholder-red-300'
-            : 'border-gray-300 text-gray-900 placeholder-gray-400'
+            ? 'border-red-500/30'
+            : 'border-white/10'
         } ${className}`}
         {...props}
       />
-      {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-sm text-red-300">{error}</p>}
     </div>
   );
 }

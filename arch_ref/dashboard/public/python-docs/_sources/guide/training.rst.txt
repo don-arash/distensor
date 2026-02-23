@@ -1,0 +1,368 @@
+Training Guide
+==============
+
+This guide covers everything you need to know about training models with disTensor.
+
+Training Modes
+--------------
+
+disTensor supports two training modes:
+
+Local Mode
+~~~~~~~~~~
+
+Local mode runs entirely on your machine:
+
+.. code-block:: python
+
+   import distensor
+
+   distensor.init(mode="local", device="cuda")  # or "mps" for Apple Silicon
+
+Mesh Mode (Distributed)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Mesh mode trains on the Distensor network with remote workers:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.connect(api_key="your-api-key", base_url="http://localhost:3001")
+
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(model, data, epochs=10, optimizer=optimizer)
+       mesh.wait(job.id)
+
+
+Mesh Session (Recommended)
+--------------------------
+
+The mesh session is the recommended way to train on the Distensor network.
+
+Basic Usage
+~~~~~~~~~~~
+
+.. code-block:: python
+
+   import distensor as ds
+
+   # Connect to Distensor
+   ds.connect(api_key="your-api-key")
+
+   # Define model and data
+   model = ds.Model.from_config("minigpt", vocab_size=256, embed_dim=64)
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,
+           seq_len=64,
+           vocab_size=256,
+       ),
+       batch_size=16,
+   )
+   optimizer = ds.OptimizerSpec(name="adamw", lr=3e-3)
+
+   # Train with mesh session
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=50,
+           optimizer=optimizer,
+           loss="cross_entropy",
+       )
+
+       # Wait for completion
+       metrics = mesh.wait(job.id, timeout=600)
+       print(f"Training complete! Final loss: {metrics.get('final_loss')}")
+
+
+Waiting for Workers
+~~~~~~~~~~~~~~~~~~~
+
+Before training, ensure workers are available:
+
+.. code-block:: python
+
+   ds.connect(api_key="your-api-key")
+
+   client = ds.get_client()
+   stats = client.wait_for_workers(
+       min_workers=1,
+       timeout=30,
+       poll_interval=1,
+   )
+   print(f"Found {stats['network']['activeWorkers']} worker(s)")
+
+
+Progress Callbacks
+~~~~~~~~~~~~~~~~~~
+
+Monitor training progress in real-time:
+
+.. code-block:: python
+
+   def on_progress(event):
+       epoch = event.epoch + 1
+       loss = event.metrics.get("loss", 0) if event.metrics else 0
+       workers = event.active_workers
+       print(f"Epoch {epoch} | Loss: {loss:.4f} | Workers: {workers}")
+
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=10,
+           optimizer=optimizer,
+           on_progress=on_progress,
+       )
+
+       # Also pass callback to wait()
+       metrics = mesh.wait(job.id, on_progress=on_progress)
+
+
+Optimizer Configuration
+-----------------------
+
+Configure optimizers with ``OptimizerSpec``:
+
+.. code-block:: python
+
+   optimizer = ds.OptimizerSpec(
+       name="adamw",
+       lr=1e-4,
+       weight_decay=0.01,
+       beta1=0.9,
+       beta2=0.999,
+   )
+
+Supported optimizers:
+
+- ``adamw`` - AdamW with weight decay
+- ``adam`` - Standard Adam
+- ``sgd`` - SGD with optional momentum
+
+
+Training Configuration
+----------------------
+
+The ``train()`` method accepts various options:
+
+.. code-block:: python
+
+   job = mesh.train(
+       model=model,
+       data=data,
+       epochs=10,
+       optimizer=optimizer,
+       loss="cross_entropy",     # Loss function
+       min_workers=1,            # Minimum workers required
+       max_workers=None,         # Maximum workers (None = unlimited)
+       on_progress=callback,     # Progress callback
+   )
+
+
+Loss Functions
+~~~~~~~~~~~~~~
+
+Supported loss functions:
+
+- ``cross_entropy`` - CrossEntropyLoss (classification, language modeling)
+- ``mse`` - Mean Squared Error (regression)
+- ``l1`` - L1 Loss (regression)
+
+
+Verification
+------------
+
+Enable result verification for trustless distributed training:
+
+.. code-block:: python
+
+   with ds.mesh(
+       verification=ds.MeshVerificationConfig(
+           base_rate=0.02,   # Verify 2% of tasks
+           adaptive=True,    # Increase rate for suspicious workers
+       ),
+   ) as mesh:
+       job = mesh.train(model, data, epochs=10, optimizer=optimizer)
+
+
+Checkpointing
+-------------
+
+Checkpoints are managed through the mesh session:
+
+.. code-block:: python
+
+   with ds.mesh(checkpoint_interval="5m") as mesh:
+       job = mesh.train(model, data, epochs=10, optimizer=optimizer)
+       mesh.wait(job.id)
+
+       # List available checkpoints
+       try:
+           checkpoints = mesh.list_checkpoints(job.id)
+           for cp in checkpoints:
+               print(f"{cp['id']}: epoch {cp.get('epoch')}")
+
+           # Download latest checkpoint
+           mesh.download_model(job.id, "model.pt")
+       except Exception as e:
+           print(f"Checkpoints not available: {e}")
+
+
+Running Locally
+---------------
+
+For development, run the full stack locally:
+
+.. code-block:: bash
+
+   # Terminal 1: Start the server
+   cd server && bun run dev
+
+   # Terminal 2: Start a worker daemon
+   cd python && uv run python -m distensor.worker.daemon \
+       --port 19283 \
+       --coordinator-url http://localhost:3001
+
+   # Terminal 3: Run your training script
+   cd python && uv run python examples/minigpt_mesh.py
+
+Or use the all-in-one command:
+
+.. code-block:: bash
+
+   bun run dev:all
+
+
+Example: Complete Training Script
+---------------------------------
+
+Here's a complete example training a custom GPT model:
+
+.. code-block:: python
+
+   #!/usr/bin/env python3
+   """Train a TinyGPT model on synthetic text using Distensor mesh."""
+
+   import logging
+   import torch.nn as nn
+   import distensor as ds
+
+   # Silence httpx request logging
+   logging.getLogger("httpx").setLevel(logging.WARNING)
+
+   class TinyGPT(nn.Module):
+       def __init__(self, vocab_size=256, embed_dim=64, num_layers=2):
+           super().__init__()
+           self.tok_emb = nn.Embedding(vocab_size, embed_dim)
+           self.pos_emb = nn.Embedding(128, embed_dim)
+           self.blocks = nn.ModuleList([
+               nn.TransformerEncoderLayer(embed_dim, nhead=2, batch_first=True)
+               for _ in range(num_layers)
+           ])
+           self.ln_f = nn.LayerNorm(embed_dim)
+           self.lm_head = nn.Linear(embed_dim, vocab_size)
+
+       def forward(self, x):
+           import torch
+           b, t = x.shape
+           tok_emb = self.tok_emb(x)
+           pos_emb = self.pos_emb(torch.arange(t, device=x.device))
+           x = tok_emb + pos_emb
+           for block in self.blocks:
+               x = block(x)
+           return self.lm_head(self.ln_f(x))
+
+   def main():
+       # Connect to Distensor
+       ds.connect(api_key="your-api-key", base_url="http://localhost:3001")
+
+       # Wait for workers
+       client = ds.get_client()
+       client.wait_for_workers(min_workers=1, timeout=30)
+
+       # Model using from_factory (custom class sent to workers)
+       model = ds.Model(
+           ds.ModelSpec.from_factory(
+               TinyGPT,
+               vocab_size=256,
+               embed_dim=64,
+               num_layers=2,
+           )
+       )
+
+       # Data
+       data = ds.Data(
+           source=ds.DataSource.from_synthetic_text(
+               num_samples=1000,
+               seq_len=64,
+               vocab_size=256,
+           ),
+           batch_size=16,
+       )
+
+       # Optimizer
+       optimizer = ds.OptimizerSpec(name="adamw", lr=3e-3)
+
+       # Progress callback
+       def on_progress(event):
+           print(f"Epoch {event.epoch + 1}/50 | Workers: {event.active_workers}")
+
+       # Train
+       with ds.mesh(min_workers=1) as mesh:
+           job = mesh.train(
+               model=model,
+               data=data,
+               epochs=50,
+               optimizer=optimizer,
+               loss="cross_entropy",
+               on_progress=on_progress,
+           )
+           print(f"Job submitted: {job.id}")
+
+           metrics = mesh.wait(job.id, on_progress=on_progress, timeout=600)
+           print(f"Training complete! Final loss: {metrics.get('final_loss')}")
+
+   if __name__ == "__main__":
+       main()
+
+
+Troubleshooting
+---------------
+
+No Workers Available
+~~~~~~~~~~~~~~~~~~~~
+
+If ``wait_for_workers`` times out:
+
+1. Check the worker daemon is running
+2. Check the coordinator URL is correct
+3. Check network connectivity
+
+.. code-block:: bash
+
+   # Start a worker daemon
+   cd python && uv run python -m distensor.worker.daemon \
+       --port 19283 \
+       --coordinator-url http://localhost:3001
+
+Job Fails Immediately
+~~~~~~~~~~~~~~~~~~~~~
+
+Check the server logs for detailed error messages:
+
+.. code-block:: bash
+
+   # Server logs show task execution details
+   bun run dev:server
+
+Pickle Errors with Custom Models
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If you see ``AttributeError: Can't get attribute 'MyModel'``:
+
+- Ensure ``cloudpickle`` is installed: ``pip install cloudpickle``
+- Use ``from_factory()`` instead of ``from_pretrained()`` for custom classes
+- The model class must be defined in your script or an importable module

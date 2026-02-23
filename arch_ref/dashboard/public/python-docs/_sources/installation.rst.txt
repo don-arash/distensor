@@ -1,0 +1,117 @@
+Installation
+============
+
+Requirements
+------------
+
+- Python 3.10 or higher
+- PyTorch 2.0 or higher
+
+Basic Installation
+------------------
+
+Install disTensor from PyPI:
+
+.. code-block:: bash
+
+   pip install distensor
+
+Platform-Specific Installation
+------------------------------
+
+NVIDIA CUDA
+~~~~~~~~~~~
+
+For NVIDIA GPUs, install with CUDA support:
+
+.. code-block:: bash
+
+   pip install distensor
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+
+Apple Silicon (MLX)
+~~~~~~~~~~~~~~~~~~~
+
+For Apple M1/M2/M3 chips, install with MLX backend:
+
+.. code-block:: bash
+
+   pip install distensor[mlx]
+
+AMD ROCm
+~~~~~~~~
+
+For AMD GPUs:
+
+.. code-block:: bash
+
+   pip install distensor
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/rocm6.0
+
+
+Optional Dependencies
+---------------------
+
+Distributed Mode
+~~~~~~~~~~~~~~~~
+
+For running distributed training:
+
+.. code-block:: bash
+
+   pip install distensor[grpc]
+
+Cloud Storage
+~~~~~~~~~~~~~
+
+For S3, GCS, or Azure storage backends:
+
+.. code-block:: bash
+
+   pip install distensor[storage]
+
+HuggingFace Integration
+~~~~~~~~~~~~~~~~~~~~~~~
+
+For loading HuggingFace models and datasets:
+
+.. code-block:: bash
+
+   pip install distensor[hf]
+
+Full Installation
+~~~~~~~~~~~~~~~~~
+
+Install everything:
+
+.. code-block:: bash
+
+   pip install distensor[all]
+
+
+Development Installation
+------------------------
+
+For contributing to disTensor:
+
+.. code-block:: bash
+
+   git clone https://github.com/distensor/distensor.git
+   cd distensor/python
+   pip install -e ".[dev]"
+
+
+Verifying Installation
+----------------------
+
+Verify your installation:
+
+.. code-block:: python
+
+   import distensor
+   print(f"Distensor version: {distensor.__version__}")
+
+   # Check available backends
+   distensor.init(mode="local", device="auto")
+   print(f"Using device: {distensor.get_config().device}")
+

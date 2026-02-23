@@ -1,0 +1,112 @@
+Compute Graph
+=============
+
+The graph module provides intermediate representation (IR) for analyzing
+model compute graphs and planning distributed execution.
+
+Overview
+--------
+
+Key components:
+
+- **GraphAnalyzer**: Base class for analyzing PyTorch models
+- **ComputeGraph**: Container for compute graph nodes and edges  
+- **OpType**: Enumeration of operation types
+- **DistributionHint**: Hints for parallelization strategies
+
+Graph IR
+--------
+
+.. automodule:: distensor.graph.ir
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Example:
+
+.. code-block:: python
+
+   from distensor.graph.ir import (
+       ComputeGraph,
+       Node,
+       Edge,
+       OpType,
+       DistributionHint,
+       TensorSpec,
+       DataType,
+   )
+
+   # Create a compute graph
+   graph = ComputeGraph(name="my_model_forward")
+
+   # Add nodes with distribution hints
+   embed_node = Node(
+       id="embedding_0",
+       op_type=OpType.EMBEDDING,
+       distribution_hint=DistributionHint.ROW_PARALLEL,
+       output_spec=TensorSpec(
+           shape=(512, 768),
+           dtype=DataType.FLOAT32,
+       ),
+   )
+   graph.add_node(embed_node)
+
+   # Add edges for data flow
+   graph.add_edge(Edge(source="input", target="embedding_0"))
+
+
+Graph Analyzer
+--------------
+
+.. automodule:: distensor.graph.analyzer
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Extend ``GraphAnalyzer`` to define custom analysis for your models:
+
+.. code-block:: python
+
+   from distensor.graph.analyzer import GraphAnalyzer
+   from distensor.graph.ir import ComputeGraph, Node, OpType
+
+   class MyModelAnalyzer(GraphAnalyzer):
+       """Custom analyzer for a specific model architecture."""
+
+       def analyze_forward(self, model, example_input):
+           graph = ComputeGraph(name="forward")
+           
+           # Analyze model layers
+           for name, module in model.named_modules():
+               node = self._create_node(name, module)
+               graph.add_node(node)
+           
+           return graph
+
+       def analyze_backward(self, forward_graph):
+           # Create backward graph from forward
+           return self._create_backward_graph(forward_graph)
+
+
+Graph Module
+------------
+
+.. automodule:: distensor.graph
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+The graph module re-exports commonly used classes:
+
+.. code-block:: python
+
+   from distensor.graph import (
+       GraphAnalyzer,
+       ComputeGraph,
+       Node,
+       Edge,
+       OpType,
+       DistributionHint,
+       DataType,
+   )
+

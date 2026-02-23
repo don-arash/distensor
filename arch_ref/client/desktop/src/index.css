@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #05050A;
+  color: #ffffff;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #05050A;
+}
+::-webkit-scrollbar-thumb {
+  background: #1E2433;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #00F0FF;
+}
+
+@layer utilities {
+  .bg-grid-pattern {
+    background-size: 40px 40px;
+    background-image: 
+      linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    mask-image: radial-gradient(circle at 50% 50%, black 40%, transparent 100%);
+  }
+
+  .glass-panel {
+    @apply bg-dark-800/60 backdrop-blur-xl border border-white/5;
+  }
+
+  .glass-card {
+    @apply bg-dark-700/40 backdrop-blur-md border border-white/5 hover:border-primary-500/50 transition-colors duration-300;
+  }
+  
+  .text-glow {
+    text-shadow: 0 0 20px rgba(0, 240, 255, 0.5);
+  }
+}
+
+/* Drag Region */
+.titlebar {
+  -webkit-app-region: drag;
+}
+.titlebar button, .titlebar a, .titlebar input {
+  -webkit-app-region: no-drag;
+}

@@ -52,6 +52,17 @@ export class ApiClient {
     return response.json();
   }
 
+  private withQuery(path: string, query?: Record<string, string | number | boolean | undefined | null>) {
+    if (!query) return path;
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v === undefined || v === null) continue;
+      params.set(k, String(v));
+    }
+    const qs = params.toString();
+    return qs ? `${path}?${qs}` : path;
+  }
+
   // Runs
   async getRuns(params?: { status?: string[]; limit?: number; offset?: number }) {
     const searchParams = new URLSearchParams();
@@ -84,8 +95,39 @@ export class ApiClient {
     return this.request<{ items: unknown[]; total: number }>('GET', '/workers');
   }
 
-  async registerWorker(body: unknown) {
-    return this.request<unknown>('POST', '/workers', body);
+  // Admin
+  async getAdminProviders(params?: {
+    active_only?: boolean;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ items: unknown[]; total: number }> {
+    return this.request('GET', this.withQuery('/admin/providers', params));
+  }
+
+  async getAdminWorkers(params?: {
+    active_only?: boolean;
+    compute_backend?: string;
+    region?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ items: unknown[]; total: number }> {
+    return this.request('GET', this.withQuery('/admin/workers', params));
+  }
+
+  async suspendProvider(providerId: string): Promise<unknown> {
+    return this.request('POST', `/admin/providers/${providerId}/suspend`);
+  }
+
+  async activateProvider(providerId: string): Promise<unknown> {
+    return this.request('POST', `/admin/providers/${providerId}/activate`);
+  }
+
+  async revokeWorker(nodeId: string): Promise<unknown> {
+    return this.request('POST', `/admin/workers/${nodeId}/revoke`);
+  }
+
+  async updateWorkerTrustScore(nodeId: string, delta: number): Promise<unknown> {
+    return this.request('POST', this.withQuery(`/admin/workers/${nodeId}/trust-score`, { delta }));
   }
 
   // Allocations

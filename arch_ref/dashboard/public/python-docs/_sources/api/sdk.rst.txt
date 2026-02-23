@@ -1,0 +1,282 @@
+SDK Reference
+=============
+
+The SDK module provides the main user-facing API for Distensor.
+
+Initialization & Connection
+---------------------------
+
+.. autofunction:: distensor.init
+
+.. autofunction:: distensor.connect
+
+.. autofunction:: distensor.get_client
+
+.. autofunction:: distensor.get_config
+
+.. autoclass:: distensor.Mode
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.DistensorConfig
+   :members:
+   :undoc-members:
+
+Example:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   # Local mode
+   ds.init(mode="local", device="cuda")
+
+   # Cloud mode
+   ds.connect(api_key="sk_live_xxx", base_url="http://localhost:3001")
+
+   # Get the client
+   client = ds.get_client()
+   client.wait_for_workers(min_workers=1)
+
+
+Models
+------
+
+.. autoclass:: distensor.Model
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: distensor.ModelSpec
+   :members:
+   :undoc-members:
+
+.. autofunction:: distensor.wrap
+
+Example:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   # From built-in architecture
+   model = ds.Model.from_config("minigpt", vocab_size=256, embed_dim=64)
+
+   # From custom factory (sent to remote workers)
+   model = ds.Model(ds.ModelSpec.from_factory(MyModel, hidden_dim=128))
+
+   # Wrap existing module (local only)
+   model = ds.wrap(my_pytorch_module)
+
+
+Data
+----
+
+.. autoclass:: distensor.Data
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autoclass:: distensor.DataSource
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.SourceType
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.Credentials
+   :members:
+   :undoc-members:
+
+Example:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   # Synthetic text data
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,
+           seq_len=64,
+           vocab_size=256,
+       ),
+       batch_size=16,
+       shuffle=True,
+   )
+
+   # TorchVision dataset
+   data = ds.Data("cifar10", batch_size=64)
+
+
+Optimizer
+---------
+
+.. autoclass:: distensor.OptimizerSpec
+   :members:
+   :undoc-members:
+
+Example:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   optimizer = ds.OptimizerSpec(
+       name="adamw",
+       lr=3e-3,
+       weight_decay=0.01,
+       beta1=0.9,
+       beta2=0.999,
+   )
+
+
+Training
+--------
+
+.. autofunction:: distensor.train
+
+Local Training
+~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.init(mode="local", device="cuda")
+
+   model = ds.Model.from_config("vit", embed_dim=192)
+   data = ds.Data("cifar10", batch_size=64)
+
+   metrics = ds.train(model, data, epochs=10)
+
+
+Mesh Session
+------------
+
+The mesh session provides distributed training on the Distensor network.
+
+.. autofunction:: distensor.mesh
+
+.. autoclass:: distensor.MeshSession
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.MeshJob
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.MeshConfig
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.MeshVerificationConfig
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.MeshProgress
+   :members:
+   :undoc-members:
+
+Example:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.connect(api_key="your-api-key")
+
+   model = ds.Model.from_config("minigpt", vocab_size=256, embed_dim=64)
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(num_samples=1000, seq_len=64),
+       batch_size=16,
+   )
+   optimizer = ds.OptimizerSpec(name="adamw", lr=3e-3)
+
+   def on_progress(event):
+       print(f"Epoch {event.epoch + 1} | Workers: {event.active_workers}")
+
+   with ds.mesh(min_workers=1) as mesh:
+       # Submit training job
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=50,
+           optimizer=optimizer,
+           loss="cross_entropy",
+           on_progress=on_progress,
+       )
+       print(f"Job ID: {job.id}")
+       print(f"Estimated cost: ${job.estimated_cost_usd:.2f}")
+
+       # Wait for completion
+       metrics = mesh.wait(job.id, on_progress=on_progress, timeout=600)
+       print(f"Final loss: {metrics.get('final_loss')}")
+
+       # List checkpoints
+       checkpoints = mesh.list_checkpoints(job.id)
+
+       # Download model
+       mesh.download_model(job.id, "model.pt")
+
+
+Client
+------
+
+The ``DistensorClient`` provides low-level access to the Distensor API.
+
+.. autoclass:: distensor.DistensorClient
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.sdk.client.Job
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.sdk.client.JobStatus
+   :members:
+   :undoc-members:
+
+.. autoclass:: distensor.sdk.client.JobProgress
+   :members:
+   :undoc-members:
+
+Example:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.connect(api_key="your-api-key")
+   client = ds.get_client()
+
+   # Wait for workers
+   stats = client.wait_for_workers(min_workers=1, timeout=30)
+   print(f"Active workers: {stats['network']['activeWorkers']}")
+
+   # Submit job directly
+   job = client.submit_job(
+       model_spec={"architecture": "minigpt", "config": {"vocab_size": 256}},
+       data_spec={"source_type": "synthetic_text", "config": {"num_samples": 1000}},
+       training_config={"epochs": 10, "lr": 1e-4, "batch_size": 32},
+   )
+
+   # Poll for completion
+   metrics = client.poll_job_status(job.id)
+
+
+Exceptions
+----------
+
+.. autoclass:: distensor.sdk.client.ClientError
+   :members:
+
+.. autoclass:: distensor.sdk.client.AuthenticationError
+   :members:
+
+.. autoclass:: distensor.sdk.client.NotFoundError
+   :members:
+
+.. autoclass:: distensor.sdk.client.ServerError
+   :members:

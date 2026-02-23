@@ -1,0 +1,192 @@
+Quick Start
+===========
+
+This guide will get you training your first model with Distensor in minutes.
+
+Installation
+------------
+
+Install disTensor using pip:
+
+.. code-block:: bash
+
+   pip install distensor
+
+For GPU support:
+
+.. code-block:: bash
+
+   # CUDA (NVIDIA)
+   pip install distensor torch torchvision --index-url https://download.pytorch.org/whl/cu121
+
+   # Apple Silicon (MPS)
+   pip install distensor  # MPS is auto-detected
+
+
+Your First Training Run
+-----------------------
+
+Local Training
+~~~~~~~~~~~~~~
+
+Start with local training to test your setup:
+
+.. code-block:: python
+
+   import distensor
+
+   # Initialize for local training
+   distensor.init(mode="local", device="cuda")
+
+   # Create a model
+   model = distensor.Model.from_config("vit", embed_dim=192, depth=6)
+
+   # Load data
+   data = distensor.Data("cifar10", batch_size=64)
+
+   # Train!
+   metrics = distensor.train(model, data, epochs=10)
+   print(f"Final accuracy: {metrics['accuracy']:.2%}")
+
+
+Mesh Training (Distributed)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Train on the Distensor mesh with remote workers:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   # Connect to Distensor
+   ds.connect(api_key="your-api-key", base_url="http://localhost:3001")
+
+   # Wait for workers
+   client = ds.get_client()
+   client.wait_for_workers(min_workers=1, timeout=30)
+
+   # Define model, data, and optimizer
+   model = ds.Model.from_config(
+       "minigpt",
+       vocab_size=256,
+       embed_dim=64,
+       num_layers=2,
+   )
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,
+           seq_len=64,
+           vocab_size=256,
+       ),
+       batch_size=16,
+   )
+   optimizer = ds.OptimizerSpec(name="adamw", lr=3e-3)
+
+   # Train with mesh session
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=50,
+           optimizer=optimizer,
+           loss="cross_entropy",
+       )
+       print(f"Job submitted: {job.id}")
+
+       # Wait for completion
+       metrics = mesh.wait(job.id, timeout=600)
+       print(f"Training complete! Final loss: {metrics.get('final_loss')}")
+
+
+Custom Models with ``from_factory()``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Send your own custom PyTorch models to remote workers using ``from_factory()``.
+The model class is serialized with ``cloudpickle`` and reconstructed on the worker:
+
+.. code-block:: python
+
+   import torch.nn as nn
+   import distensor as ds
+
+   # Define your custom model
+   class TinyGPT(nn.Module):
+       def __init__(self, vocab_size=256, embed_dim=64, num_layers=2):
+           super().__init__()
+           self.tok_emb = nn.Embedding(vocab_size, embed_dim)
+           self.layers = nn.TransformerEncoder(
+               nn.TransformerEncoderLayer(embed_dim, nhead=2, batch_first=True),
+               num_layers=num_layers,
+           )
+           self.lm_head = nn.Linear(embed_dim, vocab_size)
+
+       def forward(self, x):
+           x = self.tok_emb(x)
+           x = self.layers(x)
+           return self.lm_head(x)
+
+   # Connect and train
+   ds.connect(api_key="your-api-key")
+
+   model = ds.Model(
+       ds.ModelSpec.from_factory(
+           TinyGPT,
+           vocab_size=256,
+           embed_dim=64,
+           num_layers=2,
+       )
+   )
+
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(model=model, data=data, epochs=10, optimizer=optimizer)
+       mesh.wait(job.id)
+
+
+Running Locally
+---------------
+
+To run the full stack locally for development:
+
+.. code-block:: bash
+
+   # Terminal 1: Start the server
+   cd server && bun run dev
+
+   # Terminal 2: Start a worker daemon
+   cd python && uv run python -m distensor.worker.daemon \
+       --port 19283 \
+       --coordinator-url http://localhost:3001
+
+   # Terminal 3: Run your training script
+   cd python && uv run python examples/minigpt_mesh.py
+
+Or use the convenience command:
+
+.. code-block:: bash
+
+   # Start everything at once
+   bun run dev:all
+
+
+Progress Monitoring
+-------------------
+
+Monitor training progress with callbacks:
+
+.. code-block:: python
+
+   def on_progress(event):
+       print(f"Epoch {event.epoch + 1} | Loss: {event.metrics.get('loss', 0):.4f}")
+
+   with ds.mesh() as mesh:
+       job = mesh.train(model, data, epochs=10, on_progress=on_progress)
+       mesh.wait(job.id, on_progress=on_progress)
+
+
+Next Steps
+----------
+
+- Learn more about :doc:`guide/models` including MiniGPT
+- Explore :doc:`guide/data` loading options for text and images
+- Understand :doc:`guide/training` for mesh sessions and verification
+- Check out the :doc:`api/sdk` reference

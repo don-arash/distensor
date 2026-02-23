@@ -1,0 +1,1401 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><link rel="index" title="Index" href="../../../genindex.html"><link rel="search" title="Search" href="../../../search.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.09.25 -->
+        <title>distensor.sdk.client - disTensor Documentation</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=580074bf" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #6366f1;
+  --color-brand-content: #6366f1;
+  --color-admonition-background: #f0f0ff;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #818cf8;
+  --color-brand-content: #818cf8;
+  --color-admonition-background: #1e1e3f;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #818cf8;
+  --color-brand-content: #818cf8;
+  --color-admonition-background: #1e1e3f;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../../index.html"><div class="brand">disTensor Documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../../index.html">
+  
+  <span class="sidebar-brand-text">disTensor Documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../installation.html">Installation</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../guide/mnist_tutorial.html">MNIST Tutorial: End-to-End Distributed Training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../guide/training.html">Training Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../guide/models.html">Models Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../guide/data.html">Data Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../guide/distributed.html">Distributed Training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../guide/architecture.html">Mesh Communication Architecture</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/sdk.html">SDK Reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/nn.html">Neural Network Modules</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/core.html">Core Abstractions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/graph.html">Compute Graph</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/engine.html">Execution Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/storage.html">Storage Backends</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/verification.html">Verification System</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../changelog.html">Changelog</a></li>
+</ul>
+
+</div>
+</div>
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <h1>Source code for distensor.sdk.client</h1><div class="highlight"><pre>
+<span></span><span class="sd">&quot;&quot;&quot;HTTP client for Distensor cloud mode.</span>
+
+<span class="sd">This module provides an HTTP client for communicating with the Distensor</span>
+<span class="sd">server&#39;s REST API, enabling cloud mode execution where jobs are submitted</span>
+<span class="sd">and managed remotely.</span>
+
+<span class="sd">Example:</span>
+<span class="sd">    &gt;&gt;&gt; from distensor.sdk.client import DistensorClient</span>
+<span class="sd">    &gt;&gt;&gt;</span>
+<span class="sd">    &gt;&gt;&gt; client = DistensorClient(api_key=&quot;sk-...&quot;)</span>
+<span class="sd">    &gt;&gt;&gt; client.validate_key()  # Verify key is valid</span>
+<span class="sd">    &gt;&gt;&gt;</span>
+<span class="sd">    &gt;&gt;&gt; job = client.submit_job(</span>
+<span class="sd">    ...     model_spec={&quot;architecture&quot;: &quot;vit&quot;, &quot;config&quot;: {...}},</span>
+<span class="sd">    ...     data_spec={&quot;source_type&quot;: &quot;torchvision&quot;, &quot;path&quot;: &quot;cifar10&quot;},</span>
+<span class="sd">    ...     training_config={&quot;epochs&quot;: 10, &quot;lr&quot;: 1e-4},</span>
+<span class="sd">    ... )</span>
+<span class="sd">    &gt;&gt;&gt; metrics = client.poll_job_status(job.id)</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">urljoin</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+  <span class="k">pass</span>
+
+<span class="c1"># Try to import httpx, fall back to urllib if not available</span>
+<span class="k">try</span><span class="p">:</span>
+  <span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+
+  <span class="n">HTTPX_AVAILABLE</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
+  <span class="n">HTTPX_AVAILABLE</span> <span class="o">=</span> <span class="kc">False</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_to_float</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Convert a value to float, handling strings and None.&quot;&quot;&quot;</span>
+  <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">return</span> <span class="kc">None</span>
+  <span class="k">try</span><span class="p">:</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+  <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<div class="viewcode-block" id="JobStatus">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.JobStatus">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">JobStatus</span><span class="p">(</span><span class="n">Enum</span><span class="p">):</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Status of a training job.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      PENDING: Job submitted but not yet started.</span>
+<span class="sd">      RUNNING: Job is currently executing.</span>
+<span class="sd">      COMPLETED: Job finished successfully.</span>
+<span class="sd">      FAILED: Job terminated with an error.</span>
+<span class="sd">      CANCELLED: Job was cancelled by user.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="n">PENDING</span> <span class="o">=</span> <span class="s2">&quot;pending&quot;</span>
+  <span class="n">RUNNING</span> <span class="o">=</span> <span class="s2">&quot;running&quot;</span>
+  <span class="n">COMPLETED</span> <span class="o">=</span> <span class="s2">&quot;completed&quot;</span>
+  <span class="n">FAILED</span> <span class="o">=</span> <span class="s2">&quot;failed&quot;</span>
+  <span class="n">CANCELLED</span> <span class="o">=</span> <span class="s2">&quot;cancelled&quot;</span></div>
+
+
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TaskSummary</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Summary of tasks for a job.&quot;&quot;&quot;</span>
+
+  <span class="n">total</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">pending</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">assigned</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">completed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">failed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+
+  <span class="nd">@classmethod</span>
+  <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">TaskSummary</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create from dictionary.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span>
+      <span class="n">total</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;total&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">pending</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;pending&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">assigned</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;assigned&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">completed</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;completed&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">failed</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;failed&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="p">)</span>
+
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">VerificationStats</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Verification statistics for a job.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      total_verified: Number of tasks that were verified.</span>
+<span class="sd">      passed: Number of tasks that passed verification.</span>
+<span class="sd">      failed: Number of tasks that failed verification.</span>
+<span class="sd">      pass_rate: Verification pass rate (0.0 to 1.0).</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="n">total_verified</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">passed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">failed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">pass_rate</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>
+
+  <span class="nd">@classmethod</span>
+  <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">VerificationStats</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create from dictionary.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span>
+      <span class="n">total_verified</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;totalVerified&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">passed</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;passed&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">failed</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;failed&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">pass_rate</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;passRate&quot;</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span>
+    <span class="p">)</span>
+
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DAGProgress</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;DAG task progress for a job.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      forward_tasks: Number of forward pass tasks.</span>
+<span class="sd">      backward_tasks: Number of backward pass tasks.</span>
+<span class="sd">      completed_tasks: Number of completed tasks.</span>
+<span class="sd">      pending_tasks: Number of pending tasks.</span>
+<span class="sd">      total_tasks: Total number of tasks in DAG.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="n">forward_tasks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">backward_tasks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">completed_tasks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">pending_tasks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">total_tasks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+
+  <span class="nd">@classmethod</span>
+  <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">DAGProgress</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create from dictionary.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span>
+      <span class="n">forward_tasks</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;forwardTasks&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">backward_tasks</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;backwardTasks&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">completed_tasks</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;completedTasks&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">pending_tasks</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;pendingTasks&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">total_tasks</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;totalTasks&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="p">)</span>
+
+
+<div class="viewcode-block" id="Job">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.Job">[docs]</a>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Job</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Represents a submitted training job.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      id: Unique job identifier.</span>
+<span class="sd">      status: Current job status.</span>
+<span class="sd">      epochs: Total epochs to train.</span>
+<span class="sd">      current_epoch: Current epoch (0-indexed).</span>
+<span class="sd">      current_step: Current step within epoch.</span>
+<span class="sd">      current_loss: Most recent loss value.</span>
+<span class="sd">      estimated_cost_usd: Estimated cost in USD.</span>
+<span class="sd">      actual_cost_usd: Actual cost so far.</span>
+<span class="sd">      created_at: ISO timestamp of creation.</span>
+<span class="sd">      started_at: ISO timestamp when started.</span>
+<span class="sd">      completed_at: ISO timestamp when completed.</span>
+<span class="sd">      error_message: Error message if failed.</span>
+<span class="sd">      tasks: Task summary (if available).</span>
+<span class="sd">      worker_ids: IDs of workers processing this job.</span>
+<span class="sd">      verification: Verification statistics (if available).</span>
+<span class="sd">      dag_progress: DAG task progress (if available).</span>
+<span class="sd">      active_workers: Number of workers currently processing this job.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+  <span class="n">status</span><span class="p">:</span> <span class="n">JobStatus</span> <span class="o">=</span> <span class="n">JobStatus</span><span class="o">.</span><span class="n">PENDING</span>
+  <span class="n">epochs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">current_epoch</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">current_step</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+  <span class="n">current_loss</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">estimated_cost_usd</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">actual_cost_usd</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+  <span class="n">created_at</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
+  <span class="n">started_at</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">completed_at</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">error_message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">tasks</span><span class="p">:</span> <span class="n">TaskSummary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">worker_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+  <span class="n">verification</span><span class="p">:</span> <span class="n">VerificationStats</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">dag_progress</span><span class="p">:</span> <span class="n">DAGProgress</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">active_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+
+<div class="viewcode-block" id="Job.from_dict">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.Job.from_dict">[docs]</a>
+  <span class="nd">@classmethod</span>
+  <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Job</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create Job from API response dictionary.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        data: Dictionary from API response.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Job instance.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">status_str</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;status&quot;</span><span class="p">,</span> <span class="s2">&quot;pending&quot;</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+      <span class="n">status</span> <span class="o">=</span> <span class="n">JobStatus</span><span class="p">(</span><span class="n">status_str</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+      <span class="n">status</span> <span class="o">=</span> <span class="n">JobStatus</span><span class="o">.</span><span class="n">PENDING</span>
+
+    <span class="c1"># Parse task summary if available</span>
+    <span class="n">tasks_data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;tasks&quot;</span><span class="p">)</span>
+    <span class="n">tasks</span> <span class="o">=</span> <span class="n">TaskSummary</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">tasks_data</span><span class="p">)</span> <span class="k">if</span> <span class="n">tasks_data</span> <span class="k">else</span> <span class="kc">None</span>
+
+    <span class="c1"># Parse verification stats if available</span>
+    <span class="n">verification_data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;verification&quot;</span><span class="p">)</span>
+    <span class="n">verification</span> <span class="o">=</span> <span class="p">(</span>
+      <span class="n">VerificationStats</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">verification_data</span><span class="p">)</span> <span class="k">if</span> <span class="n">verification_data</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="p">)</span>
+
+    <span class="c1"># Parse DAG progress if available</span>
+    <span class="n">dag_progress_data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;dagProgress&quot;</span><span class="p">)</span>
+    <span class="n">dag_progress</span> <span class="o">=</span> <span class="p">(</span>
+      <span class="n">DAGProgress</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">dag_progress_data</span><span class="p">)</span> <span class="k">if</span> <span class="n">dag_progress_data</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="p">)</span>
+
+    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span>
+      <span class="nb">id</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">),</span>
+      <span class="n">status</span><span class="o">=</span><span class="n">status</span><span class="p">,</span>
+      <span class="n">epochs</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;epochs&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="n">current_epoch</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;currentEpoch&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;current_epoch&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)),</span>
+      <span class="n">current_step</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;currentStep&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;current_step&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)),</span>
+      <span class="n">current_loss</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;currentLoss&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;current_loss&quot;</span><span class="p">)),</span>
+      <span class="n">estimated_cost_usd</span><span class="o">=</span><span class="n">_to_float</span><span class="p">(</span>
+        <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;estimatedCostUsd&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;estimated_cost_usd&quot;</span><span class="p">))</span>
+      <span class="p">),</span>
+      <span class="n">actual_cost_usd</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span>
+        <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;actualCostUsd&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;actual_cost_usd&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span> <span class="ow">or</span> <span class="mi">0</span>
+      <span class="p">),</span>
+      <span class="n">created_at</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;createdAt&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;created_at&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">)),</span>
+      <span class="n">started_at</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;startedAt&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;started_at&quot;</span><span class="p">)),</span>
+      <span class="n">completed_at</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;completedAt&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;completed_at&quot;</span><span class="p">)),</span>
+      <span class="n">error_message</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;errorMessage&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;error_message&quot;</span><span class="p">)),</span>
+      <span class="n">tasks</span><span class="o">=</span><span class="n">tasks</span><span class="p">,</span>
+      <span class="n">worker_ids</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;workerIds&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;worker_ids&quot;</span><span class="p">,</span> <span class="p">[])),</span>
+      <span class="n">verification</span><span class="o">=</span><span class="n">verification</span><span class="p">,</span>
+      <span class="n">dag_progress</span><span class="o">=</span><span class="n">dag_progress</span><span class="p">,</span>
+      <span class="n">active_workers</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;activeWorkers&quot;</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;active_workers&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)),</span>
+    <span class="p">)</span></div>
+</div>
+
+
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Represents the authenticated user.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      id: User identifier.</span>
+<span class="sd">      email: User email address.</span>
+<span class="sd">      name: User display name.</span>
+<span class="sd">      is_researcher: Whether user can submit jobs.</span>
+<span class="sd">      is_provider: Whether user can provide compute.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+  <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+  <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">is_researcher</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+  <span class="n">is_provider</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+
+  <span class="nd">@classmethod</span>
+  <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">User</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create User from API response dictionary.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        data: Dictionary from API response.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        User instance.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span>
+      <span class="nb">id</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">),</span>
+      <span class="n">email</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;email&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">),</span>
+      <span class="n">name</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;name&quot;</span><span class="p">),</span>
+      <span class="n">is_researcher</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;isResearcher&quot;</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
+      <span class="n">is_provider</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;isProvider&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
+    <span class="p">)</span>
+
+
+<div class="viewcode-block" id="JobProgress">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.JobProgress">[docs]</a>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">JobProgress</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Progress update for a training job.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      epoch: Current epoch number.</span>
+<span class="sd">      step: Current step within epoch.</span>
+<span class="sd">      total_steps: Total steps in epoch.</span>
+<span class="sd">      loss: Current loss value.</span>
+<span class="sd">      metrics: Additional metrics dictionary.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span>
+  <span class="n">step</span><span class="p">:</span> <span class="nb">int</span>
+  <span class="n">total_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">loss</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+  <span class="n">metrics</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="ClientError">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.ClientError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">ClientError</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Base exception for client errors.&quot;&quot;&quot;</span></div>
+
+
+
+<div class="viewcode-block" id="AuthenticationError">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.AuthenticationError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">AuthenticationError</span><span class="p">(</span><span class="n">ClientError</span><span class="p">):</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Raised when API key is invalid or expired.&quot;&quot;&quot;</span></div>
+
+
+
+<div class="viewcode-block" id="NotFoundError">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.NotFoundError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">NotFoundError</span><span class="p">(</span><span class="n">ClientError</span><span class="p">):</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Raised when a resource is not found.&quot;&quot;&quot;</span></div>
+
+
+
+<div class="viewcode-block" id="ServerError">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.ServerError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">ServerError</span><span class="p">(</span><span class="n">ClientError</span><span class="p">):</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Raised when the server returns an error.&quot;&quot;&quot;</span></div>
+
+
+
+<div class="viewcode-block" id="DistensorClient">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">DistensorClient</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;HTTP client for Distensor cloud API.</span>
+
+<span class="sd">  Provides methods for authenticating with an API key, submitting</span>
+<span class="sd">  training jobs, and monitoring their progress.</span>
+
+<span class="sd">  Attributes:</span>
+<span class="sd">      api_key: The API key for authentication.</span>
+<span class="sd">      base_url: Base URL of the Distensor API.</span>
+<span class="sd">      timeout: Request timeout in seconds.</span>
+
+<span class="sd">  Example:</span>
+<span class="sd">      &gt;&gt;&gt; client = DistensorClient(api_key=&quot;sk-live-...&quot;)</span>
+<span class="sd">      &gt;&gt;&gt; if client.validate_key():</span>
+<span class="sd">      ...     job = client.submit_job(model_spec, data_spec, config)</span>
+<span class="sd">      ...     metrics = client.poll_job_status(job.id)</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
+  <span class="n">DEFAULT_BASE_URL</span> <span class="o">=</span> <span class="s2">&quot;https://api.distensor.io&quot;</span>
+  <span class="n">DEFAULT_TIMEOUT</span> <span class="o">=</span> <span class="mf">30.0</span>
+  <span class="n">POLL_INTERVAL</span> <span class="o">=</span> <span class="mf">2.0</span>
+
+<div class="viewcode-block" id="DistensorClient.__init__">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.__init__">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">api_key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">base_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Initialize the Distensor client.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        api_key: API key for authentication (starts with sk-).</span>
+<span class="sd">        base_url: Base URL for the API (default: https://api.distensor.io).</span>
+<span class="sd">        timeout: Request timeout in seconds.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: If API key format is invalid.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">api_key</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">api_key</span><span class="o">.</span><span class="n">startswith</span><span class="p">((</span><span class="s2">&quot;sk-&quot;</span><span class="p">,</span> <span class="s2">&quot;wrk_&quot;</span><span class="p">,</span> <span class="s2">&quot;sk_live_&quot;</span><span class="p">)):</span>
+      <span class="n">msg</span> <span class="o">=</span> <span class="s2">&quot;Invalid API key format. Expected key starting with &#39;sk-&#39;, &#39;wrk_&#39;, or &#39;sk_live_&#39;&quot;</span>
+      <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+    <span class="bp">self</span><span class="o">.</span><span class="n">api_key</span> <span class="o">=</span> <span class="n">api_key</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">base_url</span> <span class="o">=</span> <span class="p">(</span><span class="n">base_url</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">DEFAULT_BASE_URL</span><span class="p">)</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">)</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">timeout</span> <span class="o">=</span> <span class="n">timeout</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">DEFAULT_TIMEOUT</span>
+
+    <span class="bp">self</span><span class="o">.</span><span class="n">_user</span><span class="p">:</span> <span class="n">User</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+
+  <span class="k">def</span><span class="w"> </span><span class="nf">_get_headers</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get HTTP headers for requests.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Headers dictionary with authorization.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="p">{</span>
+      <span class="s2">&quot;Authorization&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;Bearer </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">api_key</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+      <span class="s2">&quot;Content-Type&quot;</span><span class="p">:</span> <span class="s2">&quot;application/json&quot;</span><span class="p">,</span>
+      <span class="s2">&quot;User-Agent&quot;</span><span class="p">:</span> <span class="s2">&quot;distensor-python/0.1.0&quot;</span><span class="p">,</span>
+    <span class="p">}</span>
+
+  <span class="k">def</span><span class="w"> </span><span class="nf">_make_request</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">method</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">json</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Make an HTTP request to the API.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        method: HTTP method (GET, POST, DELETE, etc.).</span>
+<span class="sd">        endpoint: API endpoint path.</span>
+<span class="sd">        json: JSON body for POST/PUT requests.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Response JSON as dictionary.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        AuthenticationError: If authentication fails.</span>
+<span class="sd">        NotFoundError: If resource not found.</span>
+<span class="sd">        ServerError: If server returns an error.</span>
+<span class="sd">        ClientError: For other HTTP errors.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">url</span> <span class="o">=</span> <span class="n">urljoin</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">base_url</span> <span class="o">+</span> <span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="n">endpoint</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">))</span>
+    <span class="n">headers</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_headers</span><span class="p">()</span>
+
+    <span class="k">if</span> <span class="n">HTTPX_AVAILABLE</span><span class="p">:</span>
+      <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_request_httpx</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span> <span class="n">headers</span><span class="p">,</span> <span class="n">json</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+      <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_request_urllib</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span> <span class="n">headers</span><span class="p">,</span> <span class="n">json</span><span class="p">)</span>
+
+  <span class="k">def</span><span class="w"> </span><span class="nf">_request_httpx</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">method</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">json_data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Make request using httpx.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        method: HTTP method.</span>
+<span class="sd">        url: Full URL.</span>
+<span class="sd">        headers: Request headers.</span>
+<span class="sd">        json_data: JSON body.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Response JSON.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">Client</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">timeout</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+      <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">request</span><span class="p">(</span>
+        <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span>
+        <span class="n">url</span><span class="o">=</span><span class="n">url</span><span class="p">,</span>
+        <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">,</span>
+        <span class="n">json</span><span class="o">=</span><span class="n">json_data</span><span class="p">,</span>
+      <span class="p">)</span>
+
+      <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handle_response</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">status_code</span><span class="p">,</span> <span class="n">response</span><span class="o">.</span><span class="n">text</span><span class="p">,</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">)</span>
+
+  <span class="k">def</span><span class="w"> </span><span class="nf">_request_urllib</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">method</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">json_data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Make request using urllib (fallback).</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        method: HTTP method.</span>
+<span class="sd">        url: Full URL.</span>
+<span class="sd">        headers: Request headers.</span>
+<span class="sd">        json_data: JSON body.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Response JSON.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">urllib.error</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">urllib.request</span>
+
+    <span class="n">data</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">json_data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+      <span class="n">data</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">json_data</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
+
+    <span class="n">request</span> <span class="o">=</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">Request</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+
+    <span class="k">try</span><span class="p">:</span>
+      <span class="k">with</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">urlopen</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">timeout</span><span class="p">)</span> <span class="k">as</span> <span class="n">response</span><span class="p">:</span>
+        <span class="n">response_text</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handle_response</span><span class="p">(</span>
+          <span class="n">response</span><span class="o">.</span><span class="n">status</span><span class="p">,</span>
+          <span class="n">response_text</span><span class="p">,</span>
+          <span class="k">lambda</span><span class="p">:</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">response_text</span><span class="p">),</span>
+        <span class="p">)</span>
+    <span class="k">except</span> <span class="n">urllib</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">HTTPError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+      <span class="n">response_text</span> <span class="o">=</span> <span class="n">e</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">e</span><span class="o">.</span><span class="n">fp</span> <span class="k">else</span> <span class="s2">&quot;&quot;</span>
+      <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handle_response</span><span class="p">(</span>
+        <span class="n">e</span><span class="o">.</span><span class="n">code</span><span class="p">,</span>
+        <span class="n">response_text</span><span class="p">,</span>
+        <span class="k">lambda</span><span class="p">:</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">response_text</span><span class="p">)</span> <span class="k">if</span> <span class="n">response_text</span> <span class="k">else</span> <span class="p">{},</span>
+      <span class="p">)</span>
+
+  <span class="k">def</span><span class="w"> </span><span class="nf">_handle_response</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">status_code</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">response_text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">json_fn</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Handle HTTP response.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        status_code: HTTP status code.</span>
+<span class="sd">        response_text: Raw response text.</span>
+<span class="sd">        json_fn: Function to parse JSON.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Parsed JSON response.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        AuthenticationError: If 401 status.</span>
+<span class="sd">        NotFoundError: If 404 status.</span>
+<span class="sd">        ServerError: If 5xx status.</span>
+<span class="sd">        ClientError: For other errors.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">status_code</span> <span class="o">==</span> <span class="mi">401</span><span class="p">:</span>
+      <span class="n">msg</span> <span class="o">=</span> <span class="s2">&quot;Invalid or expired API key&quot;</span>
+      <span class="k">raise</span> <span class="n">AuthenticationError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">status_code</span> <span class="o">==</span> <span class="mi">404</span><span class="p">:</span>
+      <span class="n">msg</span> <span class="o">=</span> <span class="s2">&quot;Resource not found&quot;</span>
+      <span class="k">raise</span> <span class="n">NotFoundError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">status_code</span> <span class="o">&gt;=</span> <span class="mi">500</span><span class="p">:</span>
+      <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;Server error: </span><span class="si">{</span><span class="n">response_text</span><span class="si">}</span><span class="s2">&quot;</span>
+      <span class="k">raise</span> <span class="n">ServerError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">status_code</span> <span class="o">&gt;=</span> <span class="mi">400</span><span class="p">:</span>
+      <span class="k">try</span><span class="p">:</span>
+        <span class="n">error_data</span> <span class="o">=</span> <span class="n">json_fn</span><span class="p">()</span>
+        <span class="n">msg</span> <span class="o">=</span> <span class="n">error_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;message&quot;</span><span class="p">,</span> <span class="n">response_text</span><span class="p">)</span>
+      <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+        <span class="n">msg</span> <span class="o">=</span> <span class="n">response_text</span>
+      <span class="k">raise</span> <span class="n">ClientError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+    <span class="k">try</span><span class="p">:</span>
+      <span class="k">return</span> <span class="n">json_fn</span><span class="p">()</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+      <span class="k">return</span> <span class="p">{}</span>
+
+<div class="viewcode-block" id="DistensorClient.validate_key">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.validate_key">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">validate_key</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Validate the API key by fetching user info.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        True if the API key is valid.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        AuthenticationError: If the API key is invalid.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; client = DistensorClient(api_key=&quot;sk-...&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; if client.validate_key():</span>
+<span class="sd">        ...     print(&quot;API key is valid!&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="s2">&quot;/api/users/me&quot;</span><span class="p">)</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">_user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">True</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.get_user">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.get_user">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">get_user</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">User</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get the authenticated user.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        User object if authenticated, None otherwise.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_user</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+      <span class="k">try</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">validate_key</span><span class="p">()</span>
+      <span class="k">except</span> <span class="n">ClientError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_user</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.submit_job">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.submit_job">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">submit_job</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">model_spec</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+    <span class="n">data_spec</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+    <span class="n">training_config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Job</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Submit a new training job.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        model_spec: Model specification dictionary containing:</span>
+<span class="sd">            - architecture: Model architecture name</span>
+<span class="sd">            - config: Architecture-specific configuration</span>
+<span class="sd">            - OR hf_model_id: HuggingFace model identifier</span>
+<span class="sd">        data_spec: Data specification dictionary containing:</span>
+<span class="sd">            - source_type: Type of data source</span>
+<span class="sd">            - path: Data path or identifier</span>
+<span class="sd">            - config: Source-specific configuration</span>
+<span class="sd">        training_config: Training configuration containing:</span>
+<span class="sd">            - epochs: Number of epochs</span>
+<span class="sd">            - lr (or learning_rate): Learning rate</span>
+<span class="sd">            - batch_size: Batch size</span>
+<span class="sd">            - optimizer: Optimizer name</span>
+<span class="sd">            - loss_function: Loss function name</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Job object with the submitted job details.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ClientError: If job submission fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; job = client.submit_job(</span>
+<span class="sd">        ...     model_spec={&quot;architecture&quot;: &quot;vit&quot;, &quot;config&quot;: {&quot;embed_dim&quot;: 192}},</span>
+<span class="sd">        ...     data_spec={&quot;source_type&quot;: &quot;torchvision&quot;, &quot;path&quot;: &quot;cifar10&quot;},</span>
+<span class="sd">        ...     training_config={&quot;epochs&quot;: 10, &quot;lr&quot;: 1e-4, &quot;batch_size&quot;: 64},</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Submitted job: {job.id}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="c1"># Normalize training config keys</span>
+    <span class="n">lr</span> <span class="o">=</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;lr&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;learning_rate&quot;</span><span class="p">,</span> <span class="mf">1e-4</span><span class="p">)</span>
+    <span class="n">epochs</span> <span class="o">=</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;epochs&quot;</span><span class="p">,</span> <span class="mi">10</span><span class="p">)</span>
+    <span class="n">batch_size</span> <span class="o">=</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;batch_size&quot;</span><span class="p">,</span> <span class="mi">32</span><span class="p">)</span>
+    <span class="n">optimizer</span> <span class="o">=</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;optimizer&quot;</span><span class="p">,</span> <span class="s2">&quot;adamw&quot;</span><span class="p">)</span>
+    <span class="n">loss_function</span> <span class="o">=</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;loss_function&quot;</span><span class="p">,</span> <span class="s2">&quot;cross_entropy&quot;</span><span class="p">)</span>
+
+    <span class="n">payload</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+      <span class="s2">&quot;modelSpec&quot;</span><span class="p">:</span> <span class="n">model_spec</span><span class="p">,</span>
+      <span class="s2">&quot;dataSpec&quot;</span><span class="p">:</span> <span class="n">data_spec</span><span class="p">,</span>
+      <span class="s2">&quot;epochs&quot;</span><span class="p">:</span> <span class="n">epochs</span><span class="p">,</span>
+      <span class="s2">&quot;learningRate&quot;</span><span class="p">:</span> <span class="n">lr</span><span class="p">,</span>
+      <span class="s2">&quot;batchSize&quot;</span><span class="p">:</span> <span class="n">batch_size</span><span class="p">,</span>
+      <span class="s2">&quot;optimizer&quot;</span><span class="p">:</span> <span class="n">optimizer</span><span class="p">,</span>
+      <span class="s2">&quot;lossFunction&quot;</span><span class="p">:</span> <span class="n">loss_function</span><span class="p">,</span>
+      <span class="s2">&quot;priority&quot;</span><span class="p">:</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;priority&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+      <span class="s2">&quot;minWorkers&quot;</span><span class="p">:</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;min_workers&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+    <span class="p">}</span>
+
+    <span class="c1"># Only include maxWorkers if explicitly set</span>
+    <span class="n">max_workers</span> <span class="o">=</span> <span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;max_workers&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">max_workers</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+      <span class="n">payload</span><span class="p">[</span><span class="s2">&quot;maxWorkers&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">max_workers</span>
+
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;POST&quot;</span><span class="p">,</span> <span class="s2">&quot;/api/jobs&quot;</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">payload</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">Job</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">data</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.get_job">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.get_job">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">get_job</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Job</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get details of a specific job.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Job object with current details.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NotFoundError: If job doesn&#39;t exist.</span>
+<span class="sd">        ClientError: If request fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; job = client.get_job(&quot;job-123&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Status: {job.status}, Loss: {job.current_loss}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;/api/jobs/</span><span class="si">{</span><span class="n">job_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">Job</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">data</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.list_jobs">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.list_jobs">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">list_jobs</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span>
+    <span class="n">offset</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Job</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;List jobs for the authenticated user.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        status: Filter by job status (optional).</span>
+<span class="sd">        limit: Maximum number of jobs to return.</span>
+<span class="sd">        offset: Offset for pagination.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        List of Job objects.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; jobs = client.list_jobs(status=&quot;running&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; for job in jobs:</span>
+<span class="sd">        ...     print(f&quot;{job.id}: {job.status}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">endpoint</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;/api/jobs?limit=</span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2">&amp;offset=</span><span class="si">{</span><span class="n">offset</span><span class="si">}</span><span class="s2">&quot;</span>
+    <span class="k">if</span> <span class="n">status</span><span class="p">:</span>
+      <span class="n">endpoint</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">&quot;&amp;status=</span><span class="si">{</span><span class="n">status</span><span class="si">}</span><span class="s2">&quot;</span>
+
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="n">endpoint</span><span class="p">)</span>
+    <span class="n">jobs_data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;jobs&quot;</span><span class="p">,</span> <span class="p">[])</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">Job</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">j</span><span class="p">)</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">jobs_data</span><span class="p">]</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.cancel_job">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.cancel_job">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">cancel_job</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Cancel a running job.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        True if cancellation was successful.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NotFoundError: If job doesn&#39;t exist.</span>
+<span class="sd">        ClientError: If cancellation fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; if client.cancel_job(&quot;job-123&quot;):</span>
+<span class="sd">        ...     print(&quot;Job cancelled&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;POST&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;/api/jobs/</span><span class="si">{</span><span class="n">job_id</span><span class="si">}</span><span class="s2">/cancel&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;success&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.poll_job_status">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.poll_job_status">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">poll_job_status</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">on_progress</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">JobProgress</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Poll job status until completion.</span>
+
+<span class="sd">    Continuously polls the job status and invokes the callback</span>
+<span class="sd">    with progress updates. Returns when the job completes or fails.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+<span class="sd">        on_progress: Optional callback for progress updates.</span>
+<span class="sd">        poll_interval: Seconds between polls (default: 2.0).</span>
+<span class="sd">        timeout: Maximum seconds to wait (default: no timeout).</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Final metrics dictionary including:</span>
+<span class="sd">            - final_loss: Final training loss</span>
+<span class="sd">            - epochs: Number of epochs trained</span>
+<span class="sd">            - status: Final job status</span>
+<span class="sd">            - actual_cost_usd: Total cost</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TimeoutError: If timeout exceeded.</span>
+<span class="sd">        ClientError: If job fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; def on_progress(p):</span>
+<span class="sd">        ...     print(f&quot;Epoch {p.epoch}, Loss: {p.loss}&quot;)</span>
+<span class="sd">        &gt;&gt;&gt;</span>
+<span class="sd">        &gt;&gt;&gt; metrics = client.poll_job_status(&quot;job-123&quot;, on_progress=on_progress)</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Final loss: {metrics[&#39;final_loss&#39;]}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">interval</span> <span class="o">=</span> <span class="n">poll_interval</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">POLL_INTERVAL</span>
+    <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+
+    <span class="n">last_epoch</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+    <span class="n">last_step</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+      <span class="n">job</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_job</span><span class="p">(</span><span class="n">job_id</span><span class="p">)</span>
+
+      <span class="c1"># Invoke progress callback if state changed</span>
+      <span class="k">if</span> <span class="n">on_progress</span> <span class="ow">and</span> <span class="p">(</span>
+        <span class="n">job</span><span class="o">.</span><span class="n">current_epoch</span> <span class="o">!=</span> <span class="n">last_epoch</span> <span class="ow">or</span> <span class="n">job</span><span class="o">.</span><span class="n">current_step</span> <span class="o">!=</span> <span class="n">last_step</span>
+      <span class="p">):</span>
+        <span class="n">progress</span> <span class="o">=</span> <span class="n">JobProgress</span><span class="p">(</span>
+          <span class="n">epoch</span><span class="o">=</span><span class="n">job</span><span class="o">.</span><span class="n">current_epoch</span><span class="p">,</span>
+          <span class="n">step</span><span class="o">=</span><span class="n">job</span><span class="o">.</span><span class="n">current_step</span><span class="p">,</span>
+          <span class="n">loss</span><span class="o">=</span><span class="n">job</span><span class="o">.</span><span class="n">current_loss</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">on_progress</span><span class="p">(</span><span class="n">progress</span><span class="p">)</span>
+        <span class="n">last_epoch</span> <span class="o">=</span> <span class="n">job</span><span class="o">.</span><span class="n">current_epoch</span>
+        <span class="n">last_step</span> <span class="o">=</span> <span class="n">job</span><span class="o">.</span><span class="n">current_step</span>
+
+      <span class="c1"># Check for terminal states</span>
+      <span class="k">if</span> <span class="n">job</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="n">JobStatus</span><span class="o">.</span><span class="n">COMPLETED</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span>
+          <span class="s2">&quot;final_loss&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">current_loss</span><span class="p">,</span>
+          <span class="s2">&quot;epochs&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">epochs</span><span class="p">,</span>
+          <span class="s2">&quot;status&quot;</span><span class="p">:</span> <span class="s2">&quot;completed&quot;</span><span class="p">,</span>
+          <span class="s2">&quot;actual_cost_usd&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">actual_cost_usd</span><span class="p">,</span>
+          <span class="s2">&quot;job_id&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
+        <span class="p">}</span>
+
+      <span class="k">if</span> <span class="n">job</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="n">JobStatus</span><span class="o">.</span><span class="n">FAILED</span><span class="p">:</span>
+        <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;Job failed: </span><span class="si">{</span><span class="n">job</span><span class="o">.</span><span class="n">error_message</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">&#39;Unknown error&#39;</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="k">raise</span> <span class="n">ClientError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+      <span class="k">if</span> <span class="n">job</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="n">JobStatus</span><span class="o">.</span><span class="n">CANCELLED</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span>
+          <span class="s2">&quot;final_loss&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">current_loss</span><span class="p">,</span>
+          <span class="s2">&quot;epochs&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">current_epoch</span><span class="p">,</span>
+          <span class="s2">&quot;status&quot;</span><span class="p">:</span> <span class="s2">&quot;cancelled&quot;</span><span class="p">,</span>
+          <span class="s2">&quot;actual_cost_usd&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">actual_cost_usd</span><span class="p">,</span>
+          <span class="s2">&quot;job_id&quot;</span><span class="p">:</span> <span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
+        <span class="p">}</span>
+
+      <span class="c1"># Check timeout</span>
+      <span class="k">if</span> <span class="n">timeout</span> <span class="ow">and</span> <span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">start_time</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">timeout</span><span class="p">:</span>
+        <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;Polling timeout after </span><span class="si">{</span><span class="n">timeout</span><span class="si">}</span><span class="s2"> seconds&quot;</span>
+        <span class="k">raise</span> <span class="ne">TimeoutError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+      <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">interval</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.create_api_key">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.create_api_key">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">create_api_key</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">scope</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;full&quot;</span><span class="p">,</span>
+    <span class="n">expires_in_days</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create a new API key.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        name: Optional name for the key.</span>
+<span class="sd">        scope: Permission scope (&quot;full&quot;, &quot;read&quot;, &quot;worker&quot;).</span>
+<span class="sd">        expires_in_days: Days until expiration (optional).</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Dictionary with key details (key is only shown once!).</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; result = client.create_api_key(name=&quot;worker-key&quot;, scope=&quot;worker&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;New key: {result[&#39;key&#39;]}&quot;)  # Save this!</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">payload</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;scope&quot;</span><span class="p">:</span> <span class="n">scope</span><span class="p">}</span>
+    <span class="k">if</span> <span class="n">name</span><span class="p">:</span>
+      <span class="n">payload</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">name</span>
+    <span class="k">if</span> <span class="n">expires_in_days</span><span class="p">:</span>
+      <span class="n">payload</span><span class="p">[</span><span class="s2">&quot;expiresInDays&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">expires_in_days</span>
+
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;POST&quot;</span><span class="p">,</span> <span class="s2">&quot;/api/api-keys&quot;</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">payload</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.list_api_keys">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.list_api_keys">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">list_api_keys</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;List API keys for the authenticated user.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        List of API key info dictionaries (keys are not shown).</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; keys = client.list_api_keys()</span>
+<span class="sd">        &gt;&gt;&gt; for key in keys:</span>
+<span class="sd">        ...     print(f&quot;{key[&#39;name&#39;]}: {key[&#39;keyPrefix&#39;]}...&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="s2">&quot;/api/api-keys&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;apiKeys&quot;</span><span class="p">,</span> <span class="p">[])</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.revoke_api_key">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.revoke_api_key">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">revoke_api_key</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Revoke an API key.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        key_id: The API key identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        True if revocation was successful.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; if client.revoke_api_key(&quot;key-123&quot;):</span>
+<span class="sd">        ...     print(&quot;Key revoked&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;DELETE&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;/api/api-keys/</span><span class="si">{</span><span class="n">key_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;success&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.get_network_stats">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.get_network_stats">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">get_network_stats</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get network-wide statistics.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Dictionary containing network stats including:</span>
+<span class="sd">            - network: Aggregate stats (workers, memory, tasks, jobs)</span>
+<span class="sd">            - capacityByBackend: Worker counts by backend type</span>
+<span class="sd">            - workers: List of active workers (public info only)</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; stats = client.get_network_stats()</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Active workers: {stats[&#39;network&#39;][&#39;activeWorkers&#39;]}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="s2">&quot;/api/network/stats&quot;</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.wait_for_workers">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.wait_for_workers">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">wait_for_workers</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">min_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span><span class="p">,</span>
+    <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Wait until at least min_workers are available on the network.</span>
+
+<span class="sd">    Polls the network stats until enough workers are online and ready</span>
+<span class="sd">    to accept tasks. This is useful to call before submitting a job</span>
+<span class="sd">    to ensure there&#39;s capacity available.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        min_workers: Minimum number of online workers to wait for.</span>
+<span class="sd">        timeout: Maximum seconds to wait (default: 60).</span>
+<span class="sd">        poll_interval: Seconds between polls (default: 2).</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Network stats once enough workers are available.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TimeoutError: If timeout exceeded before workers are ready.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; client.wait_for_workers(min_workers=1, timeout=30)</span>
+<span class="sd">        &gt;&gt;&gt; job = client.submit_job(...)  # Now safe to submit</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+      <span class="k">try</span><span class="p">:</span>
+        <span class="n">stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_network_stats</span><span class="p">()</span>
+        <span class="n">network</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;network&quot;</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="n">active_workers</span> <span class="o">=</span> <span class="n">network</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;activeWorkers&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">active_workers</span> <span class="o">&gt;=</span> <span class="n">min_workers</span><span class="p">:</span>
+          <span class="k">return</span> <span class="n">stats</span>
+
+      <span class="k">except</span> <span class="n">ClientError</span><span class="p">:</span>
+        <span class="c1"># Network endpoint might not exist yet, continue waiting</span>
+        <span class="k">pass</span>
+
+      <span class="c1"># Check timeout</span>
+      <span class="n">elapsed</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">start_time</span>
+      <span class="k">if</span> <span class="n">elapsed</span> <span class="o">&gt;</span> <span class="n">timeout</span><span class="p">:</span>
+        <span class="n">msg</span> <span class="o">=</span> <span class="p">(</span>
+          <span class="sa">f</span><span class="s2">&quot;Timeout waiting for workers after </span><span class="si">{</span><span class="n">timeout</span><span class="si">}</span><span class="s2">s. &quot;</span>
+          <span class="sa">f</span><span class="s2">&quot;Found </span><span class="si">{</span><span class="n">active_workers</span><span class="si">}</span><span class="s2">, need </span><span class="si">{</span><span class="n">min_workers</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">TimeoutError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+      <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">poll_interval</span><span class="p">)</span></div>
+
+
+  <span class="c1"># ===========================================================================</span>
+  <span class="c1"># Checkpoint API</span>
+  <span class="c1"># ===========================================================================</span>
+
+<div class="viewcode-block" id="DistensorClient.list_checkpoints">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.list_checkpoints">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">list_checkpoints</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;List checkpoints for a job.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        List of checkpoint metadata dictionaries, sorted by creation</span>
+<span class="sd">        time (newest first). Each dict contains:</span>
+<span class="sd">        - id: Checkpoint ID</span>
+<span class="sd">        - epoch: Training epoch</span>
+<span class="sd">        - step: Training step</span>
+<span class="sd">        - createdAt: ISO timestamp</span>
+<span class="sd">        - storageUri: Storage location (if available)</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NotFoundError: If job doesn&#39;t exist.</span>
+<span class="sd">        ClientError: If request fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; checkpoints = client.list_checkpoints(&quot;job-123&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Found {len(checkpoints)} checkpoints&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;/api/jobs/</span><span class="si">{</span><span class="n">job_id</span><span class="si">}</span><span class="s2">/checkpoints&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;checkpoints&quot;</span><span class="p">,</span> <span class="p">[])</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.get_checkpoint">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.get_checkpoint">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">get_checkpoint</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">checkpoint_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get details for a specific checkpoint.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+<span class="sd">        checkpoint_id: The checkpoint identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Checkpoint metadata dictionary.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NotFoundError: If job or checkpoint doesn&#39;t exist.</span>
+<span class="sd">        ClientError: If request fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; cp = client.get_checkpoint(&quot;job-123&quot;, &quot;cp-456&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Epoch {cp[&#39;epoch&#39;]}, Step {cp[&#39;step&#39;]}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span>
+      <span class="s2">&quot;GET&quot;</span><span class="p">,</span>
+      <span class="sa">f</span><span class="s2">&quot;/api/jobs/</span><span class="si">{</span><span class="n">job_id</span><span class="si">}</span><span class="s2">/checkpoints/</span><span class="si">{</span><span class="n">checkpoint_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+    <span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DistensorClient.get_checkpoint_download_url">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.get_checkpoint_download_url">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">get_checkpoint_download_url</span><span class="p">(</span>
+    <span class="bp">self</span><span class="p">,</span>
+    <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">checkpoint_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+  <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get a presigned download URL for a checkpoint.</span>
+
+<span class="sd">    The URL is valid for a limited time (typically 15 minutes).</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+<span class="sd">        checkpoint_id: The checkpoint identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Dictionary with:</span>
+<span class="sd">        - downloadUrl: Presigned URL for downloading checkpoint</span>
+<span class="sd">        - expiresInSeconds: URL validity duration</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NotFoundError: If job or checkpoint doesn&#39;t exist.</span>
+<span class="sd">        ClientError: If request fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; info = client.get_checkpoint_download_url(&quot;job-123&quot;, &quot;cp-456&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; download_url = info[&quot;downloadUrl&quot;]</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span>
+      <span class="s2">&quot;GET&quot;</span><span class="p">,</span>
+      <span class="sa">f</span><span class="s2">&quot;/api/jobs/</span><span class="si">{</span><span class="n">job_id</span><span class="si">}</span><span class="s2">/checkpoints/</span><span class="si">{</span><span class="n">checkpoint_id</span><span class="si">}</span><span class="s2">/download&quot;</span><span class="p">,</span>
+    <span class="p">)</span></div>
+
+
+  <span class="c1"># ===========================================================================</span>
+  <span class="c1"># Verification API</span>
+  <span class="c1"># ===========================================================================</span>
+
+<div class="viewcode-block" id="DistensorClient.get_verification_stats">
+<a class="viewcode-back" href="../../../api/sdk.html#distensor.DistensorClient.get_verification_stats">[docs]</a>
+  <span class="k">def</span><span class="w"> </span><span class="nf">get_verification_stats</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get verification statistics for a job.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        job_id: The job identifier.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Dictionary containing verification stats:</span>
+<span class="sd">        - totalVerified: Number of tasks verified</span>
+<span class="sd">        - passed: Number that passed verification</span>
+<span class="sd">        - failed: Number that failed verification</span>
+<span class="sd">        - passRate: Verification pass rate (0.0 to 1.0)</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NotFoundError: If job doesn&#39;t exist.</span>
+<span class="sd">        ClientError: If request fails.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; stats = client.get_verification_stats(&quot;job-123&quot;)</span>
+<span class="sd">        &gt;&gt;&gt; print(f&quot;Pass rate: {stats[&#39;passRate&#39;]:.1%}&quot;)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_request</span><span class="p">(</span><span class="s2">&quot;GET&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;/api/jobs/</span><span class="si">{</span><span class="n">job_id</span><span class="si">}</span><span class="s2">/verification&quot;</span><span class="p">)</span></div>
+</div>
+
+</pre></div>
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2025, disTensor Team
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="../../../_static/documentation_options.js?v=38b66d78"></script>
+    <script src="../../../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../../_static/copybutton.js?v=fd10adb8"></script>
+    </body>
+</html>

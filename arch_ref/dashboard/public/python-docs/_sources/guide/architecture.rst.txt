@@ -1,0 +1,457 @@
+Mesh Communication Architecture
+===============================
+
+This document provides a detailed reference for how disTensor coordinates
+distributed training across multiple workers using tensor parallelism.
+
+Overview
+--------
+
+disTensor uses a **coordinator-centric (star topology)** architecture where
+all synchronization flows through a central Coordinator node. Workers compute
+local tensor slices and communicate via gRPC.
+
+.. code-block:: text
+
+                            ┌─────────────────────────────────┐
+                            │         COORDINATOR             │
+                            │   (DistributedEngine host)      │
+                            │                                 │
+                            │  ┌───────────────────────────┐  │
+                            │  │  TensorParallelEngine     │  │
+                            │  │  ExecutionPlan            │  │
+                            │  │  GradientBuffers          │  │
+                            │  └───────────────────────────┘  │
+                            └────────────────┬────────────────┘
+                                             │
+              ┌──────────────────────────────┼──────────────────────────────┐
+              │                              │                              │
+       ┌──────▼──────┐                ┌──────▼──────┐                ┌──────▼──────┐
+       │   gRPC      │                │   gRPC      │                │   gRPC      │
+       │ Connection  │                │ Connection  │                │ Connection  │
+       └──────┬──────┘                └──────┬──────┘                └──────┬──────┘
+              │                              │                              │
+       ┌──────▼──────┐                ┌──────▼──────┐                ┌──────▼──────┐
+       │  Worker 0   │                │  Worker 1   │                │  Worker N   │
+       │  (w0)       │                │  (w1)       │                │  (wN)       │
+       │             │                │             │                │             │
+       │ Local slice │                │ Local slice │                │ Local slice │
+       │ computation │                │ computation │                │ computation │
+       └─────────────┘                └─────────────┘                └─────────────┘
+
+
+Key Components
+--------------
+
+**Coordinator-side:**
+
+- ``distensor.engine.distributed.DistributedEngine`` - Main orchestrator
+- ``distensor.platforms.tensor_parallel.TensorParallelEngine`` - Tensor partitioning
+- ``distensor.engine.partitioner.ModelPartitioner`` - Creates execution plans
+- ``distensor.engine.partitioner.ExecutionPlan`` - Task scheduling
+- ``distensor.platforms.tensor_parallel.GradientBuffer`` - Async gradient aggregation
+- ``distensor.rpc.client.CoordinatorClient`` - gRPC client for collective ops
+
+**Worker-side:**
+
+- ``distensor.worker.worker.Worker`` - Compute node abstraction
+- ``distensor.worker.worker.TensorSlice`` - Assigned tensor partition
+- ``distensor.nn.parallel.ParallelLinear`` - Tensor-parallel linear layers
+
+**Graph Analysis:**
+
+- ``distensor.graph.ir.ComputeGraph`` - Compute graph representation
+- ``distensor.graph.ir.Node`` - Graph node with distribution hints
+- ``distensor.graph.ir.OpType`` - Operation types
+- ``distensor.graph.ir.DistributionHint`` - Parallelism strategies
+- ``distensor.graph.analyzers.transformer.TransformerAnalyzer`` - Model analyzer
+
+
+Tensor Partitioning
+-------------------
+
+Example: MiniGPT with ``embed_dim=32`` on 8 workers:
+
+.. list-table::
+   :widths: 30 20 20 30
+   :header-rows: 1
+
+   * - Layer
+     - Full Shape
+     - Partition Dim
+     - Per-Worker Slice
+   * - ``fc1.weight`` (FFN up)
+     - ``[128, 32]``
+     - 0 (output)
+     - ``[16, 32]``
+   * - ``fc2.weight`` (FFN down)
+     - ``[32, 128]``
+     - 1 (input)
+     - ``[32, 16]``
+   * - ``qkv.weight`` (attention)
+     - ``[96, 32]``
+     - 0 (output)
+     - ``[12, 32]``
+   * - ``out_proj.weight``
+     - ``[32, 32]``
+     - 1 (input)
+     - ``[32, 4]``
+
+Partitioning is done proportionally to worker ``compute_budget``:
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   def _partition_tensor(self, layer_name, tensor_shape, dimension):
+       dim_size = tensor_shape[dimension]
+       total_budget = sum(w.compute_budget for w in self._worker_list)
+
+       current_idx = 0
+       for worker in self._worker_list:
+           proportion = worker.compute_budget / total_budget
+           slice_size = max(min_partition_size, int(dim_size * proportion))
+           # Assign slice [current_idx, current_idx + slice_size]
+
+
+Collective Operations
+---------------------
+
+scatter
+~~~~~~~
+
+Distribute tensor slices from coordinator to workers.
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   def scatter(tensor, slices, dimension=0):
+       """Scatter tensor slices to workers.
+
+       Args:
+           tensor: Full tensor to scatter
+           slices: Dict mapping worker_id to (start, end) indices
+           dimension: Dimension along which to scatter
+
+       Returns:
+           Dict mapping worker_id to their tensor slice
+       """
+       result = {}
+       for worker_id, (start, end) in slices.items():
+           idx = [slice(None)] * tensor.dim()
+           idx[dimension] = slice(start, end)
+           result[worker_id] = tensor[tuple(idx)].clone()
+       return result
+
+all_gather
+~~~~~~~~~~
+
+Collect and concatenate partial outputs from all workers.
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   def all_gather(tensors, dimension=0, worker_order=None):
+       """Gather partial outputs from all workers and concatenate.
+
+       Used after column-parallel matmul: Y_i = X @ W_i.T
+
+       Args:
+           tensors: Dict mapping worker_id to their partial tensor
+           dimension: Dimension along which to concatenate
+           worker_order: Order of workers for concatenation
+
+       Returns:
+           Full concatenated tensor
+       """
+       if worker_order is None:
+           worker_order = sorted(tensors.keys())
+       ordered = [tensors[wid] for wid in worker_order if wid in tensors]
+       return torch.cat(ordered, dim=dimension)
+
+all_reduce
+~~~~~~~~~~
+
+Sum (or average) tensors from all workers.
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   def all_reduce(tensors, op="sum"):
+       """Reduce tensors from all workers.
+
+       Used for gradient aggregation and row-parallel output.
+
+       Args:
+           tensors: Dict mapping worker_id to their tensor
+           op: Reduction operation ("sum" or "mean")
+
+       Returns:
+           Reduced tensor
+       """
+       values = list(tensors.values())
+       result = torch.zeros_like(values[0])
+       for t in values:
+           result.add_(t)
+
+       if op == "mean":
+           result.div_(len(values))
+
+       return result
+
+broadcast
+~~~~~~~~~
+
+Send full tensor to all workers.
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   def broadcast(tensor, worker_ids):
+       """Broadcast tensor to all workers.
+
+       Used for distributing input activations.
+
+       Returns:
+           Dict mapping worker_id to tensor copy
+       """
+       return {wid: tensor.clone() for wid in worker_ids}
+
+
+Distribution Hints
+------------------
+
+Each graph node has a ``distribution_hint`` that guides partitioning:
+
+.. list-table::
+   :widths: 25 75
+   :header-rows: 1
+
+   * - Hint
+     - Description
+   * - ``REPLICATE``
+     - No distribution - run on all workers (LayerNorm, activations)
+   * - ``COLUMN_PARALLEL``
+     - Split output dimension (FFN up-projection, QKV)
+   * - ``ROW_PARALLEL``
+     - Split input dimension (FFN down-projection, output projection)
+   * - ``HEAD_PARALLEL``
+     - Split attention heads across workers
+   * - ``BATCH_PARALLEL``
+     - Data parallelism - split batch dimension
+   * - ``SEQUENCE_PARALLEL``
+     - Split sequence dimension for long sequences
+
+These are defined in ``distensor.graph.ir.DistributionHint``.
+
+
+Sync Points
+-----------
+
+Sync points are identified automatically by the ``ComputeGraph``:
+
+.. code-block:: python
+
+   # distensor/graph/ir.py
+   def get_sync_points(self):
+       """Get node IDs that require synchronization."""
+       sync_ops = {
+           OpType.LAYER_NORM,
+           OpType.BATCH_NORM,
+           OpType.RMS_NORM,
+           OpType.SOFTMAX,
+       }
+
+       sync_points = []
+       for node_id, node in self.nodes.items():
+           # Residual targets need sync
+           if node.is_residual_target:
+               sync_points.append(node_id)
+           # Ops needing global info need sync
+           if node.op_type in sync_ops:
+               sync_points.append(node_id)
+
+       return sync_points
+
+For a 6-layer transformer, there are approximately **7 sync points per layer × 6 = 42 total**.
+
+
+Column-Parallel Forward Pass
+----------------------------
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   def column_parallel_forward(self, layer_name, inputs, weight, bias=None):
+       """Execute column-parallel linear forward pass.
+
+       Y = X @ W.T where W is split along output dim.
+
+       1. Broadcast X to all workers
+       2. Each worker computes Y_i = X @ W_i.T (partial output)
+       3. All-gather to get full Y
+       """
+       worker_ids = [w.id for w in self._worker_list]
+
+       # 1. Broadcast inputs to all workers
+       X_per_worker = broadcast(inputs, worker_ids)
+
+       # 2. Scatter weight to workers
+       W_per_worker = self.scatter_weights(layer_name, weight)
+
+       # 3. Each worker computes partial output
+       Y_partials = {}
+       for wid in worker_ids:
+           if wid in W_per_worker:
+               Y_partials[wid] = X_per_worker[wid] @ W_per_worker[wid].T
+
+       # 4. All-gather partial outputs
+       output = all_gather(Y_partials, dimension=1, worker_order=worker_ids)
+
+       # 5. Add bias if present
+       if bias is not None:
+           output = output + bias
+
+       return output
+
+
+Gradient Aggregation
+--------------------
+
+Gradients accumulate asynchronously at the coordinator:
+
+.. code-block:: python
+
+   # distensor/platforms/tensor_parallel.py
+   @dataclass
+   class GradientBuffer:
+       parameter_name: str
+       accumulated_gradient: torch.Tensor | None = None
+       num_contributions: int = 0
+       staleness: int = 0
+       worker_contributions: set[str] = field(default_factory=set)
+
+       def add_gradient(self, gradient, worker_id, iteration, current_iteration):
+           staleness = current_iteration - iteration
+           self.staleness = max(self.staleness, staleness)
+
+           if self.accumulated_gradient is None:
+               self.accumulated_gradient = gradient.clone()
+           else:
+               self.accumulated_gradient.add_(gradient)
+
+           self.num_contributions += 1
+           self.worker_contributions.add(worker_id)
+
+       def get_averaged_gradient(self):
+           if self.accumulated_gradient is None:
+               return None
+           return self.accumulated_gradient / self.num_contributions
+
+
+Execution Plan
+--------------
+
+The ``ModelPartitioner`` creates an ``ExecutionPlan`` from the compute graph:
+
+.. code-block:: python
+
+   # distensor/engine/partitioner.py
+   @dataclass
+   class ExecutionPlan:
+       graph_name: str
+       node_assignments: dict[str, NodeAssignment]  # node_id → assignment
+       tensor_partitions: dict[str, TensorPartition]
+       sync_points: list[str]
+       forward_order: list[str]  # Topological order
+       backward_order: list[str]  # Reverse topological
+       worker_node_groups: dict[str, list[str]]  # worker_id → node_ids
+
+   @dataclass
+   class NodeAssignment:
+       node_id: str
+       worker_ids: list[str]
+       distribution: DistributionHint
+       partition_dimension: int
+       partition_slices: dict[str, tuple[int, int]]
+
+       @property
+       def is_parallel(self):
+           return len(self.worker_ids) > 1 and self.distribution != REPLICATE
+
+Usage:
+
+.. code-block:: python
+
+   from distensor.engine.partitioner import ModelPartitioner
+
+   partitioner = ModelPartitioner(graph, workers)
+   plan = partitioner.create_execution_plan()
+
+   for node_id in plan.forward_order:
+       assignment = plan.get_assignment(node_id)
+       if plan.is_sync_point(node_id):
+           # Synchronize before this node
+           pass
+
+
+Communication Costs
+-------------------
+
+Estimate communication for an execution plan:
+
+.. code-block:: python
+
+   # distensor/engine/partitioner.py
+   def estimate_communication_cost(self, plan):
+       bytes_per_element = 4  # FP32
+
+       total_sync_bytes = 0
+       total_gather_bytes = 0
+
+       for node_id, assignment in plan.node_assignments.items():
+           if not assignment.is_parallel:
+               continue
+
+           output_numel = plan.graph.nodes[node_id].output_specs[0].numel
+
+           if assignment.distribution == COLUMN_PARALLEL:
+               total_gather_bytes += output_numel * bytes_per_element
+
+           elif assignment.distribution == ROW_PARALLEL:
+               total_sync_bytes += output_numel * bytes_per_element
+
+       return {
+           "total_sync_bytes": total_sync_bytes,
+           "total_gather_bytes": total_gather_bytes,
+           "total_communication_bytes": total_sync_bytes + total_gather_bytes,
+           "num_sync_operations": len(plan.sync_points),
+       }
+
+
+Performance Considerations
+--------------------------
+
+**Bottlenecks:**
+
+1. **Coordinator bandwidth**: All collective ops flow through coordinator
+2. **Sync points**: 7 per transformer layer
+3. **gRPC serialization**: Tensor serialization overhead
+
+**Mitigations:**
+
+1. Gradient compression (future)
+2. Ring-allreduce for large meshes (future)
+3. Async gradient aggregation (implemented)
+
+**When to use tensor parallelism:**
+
+- Model doesn't fit in single GPU memory
+- Large linear layers (>1024 hidden dim)
+- Multiple GPUs with fast interconnect
+
+**When NOT to use:**
+
+- Small models that fit in memory
+- High-latency network connections
+- Very small batch sizes
+

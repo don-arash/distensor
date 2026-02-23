@@ -1,0 +1,92 @@
+Core Abstractions
+=================
+
+The core module provides fundamental abstractions for task management,
+tensor references, and DAG-based execution.
+
+Overview
+--------
+
+Key concepts:
+
+- **Tasks**: Units of computation (forward pass, backward pass, gradient update)
+- **Tensor References**: Handles to tensors stored remotely
+- **Task DAG**: Directed acyclic graph of task dependencies
+
+Tasks
+-----
+
+.. automodule:: distensor.core.task
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Task types:
+
+- ``FORWARD``: Forward pass through a model layer
+- ``BACKWARD``: Backward pass to compute gradients
+- ``GRADIENT_UPDATE``: Apply gradients to update weights
+- ``VERIFICATION``: Verify another worker's computation
+
+Example:
+
+.. code-block:: python
+
+   from distensor.core.task import Task, TaskType
+
+   task = Task(
+       id="task-123",
+       task_type=TaskType.FORWARD,
+       inputs=["tensor-ref-a", "tensor-ref-b"],
+       outputs=["tensor-ref-c"],
+       worker_id="worker-456",
+   )
+
+
+Tensor References
+-----------------
+
+.. automodule:: distensor.core.tensor_ref
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Tensor references are handles to tensors stored in remote storage:
+
+.. code-block:: python
+
+   from distensor.core.tensor_ref import TensorRef
+
+   ref = TensorRef(
+       id="tensor-123",
+       shape=(1024, 768),
+       dtype="float32",
+       storage_url="s3://bucket/tensors/tensor-123.pt",
+   )
+
+
+Task DAG
+--------
+
+.. automodule:: distensor.core.dag
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+The task DAG represents the computation graph:
+
+.. code-block:: python
+
+   from distensor.core.dag import TaskDAG
+
+   dag = TaskDAG()
+
+   # Add tasks
+   dag.add_task(forward_task)
+   dag.add_task(backward_task, depends_on=[forward_task.id])
+
+   # Get ready tasks (no pending dependencies)
+   ready = dag.get_ready_tasks()
+
+   # Mark task complete
+   dag.complete_task(task.id)

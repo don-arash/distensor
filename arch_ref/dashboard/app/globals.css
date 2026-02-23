@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #05050A;
+  --color-surface: #0A0F1C;
+  
+  --color-primary-50: #f0fdff;
+  --color-primary-100: #ccfbfd;
+  --color-primary-200: #99f6fa;
+  --color-primary-300: #5ceef6;
+  --color-primary-400: #22dff0;
+  --color-primary-500: #00F0FF;
+  --color-primary-600: #00a8cc;
+  --color-primary-700: #0685a3;
+  --color-primary-800: #0c6b83;
+  --color-primary-900: #0f586d;
+  
+  --color-secondary: #BD00FF;
+  --color-accent: #FF0055;
+  
+  --color-dark-900: #05050A;
+  --color-dark-800: #0A0F1C;
+  --color-dark-700: #141926;
+  --color-dark-600: #1E2433;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", monospace;
+  
+  --animate-pulse-slow: pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-glow: glow 2s ease-in-out infinite alternate;
+  
+  @keyframes glow {
+    0% { box-shadow: 0 0 5px rgba(0, 240, 255, 0.2); }
+    100% { box-shadow: 0 0 20px rgba(0, 240, 255, 0.4); }
+  }
+}
+
+/* Global Styles */
+:root {
+  --background: #05050A;
+  --foreground: #ffffff;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+/* Grid Background */
+.bg-grid-pattern {
+  background-size: 40px 40px;
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  mask-image: radial-gradient(circle at 50% 50%, black 40%, transparent 100%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, black 40%, transparent 100%);
+}
+
+/* Glass Utilities */
+.glass-panel {
+  background-color: rgba(10, 15, 28, 0.6);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.glass-card {
+  background-color: rgba(20, 25, 38, 0.4);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: border-color 0.3s;
+}
+
+.glass-card:hover {
+  border-color: rgba(0, 240, 255, 0.3);
+}
+
+.text-glow {
+  text-shadow: 0 0 20px rgba(0, 240, 255, 0.5);
+}

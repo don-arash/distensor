@@ -1,0 +1,236 @@
+Data Guide
+==========
+
+disTensor provides flexible data loading for various sources, with special
+support for text data in language model training.
+
+Built-in Datasets
+-----------------
+
+Common ML datasets are available directly:
+
+.. code-block:: python
+
+   # CIFAR-10
+   data = distensor.Data("cifar10", batch_size=64)
+
+   # MNIST
+   data = distensor.Data("mnist", batch_size=128)
+
+
+Synthetic Data
+--------------
+
+For testing and development, use synthetic data:
+
+Synthetic Text (Language Models)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Generate synthetic text data for language model training:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,    # Number of training samples
+           seq_len=64,          # Sequence length
+           vocab_size=256,      # Vocabulary size (256 for ASCII)
+       ),
+       batch_size=16,
+       shuffle=True,
+   )
+
+This creates random token sequences for testing the training pipeline.
+
+Synthetic Images
+~~~~~~~~~~~~~~~~
+
+For vision model testing:
+
+.. code-block:: python
+
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic(
+           num_samples=1000,
+           shape=(3, 32, 32),    # CHW format
+           num_classes=10,
+       ),
+       batch_size=32,
+   )
+
+
+Text Data Sources
+-----------------
+
+For language model training, disTensor provides several text data options:
+
+Character-Level Tokenization
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Simple character-level tokenization for small datasets:
+
+.. code-block:: python
+
+   from distensor.sdk.data import CharacterTokenizer, SyntheticTextDataset
+
+   # Create tokenizer from text
+   text = "The quick brown fox jumps over the lazy dog."
+   tokenizer = CharacterTokenizer(text)
+
+   print(f"Vocab size: {tokenizer.vocab_size}")
+   print(f"Encoded: {tokenizer.encode('Hello')}")
+   print(f"Decoded: {tokenizer.decode([0, 1, 2])}")
+
+Text File Dataset
+~~~~~~~~~~~~~~~~~
+
+Load text from a file:
+
+.. code-block:: python
+
+   data = ds.Data(
+       source=ds.DataSource.from_text_file(
+           "corpus.txt",
+           seq_len=128,
+       ),
+       batch_size=32,
+   )
+
+
+DataSource Configuration
+------------------------
+
+The ``DataSource`` class supports multiple source types:
+
+.. code-block:: python
+
+   from distensor.sdk.data import DataSource, SourceType
+
+   # Synthetic text
+   source = DataSource.from_synthetic_text(
+       num_samples=1000,
+       seq_len=64,
+       vocab_size=256,
+   )
+
+   # TorchVision dataset
+   source = DataSource(
+       source_type=SourceType.TORCHVISION,
+       path="cifar10",
+   )
+
+   # Local directory
+   source = DataSource(
+       source_type=SourceType.LOCAL,
+       path="/path/to/data/",
+   )
+
+
+Cloud Storage
+-------------
+
+Load data from cloud storage:
+
+.. code-block:: python
+
+   # AWS S3
+   data = distensor.Data(
+       "s3://my-bucket/dataset/",
+       batch_size=32,
+   )
+
+   # Google Cloud Storage
+   data = distensor.Data(
+       "gs://my-bucket/dataset/",
+       batch_size=32,
+   )
+
+
+Data Configuration
+------------------
+
+Customize data loading:
+
+.. code-block:: python
+
+   data = distensor.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,
+           seq_len=64,
+           vocab_size=256,
+       ),
+       batch_size=64,
+       num_workers=4,
+       shuffle=True,
+       pin_memory=True,
+   )
+
+
+Complete Example
+----------------
+
+Here's a complete example for language model training:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   # Connect
+   ds.connect(api_key="your-api-key", base_url="http://localhost:3001")
+
+   # Model
+   model = ds.Model.from_config(
+       "minigpt",
+       vocab_size=256,
+       embed_dim=64,
+       num_layers=2,
+   )
+
+   # Data - synthetic text for testing
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,
+           seq_len=64,
+           vocab_size=256,
+       ),
+       batch_size=16,
+       shuffle=True,
+   )
+
+   # Optimizer
+   optimizer = ds.OptimizerSpec(name="adamw", lr=3e-3)
+
+   # Train
+   with ds.mesh(min_workers=1) as mesh:
+       job = mesh.train(
+           model=model,
+           data=data,
+           epochs=50,
+           optimizer=optimizer,
+           loss="cross_entropy",
+       )
+       mesh.wait(job.id)
+
+
+Data Spec Serialization
+-----------------------
+
+When using mesh training, data specs are serialized to protobuf for transmission
+to workers. The worker reconstructs the dataset locally:
+
+.. code-block:: python
+
+   # This data spec is sent to workers
+   data = ds.Data(
+       source=ds.DataSource.from_synthetic_text(
+           num_samples=1000,
+           seq_len=64,
+           vocab_size=256,
+       ),
+       batch_size=16,
+   )
+
+   # Workers receive the spec and create the dataloader
+   # The actual data is generated/loaded on the worker

@@ -1,0 +1,9 @@
+@import '@distensor/ui-kit/styles';
+
+body {
+  @apply antialiased;
+}
+
+section {
+  scroll-margin-top: 96px;
+}

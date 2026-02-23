@@ -1,0 +1,1647 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Training Guide" href="training.html"><link rel="prev" title="Installation" href="../installation.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.09.25 -->
+        <title>MNIST Tutorial: End-to-End Distributed Training - disTensor Documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=580074bf" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #6366f1;
+  --color-brand-content: #6366f1;
+  --color-admonition-background: #f0f0ff;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #818cf8;
+  --color-brand-content: #818cf8;
+  --color-admonition-background: #1e1e3f;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #818cf8;
+  --color-brand-content: #818cf8;
+  --color-admonition-background: #1e1e3f;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">disTensor Documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">disTensor Documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul class="current">
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">MNIST Tutorial: End-to-End Distributed Training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="training.html">Training Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="models.html">Models Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="data.html">Data Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="distributed.html">Distributed Training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="architecture.html">Mesh Communication Architecture</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../api/sdk.html">SDK Reference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/nn.html">Neural Network Modules</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/core.html">Core Abstractions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/graph.html">Compute Graph</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/engine.html">Execution Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/storage.html">Storage Backends</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/verification.html">Verification System</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../changelog.html">Changelog</a></li>
+</ul>
+
+</div>
+</div>
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/guide/mnist_tutorial.rst.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="mnist-tutorial-end-to-end-distributed-training">
+<h1>MNIST Tutorial: End-to-End Distributed Training<a class="headerlink" href="#mnist-tutorial-end-to-end-distributed-training" title="Link to this heading">¶</a></h1>
+<p>This tutorial walks you through training a TinyGPT classifier on MNIST using disTensor’s
+distributed mesh. You’ll learn how to:</p>
+<ol class="arabic simple">
+<li><p>Define a custom transformer model for image classification</p></li>
+<li><p>Load MNIST dataset locally</p></li>
+<li><p>Configure the training loop</p></li>
+<li><p>Distribute training across the disTensor mesh</p></li>
+</ol>
+<section id="overview">
+<h2>Overview<a class="headerlink" href="#overview" title="Link to this heading">¶</a></h2>
+<p>We’ll build a TinyGPT that treats each MNIST image (28×28 = 784 pixels) as a sequence
+and uses transformer self-attention to classify handwritten digits (0-9).</p>
+<p>The complete example is available at:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python/examples/mnist_tinygpt.py
+</pre></div>
+</div>
+<p><strong>Key Modules Used:</strong></p>
+<ul class="simple">
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk</span></code> - Main SDK interface</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.model</span></code> - Model specification (<code class="docutils literal notranslate"><span class="pre">Model</span></code>, <code class="docutils literal notranslate"><span class="pre">ModelSpec</span></code>)</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.data</span></code> - Data sources (<code class="docutils literal notranslate"><span class="pre">Data</span></code>, <code class="docutils literal notranslate"><span class="pre">DataSource</span></code>)</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.mesh</span></code> - Mesh session (<code class="docutils literal notranslate"><span class="pre">mesh()</span></code>, <code class="docutils literal notranslate"><span class="pre">MeshSession</span></code>)</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#module-distensor.nn.optim" title="distensor.nn.optim"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.nn.optim</span></code></a> - Optimizer specs (<code class="docutils literal notranslate"><span class="pre">OptimizerSpec</span></code>)</p></li>
+</ul>
+</section>
+<section id="prerequisites">
+<h2>Prerequisites<a class="headerlink" href="#prerequisites" title="Link to this heading">¶</a></h2>
+<p>Before running the example:</p>
+<ol class="arabic">
+<li><p><strong>Start the disTensor server:</strong></p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>server<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>bun<span class="w"> </span>run<span class="w"> </span>dev
+</pre></div>
+</div>
+</li>
+<li><p><strong>Start a worker daemon:</strong></p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>python<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>distensor.worker.daemon
+</pre></div>
+</div>
+</li>
+<li><p><strong>Run the example:</strong></p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>python<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>examples/mnist_tinygpt.py
+</pre></div>
+</div>
+</li>
+</ol>
+</section>
+<section id="step-1-define-the-tinygpt-model">
+<h2>Step 1: Define the TinyGPT Model<a class="headerlink" href="#step-1-define-the-tinygpt-model" title="Link to this heading">¶</a></h2>
+<p>First, we define a transformer-based classifier. The model treats each pixel as a
+“token” in a sequence, applies self-attention to learn spatial relationships,
+and outputs class logits.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch.nn</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nn</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">TinyGPTClassifier</span><span class="p">(</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A tiny GPT-style transformer for image classification.</span>
+
+<span class="sd">    Treats images as sequences of pixels and applies transformer</span>
+<span class="sd">    self-attention for classification.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        num_pixels: Number of pixels (784 for MNIST 28x28).</span>
+<span class="sd">        num_classes: Number of output classes (10 for digits).</span>
+<span class="sd">        embed_dim: Embedding dimension.</span>
+<span class="sd">        num_heads: Number of attention heads.</span>
+<span class="sd">        num_layers: Number of transformer layers.</span>
+<span class="sd">        dropout: Dropout probability.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">num_pixels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">784</span><span class="p">,</span>
+        <span class="n">num_classes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
+        <span class="n">embed_dim</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span><span class="p">,</span>
+        <span class="n">num_heads</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span>
+        <span class="n">num_layers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="n">dropout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
+
+        <span class="c1"># Pixel value embedding (0-255 -&gt; embed_dim)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pixel_emb</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Embedding</span><span class="p">(</span><span class="mi">256</span><span class="p">,</span> <span class="n">embed_dim</span><span class="p">)</span>
+
+        <span class="c1"># Positional embedding for pixel positions</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pos_emb</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Embedding</span><span class="p">(</span><span class="n">num_pixels</span><span class="p">,</span> <span class="n">embed_dim</span><span class="p">)</span>
+
+        <span class="c1"># Transformer encoder blocks</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">ModuleList</span><span class="p">([</span>
+            <span class="n">TransformerBlock</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">,</span> <span class="n">num_heads</span><span class="p">,</span> <span class="n">dropout</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_layers</span><span class="p">)</span>
+        <span class="p">])</span>
+
+        <span class="c1"># Classification head</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">ln_f</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">classifier</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Sequential</span><span class="p">(</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">,</span> <span class="n">embed_dim</span><span class="p">),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">GELU</span><span class="p">(),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Dropout</span><span class="p">(</span><span class="n">dropout</span><span class="p">),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">,</span> <span class="n">num_classes</span><span class="p">),</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pixel_values</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Forward pass.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            pixel_values: [batch, 784] integers 0-255</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            Class logits [batch, 10]</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">batch_size</span><span class="p">,</span> <span class="n">seq_len</span> <span class="o">=</span> <span class="n">pixel_values</span><span class="o">.</span><span class="n">shape</span>
+        <span class="n">pixel_values</span> <span class="o">=</span> <span class="n">pixel_values</span><span class="o">.</span><span class="n">clamp</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">255</span><span class="p">)</span><span class="o">.</span><span class="n">long</span><span class="p">()</span>
+
+        <span class="c1"># Embed pixels and positions</span>
+        <span class="n">positions</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">seq_len</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">pixel_values</span><span class="o">.</span><span class="n">device</span><span class="p">)</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">pixel_emb</span><span class="p">(</span><span class="n">pixel_values</span><span class="p">)</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">pos_emb</span><span class="p">(</span><span class="n">positions</span><span class="p">)</span>
+
+        <span class="c1"># Apply transformer blocks</span>
+        <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span><span class="p">:</span>
+            <span class="n">x</span> <span class="o">=</span> <span class="n">block</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+
+        <span class="c1"># Global average pooling + classification</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ln_f</span><span class="p">(</span><span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">dim</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">classifier</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Transformer Block:</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">TransformerBlock</span><span class="p">(</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Pre-norm transformer block.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">embed_dim</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">num_heads</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">dropout</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">ln1</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">attn</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">MultiheadAttention</span><span class="p">(</span>
+            <span class="n">embed_dim</span><span class="p">,</span> <span class="n">num_heads</span><span class="p">,</span> <span class="n">dropout</span><span class="o">=</span><span class="n">dropout</span><span class="p">,</span> <span class="n">batch_first</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">ln2</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">mlp</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Sequential</span><span class="p">(</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="n">embed_dim</span><span class="p">,</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">embed_dim</span><span class="p">),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">GELU</span><span class="p">(),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Dropout</span><span class="p">(</span><span class="n">dropout</span><span class="p">),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="mi">4</span> <span class="o">*</span> <span class="n">embed_dim</span><span class="p">,</span> <span class="n">embed_dim</span><span class="p">),</span>
+            <span class="n">nn</span><span class="o">.</span><span class="n">Dropout</span><span class="p">(</span><span class="n">dropout</span><span class="p">),</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
+        <span class="c1"># Self-attention with residual</span>
+        <span class="n">x_norm</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ln1</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+        <span class="n">attn_out</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">attn</span><span class="p">(</span><span class="n">x_norm</span><span class="p">,</span> <span class="n">x_norm</span><span class="p">,</span> <span class="n">x_norm</span><span class="p">)</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="n">x</span> <span class="o">+</span> <span class="n">attn_out</span>
+
+        <span class="c1"># FFN with residual</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="n">x</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">mlp</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ln2</span><span class="p">(</span><span class="n">x</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">x</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.models.minigpt</span></code> - Built-in MiniGPT model</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.ModelSpec" title="distensor.sdk.model.ModelSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.model.ModelSpec</span></code></a> - Model specification</p></li>
+</ul>
+</div>
+</section>
+<section id="step-2-load-mnist-dataset-locally">
+<h2>Step 2: Load MNIST Dataset Locally<a class="headerlink" href="#step-2-load-mnist-dataset-locally" title="Link to this heading">¶</a></h2>
+<p>disTensor supports loading datasets locally via torchvision. The data is cached
+in <code class="docutils literal notranslate"><span class="pre">./data</span></code> for subsequent runs.</p>
+<p><strong>Using DataSource.from_torchvision():</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+
+<span class="c1"># Create data specification for MNIST</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_torchvision</span><span class="p">(</span><span class="s2">&quot;mnist&quot;</span><span class="p">,</span> <span class="n">train</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+    <span class="n">shuffle</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>This uses <a class="reference internal" href="../api/sdk.html#distensor.DataSource" title="distensor.sdk.data.DataSource"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.DataSource</span></code></a> with the torchvision backend.
+The dataset is downloaded to <code class="docutils literal notranslate"><span class="pre">./data</span></code> on both the client and worker.</p>
+<p><strong>Custom Dataset Wrapper (optional):</strong></p>
+<p>If you need more control over preprocessing, create a custom wrapper:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">torchvision</span><span class="w"> </span><span class="kn">import</span> <span class="n">datasets</span><span class="p">,</span> <span class="n">transforms</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">MNISTForTransformer</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;MNIST wrapper that flattens images to sequences.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">train</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">data_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;./data&quot;</span><span class="p">):</span>
+        <span class="n">transform</span> <span class="o">=</span> <span class="n">transforms</span><span class="o">.</span><span class="n">ToTensor</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span> <span class="o">=</span> <span class="n">datasets</span><span class="o">.</span><span class="n">MNIST</span><span class="p">(</span>
+            <span class="n">root</span><span class="o">=</span><span class="n">data_dir</span><span class="p">,</span>
+            <span class="n">train</span><span class="o">=</span><span class="n">train</span><span class="p">,</span>
+            <span class="n">download</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">transform</span><span class="o">=</span><span class="n">transform</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">idx</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="n">image</span><span class="p">,</span> <span class="n">label</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
+
+        <span class="c1"># Flatten [1, 28, 28] -&gt; [784]</span>
+        <span class="n">pixel_values</span> <span class="o">=</span> <span class="n">image</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+
+        <span class="c1"># Convert to [0, 255] integers</span>
+        <span class="n">pixel_values</span> <span class="o">=</span> <span class="p">(</span><span class="n">pixel_values</span> <span class="o">*</span> <span class="mi">255</span><span class="p">)</span><span class="o">.</span><span class="n">long</span><span class="p">()</span>
+
+        <span class="k">return</span> <span class="n">pixel_values</span><span class="p">,</span> <span class="n">label</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.Data" title="distensor.sdk.data.Data"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.Data</span></code></a> - High-level data interface</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.DataSource" title="distensor.sdk.data.DataSource"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.DataSource</span></code></a> - Data source specification</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.SourceType" title="distensor.sdk.data.SourceType"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.SourceType</span></code></a> - Supported source types</p></li>
+</ul>
+</div>
+</section>
+<section id="step-3-configure-training">
+<h2>Step 3: Configure Training<a class="headerlink" href="#step-3-configure-training" title="Link to this heading">¶</a></h2>
+<p>Set up your training hyperparameters:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="c1"># Model</span>
+    <span class="s2">&quot;num_pixels&quot;</span><span class="p">:</span> <span class="mi">784</span><span class="p">,</span>
+    <span class="s2">&quot;num_classes&quot;</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span>
+    <span class="s2">&quot;embed_dim&quot;</span><span class="p">:</span> <span class="mi">64</span><span class="p">,</span>
+    <span class="s2">&quot;num_heads&quot;</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>
+    <span class="s2">&quot;num_layers&quot;</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span>
+    <span class="s2">&quot;dropout&quot;</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">,</span>
+
+    <span class="c1"># Training</span>
+    <span class="s2">&quot;batch_size&quot;</span><span class="p">:</span> <span class="mi">64</span><span class="p">,</span>
+    <span class="s2">&quot;epochs&quot;</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span>
+    <span class="s2">&quot;learning_rate&quot;</span><span class="p">:</span> <span class="mf">1e-3</span><span class="p">,</span>
+    <span class="s2">&quot;weight_decay&quot;</span><span class="p">:</span> <span class="mf">0.01</span><span class="p">,</span>
+
+    <span class="c1"># disTensor</span>
+    <span class="s2">&quot;min_workers&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="s2">&quot;checkpoint_interval&quot;</span><span class="p">:</span> <span class="s2">&quot;5m&quot;</span><span class="p">,</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p><strong>Optimizer Specification:</strong></p>
+<p>Use <a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.OptimizerSpec</span></code></a> to configure the optimizer that
+will run on the remote worker:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">optimizer</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">OptimizerSpec</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;adamw&quot;</span><span class="p">,</span>
+    <span class="n">lr</span><span class="o">=</span><span class="n">config</span><span class="p">[</span><span class="s2">&quot;learning_rate&quot;</span><span class="p">],</span>
+    <span class="n">weight_decay</span><span class="o">=</span><span class="n">config</span><span class="p">[</span><span class="s2">&quot;weight_decay&quot;</span><span class="p">],</span>
+    <span class="n">beta1</span><span class="o">=</span><span class="mf">0.9</span><span class="p">,</span>
+    <span class="n">beta2</span><span class="o">=</span><span class="mf">0.999</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.OptimizerSpec</span></code></a> - Remote optimizer configuration</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.job.config</span></code> - Job configuration options</p></li>
+</ul>
+</div>
+</section>
+<section id="step-4-distribute-with-distensor-mesh">
+<h2>Step 4: Distribute with disTensor Mesh<a class="headerlink" href="#step-4-distribute-with-distensor-mesh" title="Link to this heading">¶</a></h2>
+<p>Now we put it all together using the <code class="xref py py-func docutils literal notranslate"><span class="pre">distensor.sdk.mesh.mesh()</span></code> context manager.</p>
+<p><strong>4.1 Connect to disTensor:</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+
+<span class="c1"># Connect to the coordinator</span>
+<span class="n">ds</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span>
+    <span class="n">api_key</span><span class="o">=</span><span class="s2">&quot;your-api-key&quot;</span><span class="p">,</span>
+    <span class="n">base_url</span><span class="o">=</span><span class="s2">&quot;http://localhost:3001&quot;</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>4.2 Wait for Workers:</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Get client and wait for workers</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">get_client</span><span class="p">()</span>
+<span class="n">stats</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">wait_for_workers</span><span class="p">(</span>
+    <span class="n">min_workers</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+    <span class="n">poll_interval</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Found </span><span class="si">{</span><span class="n">stats</span><span class="p">[</span><span class="s1">&#39;network&#39;</span><span class="p">][</span><span class="s1">&#39;activeWorkers&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2"> workers&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>4.3 Define Model with from_factory():</strong></p>
+<p>Use <code class="xref py py-meth docutils literal notranslate"><span class="pre">ModelSpec.from_factory()</span></code>
+to send your custom model class to remote workers:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">model</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Model</span><span class="p">(</span>
+    <span class="n">ds</span><span class="o">.</span><span class="n">ModelSpec</span><span class="o">.</span><span class="n">from_factory</span><span class="p">(</span>
+        <span class="n">TinyGPTClassifier</span><span class="p">,</span>
+        <span class="n">num_pixels</span><span class="o">=</span><span class="mi">784</span><span class="p">,</span>
+        <span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+        <span class="n">embed_dim</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+        <span class="n">num_heads</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+        <span class="n">num_layers</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="n">dropout</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The model class is serialized with <code class="docutils literal notranslate"><span class="pre">cloudpickle</span></code> and reconstructed on the worker.</p>
+<p><strong>4.4 Create Mesh Session and Train:</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Progress callback</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">on_progress</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">MeshProgress</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">loss</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">metrics</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;loss&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">metrics</span> <span class="k">else</span> <span class="mi">0</span>
+    <span class="n">acc</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">metrics</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;accuracy&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">metrics</span> <span class="k">else</span> <span class="mi">0</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Epoch </span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">epoch</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> | Loss: </span><span class="si">{</span><span class="n">loss</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2"> | Acc: </span><span class="si">{</span><span class="n">acc</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+<span class="c1"># Train with mesh</span>
+<span class="k">with</span> <span class="n">ds</span><span class="o">.</span><span class="n">mesh</span><span class="p">(</span><span class="n">min_workers</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">checkpoint_interval</span><span class="o">=</span><span class="s2">&quot;5m&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">mesh</span><span class="p">:</span>
+    <span class="c1"># Submit training job</span>
+    <span class="n">job</span> <span class="o">=</span> <span class="n">mesh</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span>
+        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+        <span class="n">epochs</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+        <span class="n">optimizer</span><span class="o">=</span><span class="n">optimizer</span><span class="p">,</span>
+        <span class="n">loss</span><span class="o">=</span><span class="s2">&quot;cross_entropy&quot;</span><span class="p">,</span>
+        <span class="n">on_progress</span><span class="o">=</span><span class="n">on_progress</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Job submitted: </span><span class="si">{</span><span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+    <span class="c1"># Wait for completion</span>
+    <span class="n">metrics</span> <span class="o">=</span> <span class="n">mesh</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">600</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Training complete! Loss: </span><span class="si">{</span><span class="n">metrics</span><span class="p">[</span><span class="s1">&#39;final_loss&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>4.5 Download Checkpoints:</strong></p>
+<p>After training, download the model checkpoint:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># List available checkpoints</span>
+<span class="n">checkpoints</span> <span class="o">=</span> <span class="n">mesh</span><span class="o">.</span><span class="n">list_checkpoints</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">cp</span> <span class="ow">in</span> <span class="n">checkpoints</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Checkpoint: </span><span class="si">{</span><span class="n">cp</span><span class="p">[</span><span class="s1">&#39;id&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2"> (epoch </span><span class="si">{</span><span class="n">cp</span><span class="p">[</span><span class="s1">&#39;epoch&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
+
+<span class="c1"># Download the model</span>
+<span class="n">mesh</span><span class="o">.</span><span class="n">download_model</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="s2">&quot;mnist_model.pt&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><code class="xref py py-func docutils literal notranslate"><span class="pre">distensor.sdk.mesh.mesh()</span></code> - Mesh context manager</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.MeshSession" title="distensor.sdk.mesh.MeshSession"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.mesh.MeshSession</span></code></a> - Mesh session methods</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.MeshJob" title="distensor.sdk.mesh.MeshJob"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.mesh.MeshJob</span></code></a> - Job information</p></li>
+</ul>
+</div>
+</section>
+<section id="what-happens-under-the-hood">
+<h2>What Happens Under the Hood<a class="headerlink" href="#what-happens-under-the-hood" title="Link to this heading">¶</a></h2>
+<p>When you call <code class="docutils literal notranslate"><span class="pre">mesh.train()</span></code>, disTensor performs several steps to distribute
+your model efficiently. Understanding this pipeline helps you optimize performance.</p>
+<p><strong>1. Model Serialization</strong></p>
+<p>Your model class is serialized using <code class="docutils literal notranslate"><span class="pre">cloudpickle</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># When you use from_factory():</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Model</span><span class="p">(</span>
+    <span class="n">ds</span><span class="o">.</span><span class="n">ModelSpec</span><span class="o">.</span><span class="n">from_factory</span><span class="p">(</span><span class="n">TinyGPTClassifier</span><span class="p">,</span> <span class="n">num_pixels</span><span class="o">=</span><span class="mi">784</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+<span class="p">)</span>
+
+<span class="c1"># disTensor serializes:</span>
+<span class="c1"># - The TinyGPTClassifier class definition</span>
+<span class="c1"># - Constructor arguments (num_pixels, embed_dim, etc.)</span>
+<span class="c1"># - Sent to workers who reconstruct the model</span>
+</pre></div>
+</div>
+<p><strong>2. Graph Analysis</strong></p>
+<p>The <a class="reference internal" href="../api/graph.html#distensor.graph.analyzer.GraphAnalyzer" title="distensor.graph.analyzer.GraphAnalyzer"><code class="xref py py-class docutils literal notranslate"><span class="pre">GraphAnalyzer</span></code></a> traces your model to build
+a compute graph (<a class="reference internal" href="../api/graph.html#distensor.graph.ir.ComputeGraph" title="distensor.graph.ir.ComputeGraph"><code class="xref py py-class docutils literal notranslate"><span class="pre">ComputeGraph</span></code></a>).</p>
+<p><strong>Key imports:</strong> <a class="reference internal" href="../api/graph.html#module-distensor.graph.analyzer" title="distensor.graph.analyzer"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.graph.analyzer</span></code></a>, <a class="reference internal" href="../api/graph.html#module-distensor.graph.ir" title="distensor.graph.ir"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.graph.ir</span></code></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.graph.analyzer</span><span class="w"> </span><span class="kn">import</span> <span class="n">GraphAnalyzer</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">distensor.graph.ir</span><span class="w"> </span><span class="kn">import</span> <span class="n">ComputeGraph</span>
+
+<span class="c1"># disTensor analyzes your model automatically:</span>
+<span class="c1"># 1. Traces forward pass operations</span>
+<span class="c1"># 2. Identifies layer types (Linear, Attention, Embedding, etc.)</span>
+<span class="c1"># 3. Determines distribution hints per operation</span>
+<span class="c1"># 4. Creates backward pass graph for gradients</span>
+
+<span class="c1"># You can also manually analyze a model:</span>
+<span class="c1"># analyzer = GraphAnalyzer()</span>
+<span class="c1"># forward_graph = analyzer.analyze_forward(model, example_input)</span>
+<span class="c1"># backward_graph = analyzer.analyze_backward(forward_graph)</span>
+</pre></div>
+</div>
+<p>The analyzer identifies operation types (<a class="reference internal" href="../api/graph.html#distensor.graph.ir.OpType" title="distensor.graph.ir.OpType"><code class="xref py py-class docutils literal notranslate"><span class="pre">OpType</span></code></a>)
+and assigns distribution hints (<a class="reference internal" href="../api/graph.html#distensor.graph.ir.DistributionHint" title="distensor.graph.ir.DistributionHint"><code class="xref py py-class docutils literal notranslate"><span class="pre">DistributionHint</span></code></a>).</p>
+<p><strong>Key classes:</strong> <a class="reference internal" href="../api/graph.html#distensor.graph.ir.OpType" title="distensor.graph.ir.OpType"><code class="xref py py-class docutils literal notranslate"><span class="pre">OpType</span></code></a>, <a class="reference internal" href="../api/graph.html#distensor.graph.ir.DistributionHint" title="distensor.graph.ir.DistributionHint"><code class="xref py py-class docutils literal notranslate"><span class="pre">DistributionHint</span></code></a>,
+<a class="reference internal" href="../api/graph.html#distensor.graph.ir.Node" title="distensor.graph.ir.Node"><code class="xref py py-class docutils literal notranslate"><span class="pre">Node</span></code></a>, <a class="reference internal" href="../api/graph.html#distensor.graph.ir.TensorSpec" title="distensor.graph.ir.TensorSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">TensorSpec</span></code></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.graph.ir</span><span class="w"> </span><span class="kn">import</span> <span class="n">OpType</span><span class="p">,</span> <span class="n">DistributionHint</span><span class="p">,</span> <span class="n">Node</span><span class="p">,</span> <span class="n">TensorSpec</span>
+
+<span class="c1"># Operation types determine parallelization strategy:</span>
+<span class="c1"># - OpType.EMBEDDING → ROW_PARALLEL (split vocab dimension)</span>
+<span class="c1"># - OpType.MULTI_HEAD_ATTENTION → HEAD_PARALLEL (split heads)</span>
+<span class="c1"># - OpType.LINEAR → COLUMN_PARALLEL (split output dim)</span>
+<span class="c1"># - OpType.LAYER_NORM → REPLICATE (needs full tensor)</span>
+
+<span class="c1"># For TinyGPTClassifier, the analyzer discovers:</span>
+<span class="c1"># - pixel_emb: Embedding → ROW_PARALLEL hint</span>
+<span class="c1"># - attn: MultiHeadAttention → HEAD_PARALLEL hint</span>
+<span class="c1"># - classifier: Linear → COLUMN_PARALLEL hint</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.analyzer.GraphAnalyzer" title="distensor.graph.analyzer.GraphAnalyzer"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.analyzer.GraphAnalyzer</span></code></a> - Base analyzer class</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.ComputeGraph" title="distensor.graph.ir.ComputeGraph"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.ComputeGraph</span></code></a> - Compute graph container</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.Node" title="distensor.graph.ir.Node"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.Node</span></code></a> - Graph node representation</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.OpType" title="distensor.graph.ir.OpType"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.OpType</span></code></a> - Operation type enumeration</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.DistributionHint" title="distensor.graph.ir.DistributionHint"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.DistributionHint</span></code></a> - Distribution strategy hints</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.TensorSpec" title="distensor.graph.ir.TensorSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.TensorSpec</span></code></a> - Tensor shape/dtype specification</p></li>
+</ul>
+</div>
+<p><strong>3. Model Partitioning</strong></p>
+<p>The <code class="xref py py-class docutils literal notranslate"><span class="pre">ModelPartitioner</span></code> creates an
+<code class="xref py py-class docutils literal notranslate"><span class="pre">ExecutionPlan</span></code>.</p>
+<p><strong>Key imports:</strong> <code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.engine.partitioner</span></code>, <code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.platforms.tensor_parallel</span></code></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.engine.partitioner</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">ModelPartitioner</span><span class="p">,</span>
+    <span class="n">ExecutionPlan</span><span class="p">,</span>
+    <span class="n">NodeAssignment</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">distensor.platforms.tensor_parallel</span><span class="w"> </span><span class="kn">import</span> <span class="n">TensorPartition</span>
+
+<span class="c1"># The partitioner:</span>
+<span class="c1"># 1. Analyzes worker capabilities (GPU memory, compute)</span>
+<span class="c1"># 2. Assigns operations to workers based on hints</span>
+<span class="c1"># 3. Determines tensor partition dimensions</span>
+<span class="c1"># 4. Identifies synchronization points</span>
+
+<span class="c1"># Example execution plan for 2 workers:</span>
+<span class="c1"># - pixel_emb: Split embedding rows [0:128] and [128:256]</span>
+<span class="c1"># - attn: Each worker handles 2 of 4 attention heads</span>
+<span class="c1"># - classifier: Split output dimension [0:5] and [5:10]</span>
+<span class="c1"># - sync_points: All-reduce after attention, before loss</span>
+</pre></div>
+</div>
+<p><strong>Key classes:</strong> <code class="xref py py-class docutils literal notranslate"><span class="pre">ModelPartitioner</span></code>,
+<code class="xref py py-class docutils literal notranslate"><span class="pre">ExecutionPlan</span></code>,
+<code class="xref py py-class docutils literal notranslate"><span class="pre">NodeAssignment</span></code>,
+<code class="xref py py-class docutils literal notranslate"><span class="pre">TensorPartition</span></code></p>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.engine.partitioner</span></code> - Partitioning module</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.platforms.tensor_parallel</span></code> - Tensor parallelism utilities</p></li>
+</ul>
+</div>
+<p><strong>4. Distributed Execution</strong></p>
+<p>Workers execute their assigned operations in parallel:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>┌─────────────────┐     ┌─────────────────┐
+│   Worker 0      │     │   Worker 1      │
+│                 │     │                 │
+│ pixel_emb[0:128]│     │pixel_emb[128:256]│
+│ attn heads 0,1  │     │ attn heads 2,3  │
+│ classifier[:5]  │     │ classifier[5:10]│
+└────────┬────────┘     └────────┬────────┘
+         │                       │
+         └───────┬───────────────┘
+                 │
+         ┌───────▼───────┐
+         │  All-Reduce   │  ← Gradient synchronization
+         │  (gradients)  │
+         └───────────────┘
+</pre></div>
+</div>
+<p><strong>5. Optimizer State Distribution</strong></p>
+<p>Optimizer state (momentum, variance) is also partitioned across workers:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Your OptimizerSpec describes the configuration</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">OptimizerSpec</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;adamw&quot;</span><span class="p">,</span> <span class="n">lr</span><span class="o">=</span><span class="mf">1e-3</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+
+<span class="c1"># disTensor creates distributed optimizer state:</span>
+<span class="c1"># - Each worker holds state for their parameter partitions</span>
+<span class="c1"># - Reduces memory per worker</span>
+<span class="c1"># - State synchronized only when needed (e.g., checkpointing)</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/graph.html#module-distensor.graph" title="distensor.graph"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.graph</span></code></a> - Graph IR and analysis</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.analyzer.GraphAnalyzer" title="distensor.graph.analyzer.GraphAnalyzer"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.analyzer.GraphAnalyzer</span></code></a> - Model analysis</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.ComputeGraph" title="distensor.graph.ir.ComputeGraph"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.ComputeGraph</span></code></a> - Compute graph representation</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.OpType" title="distensor.graph.ir.OpType"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.OpType</span></code></a> - Operation types</p></li>
+<li><p><a class="reference internal" href="../api/graph.html#distensor.graph.ir.DistributionHint" title="distensor.graph.ir.DistributionHint"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.graph.ir.DistributionHint</span></code></a> - Distribution strategies</p></li>
+<li><p><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.engine.partitioner.ModelPartitioner</span></code> - Partitioning</p></li>
+<li><p><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.engine.partitioner.ExecutionPlan</span></code> - Execution plan</p></li>
+</ul>
+</div>
+</section>
+<section id="using-custom-optimizers">
+<h2>Using Custom Optimizers<a class="headerlink" href="#using-custom-optimizers" title="Link to this heading">¶</a></h2>
+<p>disTensor provides the <a class="reference internal" href="../api/nn.html#module-distensor.nn.optim" title="distensor.nn.optim"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.nn.optim</span></code></a> module for configuring
+optimizers that run on remote workers.</p>
+<p><strong>Built-in Optimizer Classes</strong></p>
+<p>Use the convenience classes for common optimizers:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.nn.optim</span><span class="w"> </span><span class="kn">import</span> <span class="n">RemoteAdamW</span><span class="p">,</span> <span class="n">RemoteSGD</span>
+
+<span class="c1"># AdamW with tensor parallelism</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">RemoteAdamW</span><span class="p">(</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">5e-4</span><span class="p">,</span>
+    <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span>
+    <span class="n">beta1</span><span class="o">=</span><span class="mf">0.9</span><span class="p">,</span>
+    <span class="n">beta2</span><span class="o">=</span><span class="mf">0.999</span><span class="p">,</span>
+    <span class="n">tensor_parallelism</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>  <span class="c1"># Shard optimizer state across 4 workers</span>
+<span class="p">)</span>
+
+<span class="c1"># SGD with Nesterov momentum</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">RemoteSGD</span><span class="p">(</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
+    <span class="n">momentum</span><span class="o">=</span><span class="mf">0.9</span><span class="p">,</span>
+    <span class="n">weight_decay</span><span class="o">=</span><span class="mf">1e-4</span><span class="p">,</span>
+    <span class="n">nesterov</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Custom Optimizer Configuration</strong></p>
+<p>For full control, use <a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizerSpec</span></code></a> directly:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.nn.optim</span><span class="w"> </span><span class="kn">import</span> <span class="n">OptimizerSpec</span>
+
+<span class="c1"># Custom configuration with all parameters</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">OptimizerSpec</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;adamw&quot;</span><span class="p">,</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">1e-3</span><span class="p">,</span>
+    <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
+    <span class="n">beta1</span><span class="o">=</span><span class="mf">0.9</span><span class="p">,</span>
+    <span class="n">beta2</span><span class="o">=</span><span class="mf">0.999</span><span class="p">,</span>
+    <span class="n">epsilon</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">,</span>
+    <span class="n">tensor_parallelism</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+    <span class="n">extra</span><span class="o">=</span><span class="p">{</span>
+        <span class="c1"># Additional optimizer-specific options</span>
+        <span class="s2">&quot;amsgrad&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="s2">&quot;fused&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>  <span class="c1"># Use fused CUDA kernels if available</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Learning Rate Schedules</strong></p>
+<p>Configure learning rate schedules via the <code class="docutils literal notranslate"><span class="pre">extra</span></code> field:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">optimizer</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">OptimizerSpec</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;adamw&quot;</span><span class="p">,</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">1e-3</span><span class="p">,</span>
+    <span class="n">extra</span><span class="o">=</span><span class="p">{</span>
+        <span class="c1"># Cosine annealing with warmup</span>
+        <span class="s2">&quot;lr_scheduler&quot;</span><span class="p">:</span> <span class="s2">&quot;cosine&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;warmup_steps&quot;</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span>
+        <span class="s2">&quot;min_lr&quot;</span><span class="p">:</span> <span class="mf">1e-5</span><span class="p">,</span>
+
+        <span class="c1"># Or linear warmup + decay</span>
+        <span class="c1"># &quot;lr_scheduler&quot;: &quot;linear&quot;,</span>
+        <span class="c1"># &quot;warmup_ratio&quot;: 0.1,</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Gradient Clipping</strong></p>
+<p>Enable gradient clipping to stabilize training:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">optimizer</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">OptimizerSpec</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;adamw&quot;</span><span class="p">,</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">1e-3</span><span class="p">,</span>
+    <span class="n">extra</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">&quot;max_grad_norm&quot;</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">,</span>  <span class="c1"># Clip gradients to this norm</span>
+        <span class="c1"># Or clip by value:</span>
+        <span class="c1"># &quot;max_grad_value&quot;: 0.5,</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Complete Example with Custom Optimizer</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">distensor.nn.optim</span><span class="w"> </span><span class="kn">import</span> <span class="n">RemoteAdamW</span>
+
+<span class="c1"># Custom optimizer with all bells and whistles</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">RemoteAdamW</span><span class="p">(</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">5e-4</span><span class="p">,</span>
+    <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span>
+    <span class="n">beta1</span><span class="o">=</span><span class="mf">0.9</span><span class="p">,</span>
+    <span class="n">beta2</span><span class="o">=</span><span class="mf">0.98</span><span class="p">,</span>  <span class="c1"># Lower beta2 for transformers</span>
+    <span class="n">epsilon</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">,</span>
+    <span class="n">tensor_parallelism</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+    <span class="c1"># Extra configuration via kwargs</span>
+    <span class="n">amsgrad</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">fused</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Add scheduler config</span>
+<span class="n">optimizer</span><span class="o">.</span><span class="n">extra</span><span class="p">[</span><span class="s2">&quot;lr_scheduler&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;cosine&quot;</span>
+<span class="n">optimizer</span><span class="o">.</span><span class="n">extra</span><span class="p">[</span><span class="s2">&quot;warmup_steps&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="mi">500</span>
+<span class="n">optimizer</span><span class="o">.</span><span class="n">extra</span><span class="p">[</span><span class="s2">&quot;max_grad_norm&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="mf">1.0</span>
+
+<span class="c1"># Use in training</span>
+<span class="k">with</span> <span class="n">ds</span><span class="o">.</span><span class="n">mesh</span><span class="p">(</span><span class="n">min_workers</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span> <span class="k">as</span> <span class="n">mesh</span><span class="p">:</span>
+    <span class="n">job</span> <span class="o">=</span> <span class="n">mesh</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span>
+        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+        <span class="n">epochs</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+        <span class="n">optimizer</span><span class="o">=</span><span class="n">optimizer</span><span class="p">,</span>
+        <span class="n">loss</span><span class="o">=</span><span class="s2">&quot;cross_entropy&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">mesh</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/nn.html#module-distensor.nn.optim" title="distensor.nn.optim"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.nn.optim</span></code></a> - Optimizer module</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.OptimizerSpec</span></code></a> - Base optimizer spec</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.RemoteAdamW" title="distensor.nn.optim.RemoteAdamW"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.RemoteAdamW</span></code></a> - AdamW optimizer</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.RemoteSGD" title="distensor.nn.optim.RemoteSGD"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.RemoteSGD</span></code></a> - SGD optimizer</p></li>
+</ul>
+</div>
+</section>
+<section id="extending-with-custom-optimizers">
+<h2>Extending with Custom Optimizers<a class="headerlink" href="#extending-with-custom-optimizers" title="Link to this heading">¶</a></h2>
+<p>If you need an optimizer that isn’t built into disTensor (e.g., Muon, SOAP, Shampoo),
+you can extend <a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizerSpec</span></code></a> to create your own.</p>
+<p><strong>Example: Adding Muon Optimizer</strong></p>
+<p><a class="reference external" href="https://github.com/KellerJordan/modded-nanogpt">Muon</a> is a momentum-based optimizer
+that uses orthogonalization. Here’s how to add it to disTensor:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.nn.optim</span><span class="w"> </span><span class="kn">import</span> <span class="n">OptimizerSpec</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">RemoteMuon</span><span class="p">(</span><span class="n">OptimizerSpec</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Muon optimizer configured for remote mesh execution.</span>
+
+<span class="sd">    Muon uses Newton-Schulz orthogonalization on the momentum</span>
+<span class="sd">    buffer for improved training dynamics.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        lr: Learning rate (default: 0.02).</span>
+<span class="sd">        momentum: Momentum factor (default: 0.95).</span>
+<span class="sd">        nesterov: Use Nesterov momentum (default: True).</span>
+<span class="sd">        ns_steps: Newton-Schulz iteration steps (default: 5).</span>
+<span class="sd">        tensor_parallelism: Tensor parallel sharding degree.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">lr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.02</span><span class="p">,</span>
+        <span class="n">momentum</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.95</span><span class="p">,</span>
+        <span class="n">nesterov</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">ns_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span><span class="p">,</span>
+        <span class="n">tensor_parallelism</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+        <span class="o">**</span><span class="n">extra</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">extra_config</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">extra</span><span class="p">)</span>
+        <span class="n">extra_config</span><span class="p">[</span><span class="s2">&quot;nesterov&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">nesterov</span>
+        <span class="n">extra_config</span><span class="p">[</span><span class="s2">&quot;ns_steps&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">ns_steps</span>
+
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span>
+            <span class="n">name</span><span class="o">=</span><span class="s2">&quot;muon&quot;</span><span class="p">,</span>  <span class="c1"># Register as &quot;muon&quot; optimizer</span>
+            <span class="n">lr</span><span class="o">=</span><span class="n">lr</span><span class="p">,</span>
+            <span class="n">weight_decay</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>  <span class="c1"># Muon doesn&#39;t use weight decay</span>
+            <span class="n">beta1</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+            <span class="n">beta2</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+            <span class="n">epsilon</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+            <span class="n">momentum</span><span class="o">=</span><span class="n">momentum</span><span class="p">,</span>
+            <span class="n">tensor_parallelism</span><span class="o">=</span><span class="n">tensor_parallelism</span><span class="p">,</span>
+            <span class="n">extra</span><span class="o">=</span><span class="n">extra_config</span><span class="p">,</span>
+        <span class="p">)</span>
+
+<span class="c1"># Usage:</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">RemoteMuon</span><span class="p">(</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">0.02</span><span class="p">,</span>
+    <span class="n">momentum</span><span class="o">=</span><span class="mf">0.95</span><span class="p">,</span>
+    <span class="n">ns_steps</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+    <span class="n">tensor_parallelism</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="k">with</span> <span class="n">ds</span><span class="o">.</span><span class="n">mesh</span><span class="p">(</span><span class="n">min_workers</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span> <span class="k">as</span> <span class="n">mesh</span><span class="p">:</span>
+    <span class="n">job</span> <span class="o">=</span> <span class="n">mesh</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span>
+        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+        <span class="n">epochs</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+        <span class="n">optimizer</span><span class="o">=</span><span class="n">optimizer</span><span class="p">,</span>
+    <span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Registering Custom Optimizers on Workers</strong></p>
+<p>For the worker to recognize your custom optimizer, you need to register it.
+Create a file that workers can import:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># my_optimizers.py - Include this in your project</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch.nn</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nn</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Muon</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">optim</span><span class="o">.</span><span class="n">Optimizer</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Muon optimizer implementation.</span>
+
+<span class="sd">    From: https://github.com/KellerJordan/modded-nanogpt</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">params</span><span class="p">,</span>
+        <span class="n">lr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.02</span><span class="p">,</span>
+        <span class="n">momentum</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.95</span><span class="p">,</span>
+        <span class="n">nesterov</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">ns_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="n">defaults</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+            <span class="n">lr</span><span class="o">=</span><span class="n">lr</span><span class="p">,</span>
+            <span class="n">momentum</span><span class="o">=</span><span class="n">momentum</span><span class="p">,</span>
+            <span class="n">nesterov</span><span class="o">=</span><span class="n">nesterov</span><span class="p">,</span>
+            <span class="n">ns_steps</span><span class="o">=</span><span class="n">ns_steps</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">defaults</span><span class="p">)</span>
+
+    <span class="nd">@torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">()</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">step</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">closure</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+        <span class="n">loss</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">closure</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">enable_grad</span><span class="p">():</span>
+                <span class="n">loss</span> <span class="o">=</span> <span class="n">closure</span><span class="p">()</span>
+
+        <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">param_groups</span><span class="p">:</span>
+            <span class="n">lr</span> <span class="o">=</span> <span class="n">group</span><span class="p">[</span><span class="s2">&quot;lr&quot;</span><span class="p">]</span>
+            <span class="n">momentum</span> <span class="o">=</span> <span class="n">group</span><span class="p">[</span><span class="s2">&quot;momentum&quot;</span><span class="p">]</span>
+            <span class="n">nesterov</span> <span class="o">=</span> <span class="n">group</span><span class="p">[</span><span class="s2">&quot;nesterov&quot;</span><span class="p">]</span>
+            <span class="n">ns_steps</span> <span class="o">=</span> <span class="n">group</span><span class="p">[</span><span class="s2">&quot;ns_steps&quot;</span><span class="p">]</span>
+
+            <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">group</span><span class="p">[</span><span class="s2">&quot;params&quot;</span><span class="p">]:</span>
+                <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">grad</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">continue</span>
+
+                <span class="n">d_p</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">grad</span>
+
+                <span class="c1"># Get or initialize momentum buffer</span>
+                <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">state</span><span class="p">[</span><span class="n">p</span><span class="p">]</span>
+                <span class="k">if</span> <span class="s2">&quot;momentum_buffer&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">state</span><span class="p">:</span>
+                    <span class="n">state</span><span class="p">[</span><span class="s2">&quot;momentum_buffer&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+
+                <span class="n">buf</span> <span class="o">=</span> <span class="n">state</span><span class="p">[</span><span class="s2">&quot;momentum_buffer&quot;</span><span class="p">]</span>
+                <span class="n">buf</span><span class="o">.</span><span class="n">mul_</span><span class="p">(</span><span class="n">momentum</span><span class="p">)</span><span class="o">.</span><span class="n">add_</span><span class="p">(</span><span class="n">d_p</span><span class="p">)</span>
+
+                <span class="c1"># Apply Newton-Schulz orthogonalization</span>
+                <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">dim</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="mi">2</span><span class="p">:</span>
+                    <span class="n">buf_orth</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_newton_schulz</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="n">ns_steps</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">buf_orth</span> <span class="o">=</span> <span class="n">buf</span>
+
+                <span class="k">if</span> <span class="n">nesterov</span><span class="p">:</span>
+                    <span class="n">d_p</span> <span class="o">=</span> <span class="n">d_p</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">buf_orth</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="n">momentum</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">d_p</span> <span class="o">=</span> <span class="n">buf_orth</span>
+
+                <span class="n">p</span><span class="o">.</span><span class="n">add_</span><span class="p">(</span><span class="n">d_p</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=-</span><span class="n">lr</span><span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">loss</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_newton_schulz</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">G</span><span class="p">,</span> <span class="n">steps</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Newton-Schulz orthogonalization.&quot;&quot;&quot;</span>
+        <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span> <span class="o">=</span> <span class="p">(</span><span class="mf">3.4445</span><span class="p">,</span> <span class="o">-</span><span class="mf">4.7750</span><span class="p">,</span> <span class="mf">2.0315</span><span class="p">)</span>
+        <span class="n">X</span> <span class="o">=</span> <span class="n">G</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">G</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+        <span class="n">X</span> <span class="o">=</span> <span class="n">X</span> <span class="o">/</span> <span class="p">(</span><span class="n">X</span><span class="o">.</span><span class="n">norm</span><span class="p">()</span> <span class="o">+</span> <span class="mf">1e-7</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">X</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">X</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]:</span>
+            <span class="n">X</span> <span class="o">=</span> <span class="n">X</span><span class="o">.</span><span class="n">T</span>
+            <span class="n">transpose</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">transpose</span> <span class="o">=</span> <span class="kc">False</span>
+
+        <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">steps</span><span class="p">):</span>
+            <span class="n">A</span> <span class="o">=</span> <span class="n">X</span> <span class="o">@</span> <span class="n">X</span><span class="o">.</span><span class="n">T</span>
+            <span class="n">B</span> <span class="o">=</span> <span class="n">b</span> <span class="o">*</span> <span class="n">A</span> <span class="o">+</span> <span class="n">c</span> <span class="o">*</span> <span class="n">A</span> <span class="o">@</span> <span class="n">A</span>
+            <span class="n">X</span> <span class="o">=</span> <span class="n">a</span> <span class="o">*</span> <span class="n">X</span> <span class="o">+</span> <span class="n">B</span> <span class="o">@</span> <span class="n">X</span>
+
+        <span class="k">if</span> <span class="n">transpose</span><span class="p">:</span>
+            <span class="n">X</span> <span class="o">=</span> <span class="n">X</span><span class="o">.</span><span class="n">T</span>
+
+        <span class="k">return</span> <span class="n">X</span><span class="o">.</span><span class="n">view_as</span><span class="p">(</span><span class="n">G</span><span class="p">)</span>
+
+<span class="c1"># Register with disTensor&#39;s optimizer factory</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">register_custom_optimizers</span><span class="p">():</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Call this on worker startup to register custom optimizers.&quot;&quot;&quot;</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">distensor.worker.executor</span><span class="w"> </span><span class="kn">import</span> <span class="n">register_optimizer</span>
+
+    <span class="n">register_optimizer</span><span class="p">(</span><span class="s2">&quot;muon&quot;</span><span class="p">,</span> <span class="n">Muon</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Using Custom Optimizer in Training</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">my_optimizers</span><span class="w"> </span><span class="kn">import</span> <span class="n">RemoteMuon</span>
+
+<span class="c1"># Connect and setup</span>
+<span class="n">ds</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">api_key</span><span class="o">=</span><span class="s2">&quot;your-api-key&quot;</span><span class="p">)</span>
+
+<span class="n">model</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Model</span><span class="o">.</span><span class="n">from_config</span><span class="p">(</span><span class="s2">&quot;minigpt&quot;</span><span class="p">,</span> <span class="n">vocab_size</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span> <span class="n">embed_dim</span><span class="o">=</span><span class="mi">64</span><span class="p">)</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span><span class="s2">&quot;synthetic_text&quot;</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+
+<span class="c1"># Use custom Muon optimizer</span>
+<span class="n">optimizer</span> <span class="o">=</span> <span class="n">RemoteMuon</span><span class="p">(</span>
+    <span class="n">lr</span><span class="o">=</span><span class="mf">0.02</span><span class="p">,</span>
+    <span class="n">momentum</span><span class="o">=</span><span class="mf">0.95</span><span class="p">,</span>
+    <span class="n">ns_steps</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="k">with</span> <span class="n">ds</span><span class="o">.</span><span class="n">mesh</span><span class="p">(</span><span class="n">min_workers</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="k">as</span> <span class="n">mesh</span><span class="p">:</span>
+    <span class="n">job</span> <span class="o">=</span> <span class="n">mesh</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span>
+        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+        <span class="n">epochs</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+        <span class="n">optimizer</span><span class="o">=</span><span class="n">optimizer</span><span class="p">,</span>
+        <span class="n">loss</span><span class="o">=</span><span class="s2">&quot;cross_entropy&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">mesh</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.OptimizerSpec</span></code></a> - Base class to extend</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.RemoteAdamW" title="distensor.nn.optim.RemoteAdamW"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.nn.optim.RemoteAdamW</span></code></a> - Example implementation</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.worker.executor</span></code> - Worker execution (optimizer registration)</p></li>
+</ul>
+</div>
+</section>
+<section id="extending-with-custom-tokenizers">
+<h2>Extending with Custom Tokenizers<a class="headerlink" href="#extending-with-custom-tokenizers" title="Link to this heading">¶</a></h2>
+<p>For language model training, you may need custom tokenizers. disTensor supports
+both built-in tokenizers and custom implementations.</p>
+<p><strong>Using Built-in Tokenizer Configs</strong></p>
+<p>The <code class="xref py py-class docutils literal notranslate"><span class="pre">TokenizerConfig</span></code> class provides preset configurations:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.sdk.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">TokenizerConfig</span><span class="p">,</span> <span class="n">DataSource</span>
+
+<span class="c1"># Character-level tokenization (built-in)</span>
+<span class="n">char_config</span> <span class="o">=</span> <span class="n">TokenizerConfig</span><span class="o">.</span><span class="n">for_character</span><span class="p">(</span><span class="n">vocab_size</span><span class="o">=</span><span class="mi">256</span><span class="p">)</span>
+
+<span class="c1"># GPT-2 tokenization (requires transformers)</span>
+<span class="n">gpt2_config</span> <span class="o">=</span> <span class="n">TokenizerConfig</span><span class="o">.</span><span class="n">for_gpt2</span><span class="p">()</span>
+
+<span class="c1"># Custom tokenizer config</span>
+<span class="n">custom_config</span> <span class="o">=</span> <span class="n">TokenizerConfig</span><span class="p">(</span>
+    <span class="n">vocab_size</span><span class="o">=</span><span class="mi">32000</span><span class="p">,</span>
+    <span class="n">max_seq_len</span><span class="o">=</span><span class="mi">2048</span><span class="p">,</span>
+    <span class="n">pad_token_id</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+    <span class="n">bos_token_id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">eos_token_id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+    <span class="n">tokenizer_name</span><span class="o">=</span><span class="s2">&quot;my-custom-tokenizer&quot;</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Use with text data</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_text_file</span><span class="p">(</span>
+        <span class="s2">&quot;./data/corpus.txt&quot;</span><span class="p">,</span>
+        <span class="n">tokenizer_config</span><span class="o">=</span><span class="n">custom_config</span><span class="p">,</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Creating a Custom Tokenizer Class</strong></p>
+<p>Extend the <code class="xref py py-class docutils literal notranslate"><span class="pre">CharacterTokenizer</span></code> or create your own:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.sdk.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">CharacterTokenizer</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BytePairTokenizer</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Custom BPE tokenizer wrapper.</span>
+
+<span class="sd">    Wraps a pre-trained BPE tokenizer for use with disTensor.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">vocab_file</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">merges_file</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">vocab_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32000</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">vocab_size</span> <span class="o">=</span> <span class="n">vocab_size</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pad_token_id</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">bos_token_id</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">eos_token_id</span> <span class="o">=</span> <span class="mi">2</span>
+
+        <span class="c1"># Load your BPE vocab and merges</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">vocab</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_vocab</span><span class="p">(</span><span class="n">vocab_file</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">merges</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_merges</span><span class="p">(</span><span class="n">merges_file</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">encoder</span> <span class="o">=</span> <span class="p">{</span><span class="n">v</span><span class="p">:</span> <span class="n">k</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">vocab</span><span class="p">)}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">decoder</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">vocab</span><span class="p">)}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_vocab</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[</span><span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_merges</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[</span><span class="nb">tuple</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">())</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">encode</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Encode text to token IDs.&quot;&quot;&quot;</span>
+        <span class="c1"># Implement BPE encoding</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bpe_encode</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">encoder</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tokens</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">decode</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">token_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Decode token IDs to text.&quot;&quot;&quot;</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">decoder</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">tid</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">)</span> <span class="k">for</span> <span class="n">tid</span> <span class="ow">in</span> <span class="n">token_ids</span><span class="p">]</span>
+        <span class="k">return</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tokens</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_bpe_encode</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="c1"># Your BPE implementation</span>
+        <span class="c1"># ... (merge operations)</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>  <span class="c1"># Placeholder</span>
+
+<span class="c1"># Use custom tokenizer</span>
+<span class="n">tokenizer</span> <span class="o">=</span> <span class="n">BytePairTokenizer</span><span class="p">(</span>
+    <span class="n">vocab_file</span><span class="o">=</span><span class="s2">&quot;./vocab.txt&quot;</span><span class="p">,</span>
+    <span class="n">merges_file</span><span class="o">=</span><span class="s2">&quot;./merges.txt&quot;</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Tokenize your data manually</span>
+<span class="n">text</span> <span class="o">=</span> <span class="s2">&quot;Hello, world!&quot;</span>
+<span class="n">token_ids</span> <span class="o">=</span> <span class="n">tokenizer</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Tokens: </span><span class="si">{</span><span class="n">token_ids</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Using HuggingFace Tokenizers</strong></p>
+<p>For most use cases, HuggingFace tokenizers are recommended:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">distensor.sdk.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataSource</span><span class="p">,</span> <span class="n">TokenizerConfig</span>
+
+<span class="c1"># Use any HuggingFace tokenizer</span>
+<span class="n">config</span> <span class="o">=</span> <span class="n">TokenizerConfig</span><span class="p">(</span>
+    <span class="n">vocab_size</span><span class="o">=</span><span class="mi">50257</span><span class="p">,</span>
+    <span class="n">max_seq_len</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span>
+    <span class="n">tokenizer_name</span><span class="o">=</span><span class="s2">&quot;gpt2&quot;</span><span class="p">,</span>  <span class="c1"># Or &quot;meta-llama/Llama-2-7b&quot;, etc.</span>
+<span class="p">)</span>
+
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_text_file</span><span class="p">(</span>
+        <span class="s2">&quot;./data/corpus.txt&quot;</span><span class="p">,</span>
+        <span class="n">tokenizer_config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Or use from_huggingface for pre-tokenized datasets</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_huggingface</span><span class="p">(</span>
+        <span class="s2">&quot;wikitext&quot;</span><span class="p">,</span>
+        <span class="n">split</span><span class="o">=</span><span class="s2">&quot;train&quot;</span><span class="p">,</span>
+        <span class="n">subset</span><span class="o">=</span><span class="s2">&quot;wikitext-2-v1&quot;</span><span class="p">,</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Custom Text Dataset with Tokenizer</strong></p>
+<p>Create a complete custom text dataset:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoTokenizer</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">CustomTextDataset</span><span class="p">(</span><span class="n">Dataset</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Custom text dataset with HuggingFace tokenizer.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">texts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+        <span class="n">tokenizer_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;gpt2&quot;</span><span class="p">,</span>
+        <span class="n">max_length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">512</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tokenizer</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">tokenizer_name</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">max_length</span> <span class="o">=</span> <span class="n">max_length</span>
+
+        <span class="c1"># Tokenize all texts</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">encodings</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">tokenizer</span><span class="p">(</span>
+            <span class="n">texts</span><span class="p">,</span>
+            <span class="n">truncation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">padding</span><span class="o">=</span><span class="s2">&quot;max_length&quot;</span><span class="p">,</span>
+            <span class="n">max_length</span><span class="o">=</span><span class="n">max_length</span><span class="p">,</span>
+            <span class="n">return_tensors</span><span class="o">=</span><span class="s2">&quot;pt&quot;</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">encodings</span><span class="p">[</span><span class="s2">&quot;input_ids&quot;</span><span class="p">])</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">idx</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="n">input_ids</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">encodings</span><span class="p">[</span><span class="s2">&quot;input_ids&quot;</span><span class="p">][</span><span class="n">idx</span><span class="p">]</span>
+        <span class="c1"># For language modeling, labels are shifted inputs</span>
+        <span class="n">labels</span> <span class="o">=</span> <span class="n">input_ids</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">input_ids</span><span class="p">,</span> <span class="n">labels</span>
+
+<span class="c1"># Load your texts</span>
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">&quot;./data/corpus.txt&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="n">texts</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">readlines</span><span class="p">()</span>
+
+<span class="c1"># Create dataset</span>
+<span class="n">dataset</span> <span class="o">=</span> <span class="n">CustomTextDataset</span><span class="p">(</span>
+    <span class="n">texts</span><span class="o">=</span><span class="n">texts</span><span class="p">,</span>
+    <span class="n">tokenizer_name</span><span class="o">=</span><span class="s2">&quot;gpt2&quot;</span><span class="p">,</span>
+    <span class="n">max_length</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Use with disTensor</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="p">(</span>
+        <span class="n">source_type</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">SourceType</span><span class="o">.</span><span class="n">CUSTOM</span><span class="p">,</span>
+        <span class="n">path</span><span class="o">=</span><span class="s2">&quot;custom&quot;</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;dataset&quot;</span><span class="p">:</span> <span class="n">dataset</span><span class="p">},</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.TokenizerConfig</span></code> - Tokenizer configuration</p></li>
+<li><p><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.CharacterTokenizer</span></code> - Built-in character tokenizer</p></li>
+<li><p><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.TextFileDataset</span></code> - Text file dataset</p></li>
+<li><p><code class="xref py py-func docutils literal notranslate"><span class="pre">distensor.sdk.data.create_text_dataloader()</span></code> - Text dataloader helper</p></li>
+</ul>
+</div>
+</section>
+<section id="using-your-own-data">
+<h2>Using Your Own Data<a class="headerlink" href="#using-your-own-data" title="Link to this heading">¶</a></h2>
+<p>disTensor supports various data sources through the <a class="reference internal" href="../api/sdk.html#distensor.DataSource" title="distensor.sdk.data.DataSource"><code class="xref py py-class docutils literal notranslate"><span class="pre">DataSource</span></code></a>
+class. Here’s how to use your own data.</p>
+<p><strong>Local Files and Directories</strong></p>
+<p>Load data from local files or directories:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+
+<span class="c1"># From local directory</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_local</span><span class="p">(</span><span class="s2">&quot;./my_dataset/&quot;</span><span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># From a specific file (CSV, Parquet, etc.)</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_local</span><span class="p">(</span><span class="s2">&quot;./data/train.csv&quot;</span><span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Custom PyTorch Dataset</strong></p>
+<p>Wrap your own <code class="docutils literal notranslate"><span class="pre">torch.utils.data.Dataset</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span><span class="p">,</span> <span class="n">DataLoader</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">MyCustomDataset</span><span class="p">(</span><span class="n">Dataset</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Your custom dataset implementation.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">transform</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">data_path</span> <span class="o">=</span> <span class="n">data_path</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">transform</span> <span class="o">=</span> <span class="n">transform</span>
+        <span class="c1"># Load your data</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">samples</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_data</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_data</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="c1"># Load from CSV, JSON, images, etc.</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+        <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data_path</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">itertuples</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">idx</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="n">sample</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">(</span><span class="n">sample</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="n">y</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">long</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">transform</span><span class="p">:</span>
+            <span class="n">x</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span>
+
+<span class="c1"># Use with disTensor</span>
+<span class="n">dataset</span> <span class="o">=</span> <span class="n">MyCustomDataset</span><span class="p">(</span><span class="s2">&quot;./data/train.csv&quot;</span><span class="p">)</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="p">(</span>
+        <span class="n">source_type</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">SourceType</span><span class="o">.</span><span class="n">CUSTOM</span><span class="p">,</span>
+        <span class="n">path</span><span class="o">=</span><span class="s2">&quot;custom&quot;</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;dataset&quot;</span><span class="p">:</span> <span class="n">dataset</span><span class="p">},</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Cloud Storage (S3, GCS, Azure)</strong></p>
+<p>Load data from cloud storage:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+
+<span class="c1"># From AWS S3</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_s3</span><span class="p">(</span>
+        <span class="s2">&quot;s3://my-bucket/training-data/&quot;</span><span class="p">,</span>
+        <span class="n">credentials</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">Credentials</span><span class="p">(</span>
+            <span class="n">aws_access_key</span><span class="o">=</span><span class="s2">&quot;AKIA...&quot;</span><span class="p">,</span>
+            <span class="n">aws_secret_key</span><span class="o">=</span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+            <span class="n">aws_region</span><span class="o">=</span><span class="s2">&quot;us-west-2&quot;</span><span class="p">,</span>
+        <span class="p">),</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># From Google Cloud Storage</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_gcs</span><span class="p">(</span>
+        <span class="s2">&quot;gs://my-bucket/data/&quot;</span><span class="p">,</span>
+        <span class="n">credentials</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">Credentials</span><span class="o">.</span><span class="n">from_env</span><span class="p">(),</span>  <span class="c1"># Uses GOOGLE_APPLICATION_CREDENTIALS</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>HuggingFace Datasets</strong></p>
+<p>Load datasets from HuggingFace Hub:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+
+<span class="c1"># Load any HuggingFace dataset</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_huggingface</span><span class="p">(</span>
+        <span class="s2">&quot;wikitext&quot;</span><span class="p">,</span>
+        <span class="n">split</span><span class="o">=</span><span class="s2">&quot;train&quot;</span><span class="p">,</span>
+        <span class="n">subset</span><span class="o">=</span><span class="s2">&quot;wikitext-2-v1&quot;</span><span class="p">,</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># With custom preprocessing</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_huggingface</span><span class="p">(</span><span class="s2">&quot;imdb&quot;</span><span class="p">,</span> <span class="n">split</span><span class="o">=</span><span class="s2">&quot;train&quot;</span><span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">data</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="k">lambda</span> <span class="n">row</span><span class="p">:</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">&quot;text&quot;</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">&quot;label&quot;</span><span class="p">]))</span>
+</pre></div>
+</div>
+<p><strong>Text Files for Language Models</strong></p>
+<p>For training language models on text corpora:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">distensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ds</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">distensor.sdk.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">TokenizerConfig</span>
+
+<span class="c1"># Character-level tokenization</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_text_file</span><span class="p">(</span>
+        <span class="s2">&quot;./data/corpus.txt&quot;</span><span class="p">,</span>
+        <span class="n">tokenizer_config</span><span class="o">=</span><span class="n">TokenizerConfig</span><span class="o">.</span><span class="n">for_character</span><span class="p">(</span><span class="n">vocab_size</span><span class="o">=</span><span class="mi">256</span><span class="p">),</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># GPT-2 tokenization (requires transformers)</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_text_file</span><span class="p">(</span>
+        <span class="s2">&quot;./data/corpus.txt&quot;</span><span class="p">,</span>
+        <span class="n">tokenizer_config</span><span class="o">=</span><span class="n">TokenizerConfig</span><span class="o">.</span><span class="n">for_gpt2</span><span class="p">(),</span>
+    <span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Adding Transforms</strong></p>
+<p>Apply transformations to your data:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">data</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">Data</span><span class="p">(</span>
+    <span class="n">source</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">DataSource</span><span class="o">.</span><span class="n">from_torchvision</span><span class="p">(</span><span class="s2">&quot;cifar10&quot;</span><span class="p">),</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># Add standard transforms</span>
+<span class="n">data</span><span class="o">.</span><span class="n">add_transform</span><span class="p">(</span><span class="s2">&quot;normalize&quot;</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">],</span> <span class="n">std</span><span class="o">=</span><span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
+<span class="n">data</span><span class="o">.</span><span class="n">add_transform</span><span class="p">(</span><span class="s2">&quot;random_horizontal_flip&quot;</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="n">data</span><span class="o">.</span><span class="n">add_transform</span><span class="p">(</span><span class="s2">&quot;random_crop&quot;</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">padding</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+
+<span class="c1"># Custom transform function</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">my_augment</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
+    <span class="c1"># Your custom augmentation</span>
+    <span class="k">return</span> <span class="n">x</span> <span class="o">+</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn_like</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">*</span> <span class="mf">0.1</span>
+
+<span class="n">data</span><span class="o">.</span><span class="n">add_transform</span><span class="p">(</span><span class="s2">&quot;custom&quot;</span><span class="p">,</span> <span class="n">fn</span><span class="o">=</span><span class="n">my_augment</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><strong>Data Distribution to Workers</strong></p>
+<p>When training starts, disTensor handles data distribution:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>1. DataSource specification is serialized and sent to workers
+2. Each worker loads data locally (or from cloud storage)
+3. Workers coordinate to avoid duplicate batches (data parallelism)
+4. For large datasets, workers can stream from cloud storage
+</pre></div>
+</div>
+<p>For best performance:</p>
+<ul class="simple">
+<li><p><strong>Small datasets</strong>: Use <code class="docutils literal notranslate"><span class="pre">from_torchvision()</span></code> - cached locally</p></li>
+<li><p><strong>Medium datasets</strong>: Use <code class="docutils literal notranslate"><span class="pre">from_local()</span></code> with NFS/shared storage</p></li>
+<li><p><strong>Large datasets</strong>: Use <code class="docutils literal notranslate"><span class="pre">from_s3()</span></code> or <code class="docutils literal notranslate"><span class="pre">from_gcs()</span></code> for streaming</p></li>
+</ul>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.Data" title="distensor.sdk.data.Data"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.Data</span></code></a> - High-level data interface</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.DataSource" title="distensor.sdk.data.DataSource"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.DataSource</span></code></a> - Data source specification</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.SourceType" title="distensor.sdk.data.SourceType"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.SourceType</span></code></a> - All supported source types</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.Credentials" title="distensor.sdk.data.Credentials"><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.Credentials</span></code></a> - Cloud credentials</p></li>
+<li><p><code class="xref py py-class docutils literal notranslate"><span class="pre">distensor.sdk.data.TokenizerConfig</span></code> - Tokenizer configuration</p></li>
+</ul>
+</div>
+</section>
+<section id="complete-example">
+<h2>Complete Example<a class="headerlink" href="#complete-example" title="Link to this heading">¶</a></h2>
+<p>The full example is in <code class="docutils literal notranslate"><span class="pre">examples/mnist_tinygpt.py</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>python<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>examples/mnist_tinygpt.py
+</pre></div>
+</div>
+<p><strong>Expected Output:</strong></p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>📥 Verifying local MNIST dataset...
+Loaded MNIST train: 60000 samples
+Loaded MNIST test: 10000 samples
+
+======================================================================
+  MNIST Classification with TinyGPT - Distributed Training
+======================================================================
+
+📡 [1/6] Connecting to disTensor coordinator...
+    ✓ Connected to http://localhost:3001
+
+⏳ [2/6] Waiting for available workers...
+    ✓ Found 1 active worker(s)
+      - MPS: 1 workers, 8.0 GB
+
+🧠 [3/6] Defining TinyGPT model...
+    ✓ Model: TinyGPTClassifier
+      - Pixels: 784 (28x28 flattened)
+      - Classes: 10
+      - Embed dim: 64
+      - Layers: 2, Heads: 4
+
+📊 [4/6] Setting up MNIST data (local)...
+    ✓ Dataset: MNIST (torchvision)
+      - Batch size: 64
+
+⚙️  [5/6] Configuring optimizer...
+    ✓ Optimizer: AdamW
+      - Learning rate: 0.001
+
+🚀 [6/6] Starting distributed training...
+    ✓ Job submitted: abc12345...
+    ✓ Estimated cost: $0.0012
+
+    Training progress:
+    ------------------------------------------------------------
+    [██░░░░░░░░░░░░░░░░░░] Epoch 1/10 | Loss: 2.3012 | Acc: 11.23%
+    [████░░░░░░░░░░░░░░░░] Epoch 2/10 | Loss: 1.8234 | Acc: 45.67%
+    ...
+    [████████████████████] Epoch 10/10 | Loss: 0.2145 | Acc: 93.45%
+    ------------------------------------------------------------
+
+    ✓ Training complete!
+      - Final loss: 0.2145
+      - Accuracy: 93.45%
+</pre></div>
+</div>
+</section>
+<section id="api-reference">
+<h2>API Reference<a class="headerlink" href="#api-reference" title="Link to this heading">¶</a></h2>
+<p><strong>SDK Modules:</strong></p>
+<ul class="simple">
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk</span></code> - Main SDK entry point</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.init</span></code> - Initialization (<code class="docutils literal notranslate"><span class="pre">connect()</span></code>, <code class="docutils literal notranslate"><span class="pre">init()</span></code>)</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.model</span></code> - Model specification</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.data</span></code> - Data sources</p></li>
+<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.sdk.mesh</span></code> - Mesh training</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#module-distensor.nn.optim" title="distensor.nn.optim"><code class="xref py py-mod docutils literal notranslate"><span class="pre">distensor.nn.optim</span></code></a> - Optimizers</p></li>
+</ul>
+<p><strong>Classes:</strong></p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.Model" title="distensor.sdk.model.Model"><code class="xref py py-class docutils literal notranslate"><span class="pre">Model</span></code></a> - Model wrapper</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.ModelSpec" title="distensor.sdk.model.ModelSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">ModelSpec</span></code></a> - Model configuration</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.Data" title="distensor.sdk.data.Data"><code class="xref py py-class docutils literal notranslate"><span class="pre">Data</span></code></a> - Data wrapper</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.DataSource" title="distensor.sdk.data.DataSource"><code class="xref py py-class docutils literal notranslate"><span class="pre">DataSource</span></code></a> - Data source specification</p></li>
+<li><p><a class="reference internal" href="../api/sdk.html#distensor.MeshSession" title="distensor.sdk.mesh.MeshSession"><code class="xref py py-class docutils literal notranslate"><span class="pre">MeshSession</span></code></a> - Mesh session</p></li>
+<li><p><a class="reference internal" href="../api/nn.html#distensor.nn.optim.OptimizerSpec" title="distensor.nn.optim.OptimizerSpec"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizerSpec</span></code></a> - Optimizer configuration</p></li>
+</ul>
+</section>
+<section id="next-steps">
+<h2>Next Steps<a class="headerlink" href="#next-steps" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><a class="reference internal" href="distributed.html"><span class="doc">Distributed Training</span></a> - Learn more about distributed training strategies</p></li>
+<li><p><a class="reference internal" href="models.html"><span class="doc">Models Guide</span></a> - Explore built-in models (ViT, MiniGPT)</p></li>
+<li><p><a class="reference internal" href="data.html"><span class="doc">Data Guide</span></a> - Data loading options and transforms</p></li>
+<li><p><a class="reference internal" href="training.html"><span class="doc">Training Guide</span></a> - Advanced training techniques</p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="training.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Training Guide</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="../installation.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Installation</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2025, disTensor Team
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">MNIST Tutorial: End-to-End Distributed Training</a><ul>
+<li><a class="reference internal" href="#overview">Overview</a></li>
+<li><a class="reference internal" href="#prerequisites">Prerequisites</a></li>
+<li><a class="reference internal" href="#step-1-define-the-tinygpt-model">Step 1: Define the TinyGPT Model</a></li>
+<li><a class="reference internal" href="#step-2-load-mnist-dataset-locally">Step 2: Load MNIST Dataset Locally</a></li>
+<li><a class="reference internal" href="#step-3-configure-training">Step 3: Configure Training</a></li>
+<li><a class="reference internal" href="#step-4-distribute-with-distensor-mesh">Step 4: Distribute with disTensor Mesh</a></li>
+<li><a class="reference internal" href="#what-happens-under-the-hood">What Happens Under the Hood</a></li>
+<li><a class="reference internal" href="#using-custom-optimizers">Using Custom Optimizers</a></li>
+<li><a class="reference internal" href="#extending-with-custom-optimizers">Extending with Custom Optimizers</a></li>
+<li><a class="reference internal" href="#extending-with-custom-tokenizers">Extending with Custom Tokenizers</a></li>
+<li><a class="reference internal" href="#using-your-own-data">Using Your Own Data</a></li>
+<li><a class="reference internal" href="#complete-example">Complete Example</a></li>
+<li><a class="reference internal" href="#api-reference">API Reference</a></li>
+<li><a class="reference internal" href="#next-steps">Next Steps</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=38b66d78"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=fd10adb8"></script>
+    </body>
+</html>

@@ -10,3 +10,15 @@ my_todo.md
 plan/v1/*.md
 plan/rework/*.md
 plan/thoughts/*.md
+
+# 
+# everything in distensor/* except for distensor/cloud/* and distensor/ui/*
+# distensor/*
+sandbox
+tests
+scripts
+!distensor/cloud/*
+!distensor/ui/*
+!distensor/auth/*
+!distensor/cloud/api/*
+# 

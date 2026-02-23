@@ -1,0 +1,90 @@
+Storage Backends
+================
+
+Storage backends for model weights, checkpoints, and tensor exchange
+between workers.
+
+Overview
+--------
+
+Distensor uses storage backends to:
+
+- Save and load model checkpoints
+- Exchange tensors between workers in distributed training
+- Store optimizer state for resumable training
+
+Storage Store
+-------------
+
+.. automodule:: distensor.storage.store
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+
+Local Storage
+-------------
+
+.. automodule:: distensor.storage.local
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Example:
+
+.. code-block:: python
+
+   from distensor.storage.local import LocalStore
+
+   store = LocalStore("/path/to/checkpoints")
+
+   # Save tensor
+   store.save_tensor("weights", model.state_dict())
+
+   # Load tensor
+   weights = store.load_tensor("weights")
+
+
+Remote Storage
+--------------
+
+.. automodule:: distensor.storage.remote
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Supported backends:
+
+- **S3** - Amazon S3 and S3-compatible storage
+- **GCS** - Google Cloud Storage
+- **Azure** - Azure Blob Storage
+
+Example:
+
+.. code-block:: python
+
+   from distensor.storage.remote import RemoteStore
+
+   # S3
+   store = RemoteStore("s3://my-bucket/checkpoints/")
+
+   # GCS
+   store = RemoteStore("gs://my-bucket/checkpoints/")
+
+
+Storage Adapters
+----------------
+
+.. automodule:: distensor.storage.adapters
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Example:
+
+.. code-block:: python
+
+   from distensor.storage.adapters import create_tensor_store
+
+   # Create appropriate store based on URL
+   store = create_tensor_store("s3://bucket/path/")

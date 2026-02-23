@@ -1,0 +1,162 @@
+Verification System
+===================
+
+The verification module implements peer verification for trustless
+distributed training. Workers verify each other's computations to
+ensure correctness.
+
+Overview
+--------
+
+Key concepts:
+
+- **Verification Tasks**: Random subset of training tasks are re-computed
+  by different workers to verify correctness
+- **Reputation**: Workers build reputation based on verification history
+- **Disputes**: Mismatches trigger dispute resolution
+- **Economics**: Honest workers earn more; dishonest workers are penalized
+
+Configuring Verification
+------------------------
+
+Enable verification in mesh sessions:
+
+.. code-block:: python
+
+   import distensor as ds
+
+   with ds.mesh(
+       verification=ds.MeshVerificationConfig(
+           base_rate=0.02,    # Verify 2% of tasks
+           adaptive=True,     # Increase rate for suspicious workers
+       ),
+   ) as mesh:
+       job = mesh.train(model, data, epochs=10, optimizer=optimizer)
+
+
+MeshVerificationConfig
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. autoclass:: distensor.MeshVerificationConfig
+   :members:
+   :undoc-members:
+
+
+Verifier
+--------
+
+.. automodule:: distensor.verification.verifier
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Example:
+
+.. code-block:: python
+
+   from distensor.verification import Verifier, VerificationConfig
+
+   config = VerificationConfig(
+       base_verification_rate=0.02,
+       hash_algorithm="sha256",
+       tolerance=1e-6,
+   )
+
+   verifier = Verifier(config)
+
+   # Verify a computation
+   report = verifier.verify(
+       original_output=original_tensor,
+       verification_output=recomputed_tensor,
+   )
+
+   if report.passed:
+       print("Verification passed")
+   else:
+       print(f"Mismatch detected: {report.error}")
+
+
+Reputation Tracking
+-------------------
+
+.. automodule:: distensor.verification.reputation
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Workers build reputation over time:
+
+.. code-block:: python
+
+   from distensor.verification import ReputationTracker, WorkerReputation
+
+   tracker = ReputationTracker()
+
+   # Record verification result
+   tracker.record_verification(
+       worker_id="worker-123",
+       passed=True,
+   )
+
+   # Get worker reputation
+   rep = tracker.get_reputation("worker-123")
+   print(f"Pass rate: {rep.pass_rate:.0%}")
+   print(f"Total verifications: {rep.total_verified}")
+
+
+Dispute Resolution
+------------------
+
+.. automodule:: distensor.verification.dispute
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+When verification fails, disputes are resolved:
+
+.. code-block:: python
+
+   from distensor.verification import DisputeResolver, DisputeAction
+
+   resolver = DisputeResolver()
+
+   # Resolve dispute
+   resolution = resolver.resolve(
+       original_worker="worker-a",
+       verifier_worker="worker-b",
+       original_output=tensor_a,
+       verification_output=tensor_b,
+   )
+
+   if resolution.action == DisputeAction.SLASH_ORIGINAL:
+       print("Original worker penalized")
+   elif resolution.action == DisputeAction.SLASH_VERIFIER:
+       print("Verifier penalized")
+
+
+Economics
+---------
+
+.. automodule:: distensor.verification.economics
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Payment and penalty calculations:
+
+.. code-block:: python
+
+   from distensor.verification import calculate_payment, calculate_slash
+
+   # Calculate payment for honest work
+   payment = calculate_payment(
+       base_rate=0.001,       # $/GFLOP
+       compute_used=1000,     # GFLOPs
+       reputation_score=0.95,
+   )
+
+   # Calculate penalty for dishonest work
+   penalty = calculate_slash(
+       stake=100.0,
+       severity=0.8,
+   )
