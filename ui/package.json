@@ -17,7 +17,7 @@
     "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^25.3.0",
     "typescript": "^5.3.3"
   },
   "engines": {
