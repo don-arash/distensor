@@ -1,5 +1,3 @@
-import React from 'react';
-
 export interface ProgressProps {
   value: number;
   max?: number;
@@ -25,14 +23,16 @@ export function Progress({
 
   return (
     <div className={className}>
-      <div className={`w-full bg-gray-200 rounded-full ${sizeStyles[size]}`}>
+      <div className={`w-full bg-[rgb(var(--dt-muted))] rounded-full ${sizeStyles[size]}`}>
         <div
-          className={`bg-blue-600 rounded-full transition-all duration-300 ${sizeStyles[size]}`}
+          className={`bg-primary-600 rounded-full transition-all duration-300 ${sizeStyles[size]}`}
           style={{ width: `${percentage}%` }}
         />
       </div>
       {showLabel && (
-        <div className="mt-1 text-sm text-gray-600">{percentage.toFixed(1)}%</div>
+        <div className="mt-1 text-sm text-[rgb(var(--dt-text-muted))]">
+          {percentage.toFixed(1)}%
+        </div>
       )}
     </div>
   );

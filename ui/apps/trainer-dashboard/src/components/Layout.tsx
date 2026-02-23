@@ -1,64 +1,54 @@
 import { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Activity, FileText } from 'lucide-react';
+import { ApiKeyGate, Sidebar } from '@distensor/ui-kit';
+
+import { useApi } from '../hooks/useApi';
 
 interface LayoutProps {
   children: ReactNode;
 }
 
-const navigation = [
-  { name: 'Runs', href: '/runs' },
-];
-
 // Docs are bundled at /docs in production, external in dev
 const DOCS_URL = import.meta.env.PROD ? '/docs/index.html' : 'https://distensor.dev/docs';
 
 export function Layout({ children }: LayoutProps) {
-  const location = useLocation();
+  const api = useApi();
+  const navigation = [
+    { name: 'Runs', href: '/runs', icon: Activity, visible: true },
+    { name: 'Docs', href: DOCS_URL, icon: FileText, visible: true },
+  ];
+
+  const user = {
+    name: "Trainer User",
+    email: "trainer@distensor.dev",
+    isResearcher: true
+  };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white shadow-sm">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex h-16 items-center justify-between">
-            <div className="flex items-center">
-              <Link to="/" className="flex items-center gap-2">
-                <span className="text-xl font-bold text-primary-600">disTensor</span>
-                <span className="text-sm text-gray-500">Trainer</span>
-              </Link>
-              <nav className="ml-10 flex items-center space-x-4">
-                {navigation.map((item) => {
-                  const isActive = location.pathname.startsWith(item.href);
-                  return (
-                    <Link
-                      key={item.name}
-                      to={item.href}
-                      className={`rounded-md px-3 py-2 text-sm font-medium ${
-                        isActive
-                          ? 'bg-primary-100 text-primary-700'
-                          : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-                      }`}
-                    >
-                      {item.name}
-                    </Link>
-                  );
-                })}
-                <a
-                  href={DOCS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-md px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-                >
-                  Docs
-                </a>
-              </nav>
-            </div>
+    <ApiKeyGate
+      title="Trainer access"
+      subtitle="Enter a trainer/user-scoped API key to access runs and metrics."
+      validate={async () => {
+        // Validate the key by calling a user-scoped endpoint.
+        await api.getRuns({ limit: 1, offset: 0 });
+      }}
+    >
+      <div className="flex h-screen overflow-hidden bg-background text-white font-sans">
+        <Sidebar
+          navigation={navigation}
+          user={user}
+          onLogout={() => {
+            localStorage.removeItem('distensor_api_key');
+            window.location.reload();
+          }}
+        />
+        <main className="flex-1 overflow-y-auto relative custom-scrollbar bg-background">
+          <div className="absolute inset-0 bg-grid-pattern opacity-20 pointer-events-none fixed" />
+          <div className="relative z-10 min-h-full p-8">
+            <div className="max-w-7xl mx-auto">{children}</div>
           </div>
-        </div>
-      </header>
-
-      {/* Main content */}
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{children}</main>
-    </div>
+        </main>
+      </div>
+    </ApiKeyGate>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
-import { Badge, Button, Card, Progress, Spinner } from '@distensor/ui-kit';
+import { Badge, Button, Card, PageHeader, Progress, Spinner } from '@distensor/ui-kit';
 
 import { useApi } from '../hooks/useApi';
 import { useWebSocket } from '../hooks/useWebSocket';
@@ -53,22 +53,31 @@ export function RunDetail() {
   // WebSocket for real-time updates
   useWebSocket(runId!, (event) => {
     if (event.type === 'progress') {
+      const step = Number(event.data.step);
+      const progress = Number(event.data.progress);
+      if (!Number.isFinite(step) || !Number.isFinite(progress)) {
+        return;
+      }
       setRun((prev) =>
         prev
           ? {
               ...prev,
-              current_step: event.data.step,
-              progress: event.data.progress,
+              current_step: step,
+              progress,
             }
           : prev,
       );
     } else if (event.type === 'status_change') {
+      const status =
+        typeof event.data.new_status === 'string' ? event.data.new_status : 'UNKNOWN';
+      const errorMessage =
+        typeof event.data.error_message === 'string' ? event.data.error_message : '';
       setRun((prev) =>
         prev
           ? {
               ...prev,
-              status: event.data.new_status,
-              error_message: event.data.error_message || '',
+              status,
+              error_message: errorMessage,
             }
           : prev,
       );
@@ -126,29 +135,28 @@ export function RunDetail() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Run {run.id.slice(0, 8)}...</h1>
-          <p className="mt-1 text-sm text-gray-500 font-mono">{run.id}</p>
-        </div>
-        <div className="flex items-center gap-4">
-          <Badge color={statusColors[run.status] || 'gray'} size="lg">
-            {run.status}
-          </Badge>
-          {run.status === 'RUNNING' && (
-            <Button variant="danger" onClick={handleCancel}>
-              Cancel Run
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title={`Run ${run.id.slice(0, 8)}...`}
+        meta={<p className="text-sm font-mono text-[rgb(var(--dt-text-muted))]">{run.id}</p>}
+        actions={
+          <div className="flex items-center gap-4">
+            <Badge color={statusColors[run.status] || 'gray'} size="lg">
+              {run.status}
+            </Badge>
+            {run.status === 'RUNNING' && (
+              <Button variant="danger" onClick={handleCancel}>
+                Cancel Run
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {/* Progress */}
       <Card>
         <h2 className="text-lg font-semibold mb-4">Progress</h2>
         <Progress value={run.progress * 100} />
-        <div className="mt-2 flex justify-between text-sm text-gray-600">
+        <div className="mt-2 flex justify-between text-sm text-[rgb(var(--dt-text-muted))]">
           <span>
             Step {run.current_step} / {run.total_steps}
           </span>
@@ -162,24 +170,24 @@ export function RunDetail() {
           <h2 className="text-lg font-semibold mb-4">Details</h2>
           <dl className="space-y-3">
             <div className="flex justify-between">
-              <dt className="text-gray-500">Created</dt>
+              <dt className="text-[rgb(var(--dt-text-muted))]">Created</dt>
               <dd>{new Date(run.created_at * 1000).toLocaleString()}</dd>
             </div>
             {run.started_at && (
               <div className="flex justify-between">
-                <dt className="text-gray-500">Started</dt>
+                <dt className="text-[rgb(var(--dt-text-muted))]">Started</dt>
                 <dd>{new Date(run.started_at * 1000).toLocaleString()}</dd>
               </div>
             )}
             {run.completed_at && (
               <div className="flex justify-between">
-                <dt className="text-gray-500">Completed</dt>
+                <dt className="text-[rgb(var(--dt-text-muted))]">Completed</dt>
                 <dd>{new Date(run.completed_at * 1000).toLocaleString()}</dd>
               </div>
             )}
             {run.checkpoint_uri && (
               <div className="flex justify-between">
-                <dt className="text-gray-500">Checkpoint</dt>
+                <dt className="text-[rgb(var(--dt-text-muted))]">Checkpoint</dt>
                 <dd className="font-mono text-sm truncate max-w-xs">{run.checkpoint_uri}</dd>
               </div>
             )}
@@ -193,17 +201,17 @@ export function RunDetail() {
               {allocations.map((alloc) => (
                 <li
                   key={alloc.id}
-                  className="flex items-center justify-between p-2 bg-gray-50 rounded"
+                  className="flex items-center justify-between p-2 bg-[rgb(var(--dt-muted))] rounded"
                 >
                   <span className="font-mono text-sm">{alloc.node_id.slice(0, 12)}...</span>
-                  <span className="text-xs text-gray-500">
+                  <span className="text-xs text-[rgb(var(--dt-text-muted))]">
                     DP:{alloc.dp_rank} TP:{alloc.tp_rank} PP:{alloc.pp_rank}
                   </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-gray-500">No workers allocated</p>
+            <p className="text-[rgb(var(--dt-text-muted))]">No workers allocated</p>
           )}
         </Card>
       </div>

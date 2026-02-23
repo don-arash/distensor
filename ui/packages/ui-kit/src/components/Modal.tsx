@@ -45,20 +45,20 @@ export function Modal({
       <div className="flex min-h-screen items-center justify-center p-4">
         {/* Backdrop */}
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 transition-opacity"
+          className="fixed inset-0 bg-black/70 transition-opacity"
           onClick={onClose}
         />
 
         {/* Modal */}
         <div
-          className={`relative bg-white rounded-lg shadow-xl w-full ${sizeStyles[size]}`}
+          className={`relative rounded-2xl glass-panel shadow-[0_0_60px_rgba(0,0,0,0.6)] w-full ${sizeStyles[size]}`}
         >
           {title && (
-            <div className="flex items-center justify-between p-4 border-b">
-              <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
+            <div className="flex items-center justify-between p-4 border-b border-white/5">
+              <h3 className="text-lg font-semibold text-white">{title}</h3>
               <button
                 onClick={onClose}
-                className="text-gray-400 hover:text-gray-600"
+                className="text-white/60 hover:text-white hover:bg-white/5 rounded-lg p-1.5 transition-colors"
               >
                 <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                   <path

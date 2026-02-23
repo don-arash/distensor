@@ -2,7 +2,7 @@
 .PHONY: proto test lint format clean dev
 .PHONY: install install-dev install-sandbox install-trainer install-worker install-cloud
 .PHONY: cloud-up cloud-down cloud-logs cloud-db-migrate cloud-db-upgrade cloud-db-downgrade cloud-api cloud-hub
-.PHONY: ui-install ui-dev ui-build ui-trainer ui-admin ui-provider
+.PHONY: ui-install ui-dev ui-build ui-trainer ui-admin ui-provider ui-landing
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
 .PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate
@@ -48,6 +48,7 @@ help:
 	@echo "  make ui-trainer       Run trainer dashboard only"
 	@echo "  make ui-admin         Run admin dashboard only"
 	@echo "  make ui-provider      Run provider app only"
+	@echo "  make ui-landing       Run landing page only"
 	@echo "  make ui-build         Build all dashboards for production (includes docs)"
 	@echo ""
 	@echo "Docs (Sphinx):"
@@ -172,19 +173,22 @@ cloud-hub:
 ui-install:
 	cd ui && pnpm install
 
-ui-dev:
+ui-dev: ui-install
 	cd ui && pnpm dev
 
-ui-trainer:
+ui-trainer: ui-install
 	cd ui && pnpm dev:trainer
 
-ui-admin:
+ui-admin: ui-install
 	cd ui && pnpm dev:admin
 
-ui-provider:
+ui-provider: ui-install
 	cd ui && pnpm dev:provider
 
-ui-build: docs-ui
+ui-landing: ui-install
+	cd ui && pnpm dev:landing
+
+ui-build: ui-install docs-ui
 	cd ui && pnpm build
 
 # ============================================================================

@@ -50,7 +50,7 @@ async def request_allocation(
             total=len(allocations),
         )
     except ValueError as e:
-        raise HTTPException(
+        raise HTTPException(  # noqa: B904
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )

@@ -6,28 +6,18 @@ API key validation, credential storage, and gRPC interceptors for authenticating
 
 The authentication system secures communication between Clients/Nodes and the Hub. It uses Bearer token authentication via gRPC metadata.
 
+```mermaid
+flowchart TD
+    A[Client/Node]
+    B[ClientInterceptor (adds API key)]
+    C[Hub]
+    D[HubAuthInterceptor (validates key)]
+    E[Service]
+
+    A --> B --> C
+    C --> D --> E
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       AUTHENTICATION FLOW                               │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                         │
-│  ┌──────────────┐      ┌───────────────────┐      ┌──────────────────┐  │
-│  │ Client/Node  │─────▶│ ClientInterceptor │─────▶│       Hub        │  │
-│  │              │      │  (adds API key)   │      │                  │  │
-│  └──────────────┘      └───────────────────┘      └────────┬─────────┘  │
-│                                                            │            │
-│                                                            ▼            │
-│                                                   ┌──────────────────┐  │
-│                                                   │ HubAuthInterceptor│ │
-│                                                   │ (validates key)   │ │
-│                                                   └────────┬─────────┘  │
-│                                                            │            │
-│                                                            ▼            │
-│                                                   ┌──────────────────┐  │
-│                                                   │      Service     │  │
-│                                                   └──────────────────┘  │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+/* AUTHENTICATION FLOW */
 
 ## Production Implications
 

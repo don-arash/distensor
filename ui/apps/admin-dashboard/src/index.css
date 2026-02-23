@@ -1,7 +1,15 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import '@distensor/ui-kit/styles';
+
+/* Using theme from ui-kit */
+/* :root {
+  --dt-bg: 15 23 42;
+  --dt-surface: 17 24 39;
+  --dt-muted: 30 41 59;
+  --dt-border: 51 65 85;
+  --dt-text: 226 232 240;
+  --dt-text-muted: 148 163 184;
+} */
 
 body {
-  @apply bg-gray-900 text-gray-100 antialiased;
+  @apply antialiased;
 }
