@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from distensor.cloud.api.deps import RequireUser, RunSvc, TelemetrySvc
 from distensor.cloud.api.schemas import (
     RunCreate,
     RunListResponse,
@@ -14,9 +15,6 @@ from distensor.cloud.api.schemas import (
     RunStatusUpdate,
 )
 from distensor.cloud.services.run import RunConfig, RunFilters
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import RequireUser, RunSvc, TelemetrySvc
 
 router = APIRouter()
 

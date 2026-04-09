@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from datetime import datetime
 
 from pydantic import BaseModel, Field
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 # ============================================================================
 # Common
@@ -265,3 +262,80 @@ class AdminWorkerListResponse(BaseModel):
 
     items: list[AdminWorkerResponse]
     total: int
+
+
+# ============================================================================
+# Auth / Onboarding
+# ============================================================================
+
+
+class RegisterUserRequest(BaseModel):
+    """Self-service user (trainer) registration."""
+
+    email: str = Field(..., max_length=255)
+    name: str = Field(..., max_length=255)
+
+
+class RegisterUserResponse(BaseModel):
+    """User registration result. The raw API key is shown ONCE."""
+
+    user_id: str
+    api_key: str
+    key_prefix: str
+
+
+class RegisterProviderRequest(BaseModel):
+    """Self-service provider (compute owner) registration."""
+
+    email: str = Field(..., max_length=255)
+    name: str = Field(..., max_length=255)
+
+
+class RegisterProviderResponse(BaseModel):
+    """Provider registration result. The raw API key is shown ONCE."""
+
+    provider_id: str
+    api_key: str
+    key_prefix: str
+
+
+# ============================================================================
+# Worker Metrics & Capacity
+# ============================================================================
+
+
+class WorkerMetricsPoint(BaseModel):
+    """Single worker metrics snapshot."""
+
+    timestamp: float
+    gpu_utilization: float
+    memory_utilization: float
+    memory_allocated_bytes: int
+    cpu_utilization: float
+
+
+class WorkerMetricsResponse(BaseModel):
+    """Time-series metrics for a worker."""
+
+    node_id: str
+    points: list[WorkerMetricsPoint]
+
+
+class CapacityBucket(BaseModel):
+    """Per-bucket worker capacity (e.g., per backend or region)."""
+
+    total: int
+    available: int
+    total_memory_gb: float
+    available_memory_gb: float
+
+
+class CapacityResponse(BaseModel):
+    """Aggregate global compute capacity."""
+
+    total_workers: int
+    available_workers: int
+    total_memory_gb: float
+    available_memory_gb: float
+    by_backend: dict[str, CapacityBucket]
+    by_region: dict[str, CapacityBucket]

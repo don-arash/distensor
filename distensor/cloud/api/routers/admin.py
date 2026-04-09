@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
+from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     AdminWorkerListResponse,
     AdminWorkerResponse,
+    CapacityBucket,
+    CapacityResponse,
     ProviderListResponse,
     ProviderResponse,
 )
 from distensor.cloud.db.models import Provider, Worker
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 
 router = APIRouter()
 
@@ -110,6 +109,77 @@ async def list_all_workers(
 
     total = db.execute(select(func.count(Worker.id))).scalar()
     return AdminWorkerListResponse(items=items, total=total or 0)
+
+
+@router.get("/capacity", response_model=CapacityResponse)
+async def get_capacity(
+    auth: RequireAdmin,
+    db: DBSession,
+) -> CapacityResponse:
+    """Aggregate global compute capacity across all active workers.
+
+    Reports total/available worker counts and memory, broken down by
+    compute backend and region. ``available`` means the worker is active
+    and idle (status='idle'). Aggregation is pushed to Postgres so this
+    endpoint is O(groups) regardless of fleet size.
+    """
+    is_idle_count = func.count().filter(Worker.status == "idle")
+    is_idle_mem = func.coalesce(
+        func.sum(Worker.gpu_memory_gb).filter(Worker.status == "idle"),
+        0.0,
+    )
+    total_mem_expr = func.coalesce(func.sum(Worker.gpu_memory_gb), 0.0)
+    base = select(Worker.is_active == True).where(Worker.is_active == True)  # noqa: E712, F841
+
+    totals_row = db.execute(
+        select(
+            func.count().label("total"),
+            is_idle_count.label("available"),
+            total_mem_expr.label("total_mem"),
+            is_idle_mem.label("available_mem"),
+        ).where(Worker.is_active == True)  # noqa: E712
+    ).one()
+
+    backend_rows = db.execute(
+        select(
+            func.coalesce(Worker.compute_backend, "unknown").label("key"),
+            func.count().label("total"),
+            is_idle_count.label("available"),
+            total_mem_expr.label("total_mem"),
+            is_idle_mem.label("available_mem"),
+        )
+        .where(Worker.is_active == True)  # noqa: E712
+        .group_by(func.coalesce(Worker.compute_backend, "unknown"))
+    ).all()
+
+    region_rows = db.execute(
+        select(
+            func.coalesce(Worker.region, "unknown").label("key"),
+            func.count().label("total"),
+            is_idle_count.label("available"),
+            total_mem_expr.label("total_mem"),
+            is_idle_mem.label("available_mem"),
+        )
+        .where(Worker.is_active == True)  # noqa: E712
+        .group_by(func.coalesce(Worker.region, "unknown"))
+    ).all()
+
+    def _bucket(row) -> CapacityBucket:
+        return CapacityBucket(
+            total=int(row.total or 0),
+            available=int(row.available or 0),
+            total_memory_gb=float(row.total_mem or 0.0),
+            available_memory_gb=float(row.available_mem or 0.0),
+        )
+
+    return CapacityResponse(
+        total_workers=int(totals_row.total or 0),
+        available_workers=int(totals_row.available or 0),
+        total_memory_gb=float(totals_row.total_mem or 0.0),
+        available_memory_gb=float(totals_row.available_mem or 0.0),
+        by_backend={r.key: _bucket(r) for r in backend_rows},
+        by_region={r.key: _bucket(r) for r in region_rows},
+    )
 
 
 @router.post("/workers/{node_id}/revoke")

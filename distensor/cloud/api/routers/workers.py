@@ -9,17 +9,15 @@ The only write operation is DELETE for provider-initiated worker removal.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from fastapi import APIRouter, HTTPException, Query, status
 
-from fastapi import APIRouter, HTTPException, status
-
+from distensor.cloud.api.deps import Redis, RequireProvider, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     WorkerListResponse,
+    WorkerMetricsPoint,
+    WorkerMetricsResponse,
     WorkerResponse,
 )
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import RequireProvider, WorkerRegistrySvc
 
 router = APIRouter()
 
@@ -109,3 +107,49 @@ async def remove_worker(
 
     worker_svc.unregister_worker(node_id)
     return {"status": "removed", "node_id": node_id}
+
+
+@router.get("/{node_id}/metrics", response_model=WorkerMetricsResponse)
+async def get_worker_metrics(
+    node_id: str,
+    auth: RequireProvider,
+    worker_svc: WorkerRegistrySvc,
+    redis: Redis,
+    since: float | None = Query(
+        default=None,
+        description="Unix timestamp; return only points strictly after this time.",
+    ),
+    limit: int = Query(
+        default=120,
+        ge=1,
+        le=360,
+        description="Maximum number of newest points to return (default: 120).",
+    ),
+) -> WorkerMetricsResponse:
+    """Time-series metrics (memory, GPU/CPU utilization) for a worker.
+
+    Backed by a Redis list capped at ~1 hour of history (10s heartbeat x 360
+    points). Returns oldest-to-newest within the requested window. Provider
+    must own the worker. Use ``since`` for incremental polling and ``limit``
+    to bound payload size.
+    """
+    worker = worker_svc.get_worker(node_id)
+    if not worker:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Worker not found",
+        )
+    if worker.provider_id != auth.provider_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
+    if redis is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Metrics backend unavailable",
+        )
+
+    raw_points = redis.get_worker_metrics(node_id, since=since, limit=limit)
+    points = [WorkerMetricsPoint(**p) for p in raw_points]
+    return WorkerMetricsResponse(node_id=node_id, points=points)
