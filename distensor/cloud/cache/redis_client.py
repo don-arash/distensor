@@ -34,6 +34,8 @@ class RedisKeyPrefix:
     RATE_LIMIT = "ratelimit:"
     SESSION = "session:"
     RUN_EVENTS = "events:run:"
+    WORKER_EVENTS = "events:worker:"
+    WORKER_METRICS = "worker_metrics:"
     # Worker state (active workers stored as Redis hashes)
     WORKER = "worker:"
     WORKERS_ACTIVE = "workers:active"
@@ -799,6 +801,104 @@ class RedisClient:
             "data": data,
         }
         return self.publish_event(channel, event)
+
+    def publish_worker_event(
+        self,
+        node_id: str,
+        event_type: str,
+        data: dict[str, Any],
+    ) -> int:
+        """Publish a worker-specific event for live dashboards.
+
+        Args:
+            node_id: Worker node ID.
+            event_type: Event type (e.g., "metrics", "status").
+            data: Event data.
+
+        Returns:
+            Number of subscribers.
+        """
+        channel = f"{RedisKeyPrefix.WORKER_EVENTS}{node_id}"
+        event = {
+            "type": event_type,
+            "node_id": node_id,
+            "timestamp": time.time(),
+            "data": data,
+        }
+        return self.publish_event(channel, event)
+
+    # =========================================================================
+    # Worker Metrics Time-Series
+    # =========================================================================
+
+    def store_worker_metrics(
+        self,
+        node_id: str,
+        gpu_utilization: float,
+        memory_utilization: float,
+        memory_allocated_bytes: int,
+        cpu_utilization: float,
+        max_points: int = 360,
+        ttl: int = 3600,
+    ) -> None:
+        """Append a metrics snapshot to a worker's time-series list.
+
+        Stored as a Redis list bounded to ``max_points`` entries (LTRIM).
+        At a 10s heartbeat interval, 360 points = 1 hour of history.
+
+        Args:
+            node_id: Worker node ID.
+            gpu_utilization: 0.0-1.0
+            memory_utilization: 0.0-1.0
+            memory_allocated_bytes: bytes currently allocated by the backend
+            cpu_utilization: 0.0-1.0
+            max_points: Maximum points retained.
+            ttl: Key expiry in seconds (refreshed on every write).
+        """
+        key = f"{RedisKeyPrefix.WORKER_METRICS}{node_id}"
+        point = {
+            "timestamp": time.time(),
+            "gpu_utilization": float(gpu_utilization),
+            "memory_utilization": float(memory_utilization),
+            "memory_allocated_bytes": int(memory_allocated_bytes),
+            "cpu_utilization": float(cpu_utilization),
+        }
+        # transaction=True wraps the rpush+ltrim+expire in MULTI/EXEC so
+        # concurrent writers from multiple hub instances cannot interleave
+        # and temporarily exceed max_points.
+        pipe = self._client.pipeline(transaction=True)
+        pipe.rpush(key, json.dumps(point))
+        pipe.ltrim(key, -max_points, -1)
+        pipe.expire(key, ttl)
+        pipe.execute()
+
+    def get_worker_metrics(
+        self,
+        node_id: str,
+        since: float | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read stored metrics points for a worker (oldest → newest).
+
+        Args:
+            node_id: Worker node ID.
+            since: If provided, return only points with ``timestamp > since``.
+                Filtering happens after Redis returns the slice; for very
+                large windows prefer ``limit``.
+            limit: If provided, return at most this many of the *newest*
+                points (uses LRANGE with a negative start index so Redis
+                only ships the tail).
+
+        Returns:
+            List of point dicts. Empty list if none stored.
+        """
+        key = f"{RedisKeyPrefix.WORKER_METRICS}{node_id}"
+        start = -int(limit) if limit and limit > 0 else 0
+        raw = self._client.lrange(key, start, -1)
+        points = [json.loads(r) for r in raw]
+        if since is not None:
+            points = [p for p in points if p.get("timestamp", 0) > since]
+        return points
 
     def subscribe(
         self,

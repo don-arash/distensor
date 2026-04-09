@@ -4,6 +4,7 @@ package distensor;
 
 import "common.proto";
 import "config.proto";
+import "worker.proto";
 
 option java_package = "dev.distensor.proto";
 option java_multiple_files = true;
@@ -40,6 +41,7 @@ message HeartbeatNodeRequest {
   VersionHeader version = 1;
   string node_id = 2;
   string status = 3;
+  WorkerMetrics metrics = 4;
 }
 
 message HeartbeatNodeResponse {

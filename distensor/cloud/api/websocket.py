@@ -1,14 +1,22 @@
-"""WebSocket endpoints for real-time updates."""
+"""WebSocket endpoints for real-time updates.
+
+Pub/sub is consumed via ``redis.asyncio`` so the FastAPI event loop is never
+blocked. The synchronous ``RedisClient`` from ``distensor.cloud.cache`` is
+used only for non-blocking helpers (URL lookup); all listen/get_message
+calls go through the async client.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from distensor.cloud.api.deps import get_redis
+from distensor.cloud.api.deps import get_config, get_redis
 from distensor.cloud.cache.redis_client import RedisKeyPrefix
 
 logger = logging.getLogger(__name__)
@@ -116,33 +124,29 @@ async def run_updates(websocket: WebSocket, run_id: str) -> None:
     await manager.connect(run_id, websocket)
 
     redis = get_redis()
+    pubsub_client: aioredis.Redis | None = None
+    pubsub = None
 
     try:
         if redis:
-            # Start Redis subscriber in background
             channel = f"{RedisKeyPrefix.RUN_EVENTS}{run_id}"
-
-            # Create a separate Redis connection for pub/sub
-            import redis as redis_lib
-
-            pubsub_client = redis_lib.from_url(redis._url, decode_responses=True)
+            pubsub_client = aioredis.from_url(get_config().redis_url, decode_responses=True)
             pubsub = pubsub_client.pubsub()
-            pubsub.subscribe(channel)
+            await pubsub.subscribe(channel)
 
             async def listen_redis() -> None:
                 """Listen to Redis pub/sub and forward to WebSocket."""
-                while True:
-                    try:
-                        message = pubsub.get_message(timeout=0.1)
-                        if message and message["type"] == "message":
-                            data = json.loads(message["data"])
-                            await manager.broadcast(run_id, data)
-                        await asyncio.sleep(0.1)
-                    except Exception as e:
-                        logger.warning(f"Redis listener error: {e}")
-                        break
+                try:
+                    async for message in pubsub.listen():
+                        if message.get("type") != "message":
+                            continue
+                        data = json.loads(message["data"])
+                        await manager.broadcast(run_id, data)
+                except asyncio.CancelledError:
+                    raise
+                except (aioredis.RedisError, ValueError) as e:
+                    logger.warning(f"Redis listener error for run {run_id}: {e}")
 
-            # Run Redis listener in background
             listener_task = asyncio.create_task(listen_redis())
 
             try:
@@ -165,9 +169,11 @@ async def run_updates(websocket: WebSocket, run_id: str) -> None:
 
             finally:
                 listener_task.cancel()
-                pubsub.unsubscribe(channel)
-                pubsub.close()
-                pubsub_client.close()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await listener_task
+                await pubsub.unsubscribe(channel)
+                await pubsub.aclose()
+                await pubsub_client.aclose()
         else:
             # No Redis - just keep connection alive
             while True:
@@ -191,30 +197,71 @@ async def run_updates(websocket: WebSocket, run_id: str) -> None:
 
 @router.websocket("/workers/{node_id}")
 async def worker_updates(websocket: WebSocket, node_id: str) -> None:
-    """WebSocket endpoint for worker updates.
+    """WebSocket endpoint for live worker updates.
 
-    Streams real-time updates for a specific worker:
-    - Status changes
-    - Allocation events
-    - Health status
+    Subscribes to Redis pub/sub channel ``events:worker:{node_id}`` and
+    forwards every published message (metrics snapshots, status changes)
+    to the connected client. Mirrors the run_updates pattern.
 
     Args:
         websocket: WebSocket connection.
         node_id: Worker node ID.
     """
     await websocket.accept()
+    redis = get_redis()
+    pubsub_client: aioredis.Redis | None = None
+    pubsub = None
 
     try:
-        while True:
+        if redis:
+            channel = f"{RedisKeyPrefix.WORKER_EVENTS}{node_id}"
+            pubsub_client = aioredis.from_url(get_config().redis_url, decode_responses=True)
+            pubsub = pubsub_client.pubsub()
+            await pubsub.subscribe(channel)
+
+            async def listen_redis() -> None:
+                try:
+                    async for message in pubsub.listen():
+                        if message.get("type") != "message":
+                            continue
+                        data = json.loads(message["data"])
+                        await websocket.send_json(data)
+                except asyncio.CancelledError:
+                    raise
+                except (aioredis.RedisError, ValueError) as e:
+                    logger.warning(f"Worker WS Redis listener error for {node_id}: {e}")
+
+            listener_task = asyncio.create_task(listen_redis())
+
             try:
-                data = await asyncio.wait_for(
-                    websocket.receive_json(),
-                    timeout=30.0,
-                )
-                if data.get("type") == "ping":
-                    await websocket.send_json({"type": "pong"})
-            except asyncio.TimeoutError:
-                await websocket.send_json({"type": "keepalive"})
+                while True:
+                    try:
+                        data = await asyncio.wait_for(
+                            websocket.receive_json(),
+                            timeout=30.0,
+                        )
+                        if data.get("type") == "ping":
+                            await websocket.send_json({"type": "pong"})
+                    except asyncio.TimeoutError:
+                        await websocket.send_json({"type": "keepalive"})
+            finally:
+                listener_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await listener_task
+                await pubsub.unsubscribe(channel)
+                await pubsub.aclose()
+                await pubsub_client.aclose()
+        else:
+            while True:
+                try:
+                    data = await asyncio.wait_for(
+                        websocket.receive_json(),
+                        timeout=30.0,
+                    )
+                    if data.get("type") == "ping":
+                        await websocket.send_json({"type": "pong"})
+                except asyncio.TimeoutError:
+                    await websocket.send_json({"type": "keepalive"})
 
     except WebSocketDisconnect:
         logger.debug(f"WebSocket disconnected for worker {node_id}")

@@ -149,9 +149,27 @@ class Hub:
             interceptors=interceptors,
         )
 
-        # Add services
+        # Add services. Pass redis to MeshServiceImpl so heartbeat metrics
+        # are persisted to the worker_metrics:* time-series and worker
+        # events are published for the cloud console live dashboards.
+        # _redis_client is always set in __init__ (None unless the hybrid
+        # registry was constructed). When cloud mode is configured but the
+        # client failed to bind, _create_node_registry() raises before we
+        # reach this point, so reaching here with redis=None means a pure
+        # in-memory deployment — log it explicitly so missing dashboards
+        # are not silently surprising.
+        if self._config.use_hybrid_registry and self._redis_client is None:
+            logger.warning(
+                "Hybrid registry requested but Redis client is unset; "
+                "worker metrics and pub/sub events will not be published."
+            )
         add_MeshServiceServicer_to_server(
-            MeshServiceImpl(self._node_registry, self._connection_pool, self._config),
+            MeshServiceImpl(
+                self._node_registry,
+                self._connection_pool,
+                self._config,
+                redis=self._redis_client,
+            ),
             server,
         )
         add_JobServiceServicer_to_server(

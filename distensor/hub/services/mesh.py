@@ -17,6 +17,7 @@ for dashboards and SDK clients. This separation ensures:
 
 from __future__ import annotations
 
+import inspect
 import logging
 import time
 from typing import TYPE_CHECKING
@@ -64,6 +65,7 @@ from distensor.proto import (
 from distensor.proto.services_pb2_grpc import MeshServiceServicer
 
 if TYPE_CHECKING:
+    from distensor.cloud.cache.redis_client import RedisClient
     from distensor.hub.config import HubConfig
     from distensor.hub.connections import NodeConnectionPool
     from distensor.hub.registry.nodes import NodeRegistry
@@ -79,6 +81,7 @@ class MeshServiceImpl(MeshServiceServicer):
         registry: NodeRegistry,
         connection_pool: NodeConnectionPool | None = None,
         config: HubConfig | None = None,
+        redis: RedisClient | None = None,
     ) -> None:
         """Initialize the mesh service.
 
@@ -86,10 +89,25 @@ class MeshServiceImpl(MeshServiceServicer):
             registry: Node registry to query.
             connection_pool: Optional connection pool for worker connections.
             config: Hub configuration for version enforcement settings.
+            redis: Optional Redis client for storing worker metrics and
+                publishing live worker events for the cloud console.
         """
         self._registry = registry
         self._connection_pool = connection_pool
         self._config = config
+        self._redis = redis
+        # Detect once whether the registry's register() accepts the
+        # provider_id_override kwarg. This avoids using `except TypeError`
+        # as a capability probe — a TypeError raised *inside* register()
+        # would otherwise be silently misread as "kwarg unsupported" and
+        # the worker would be re-registered without provider attribution.
+        try:
+            sig = inspect.signature(self._registry.register)
+            self._registry_accepts_provider_override = (
+                "provider_id_override" in sig.parameters
+            )
+        except (TypeError, ValueError):
+            self._registry_accepts_provider_override = False
 
     def QueryMesh(self, request: QueryMeshRequest, context) -> MeshInfo:
         """Query current mesh information."""
@@ -176,7 +194,6 @@ class MeshServiceImpl(MeshServiceServicer):
         - Protocol version compatibility (if enforcement enabled)
         - Exact distensor version match (if enforcement enabled, cloud_v1 default)
         """
-        del context  # unused
         node = request.node
         if node is None or not node.node_id or not node.endpoint:
             return RegisterNodeResponse(
@@ -265,16 +282,37 @@ class MeshServiceImpl(MeshServiceServicer):
             protocol_version=client_protocol_version,
         )
 
-        # Register to both registry and connection pool
-        self._registry.register(node.node_id, node_info)
+        # Register to registry, passing provider_id from gRPC auth context
+        # if the registry supports it (HybridNodeRegistry).
+        provider_id_override = self._extract_provider_id(context)
+        if provider_id_override is not None and self._registry_accepts_provider_override:
+            self._registry.register(
+                node.node_id, node_info, provider_id_override=provider_id_override
+            )
+        else:
+            self._registry.register(node.node_id, node_info)
         if self._connection_pool is not None:
             self._connection_pool.register(node_info)
 
         logger.info(
             f"Registered node {node.node_id} endpoint={node.endpoint} p2p={node.p2p_endpoint} "
-            f"distensor={client_distensor_version} protocol={client_protocol_version:#x}"
+            f"distensor={client_distensor_version} protocol={client_protocol_version:#x} "
+            f"provider={provider_id_override or '(default)'}"
         )
         return RegisterNodeResponse(version=make_version_header(), success=True)
+
+    def _extract_provider_id(self, context) -> str | None:
+        """Extract provider_id from gRPC auth context, if any.
+
+        The cloud AuthInterceptor injects ``context.auth`` as an AuthContext
+        with ``provider_id`` populated when a provider API key is presented.
+        Returns None when running without auth (standalone hub).
+        """
+        auth = getattr(context, "auth", None)
+        if auth is None:
+            return None
+        provider_id = getattr(auth, "provider_id", None)
+        return str(provider_id) if provider_id else None
 
     def HeartbeatNode(self, request: HeartbeatNodeRequest, context) -> HeartbeatNodeResponse:
         """Heartbeat a node to keep it available."""
@@ -291,6 +329,37 @@ class MeshServiceImpl(MeshServiceServicer):
         ok = self._registry.heartbeat(request.node_id)
         if request.status:
             self._registry.update_status(request.node_id, request.status)
+
+        # Persist metrics to Redis time-series and publish a live event
+        # for the cloud console worker dashboards. Store and publish are
+        # independent — a publish failure must not mask a successful store
+        # (and vice versa) so each path has its own narrow handler.
+        if self._redis is not None and request.HasField("metrics"):
+            import redis as _redis_lib  # narrow exception scope only
+
+            m = request.metrics
+            payload = {
+                "gpu_utilization": m.gpu_utilization,
+                "memory_utilization": m.memory_utilization,
+                "memory_allocated_bytes": m.memory_allocated_bytes,
+                "cpu_utilization": m.cpu_utilization,
+            }
+            try:
+                self._redis.store_worker_metrics(
+                    node_id=request.node_id,
+                    **payload,
+                )
+            except _redis_lib.RedisError as e:
+                logger.warning(f"store_worker_metrics failed for {request.node_id}: {e}")
+            try:
+                self._redis.publish_worker_event(
+                    node_id=request.node_id,
+                    event_type="metrics",
+                    data=payload,
+                )
+            except _redis_lib.RedisError as e:
+                logger.warning(f"publish_worker_event failed for {request.node_id}: {e}")
+
         return HeartbeatNodeResponse(
             version=make_version_header(),
             success=ok,

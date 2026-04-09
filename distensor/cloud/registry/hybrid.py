@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -34,7 +35,6 @@ from distensor.hub.registry.base import NodeRegistryInterface
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from uuid import UUID
 
     from sqlalchemy.orm import Session
 
@@ -70,7 +70,12 @@ class HybridNodeRegistry(NodeRegistryInterface):
         self._stale_timeout = int(stale_timeout)
         self._default_provider_id = default_provider_id
 
-    def register(self, node_id: str, info: NodeInfo) -> None:
+    def register(
+        self,
+        node_id: str,
+        info: NodeInfo,
+        provider_id_override: str | UUID | None = None,
+    ) -> None:
         """Register a new node or update existing.
 
         Writes to both Redis (active state) and Postgres (durable record).
@@ -78,6 +83,11 @@ class HybridNodeRegistry(NodeRegistryInterface):
         Args:
             node_id: Unique node identifier.
             info: Node information.
+            provider_id_override: Provider UUID extracted from the worker's
+                gRPC auth context (set by the hub when a provider API key
+                is presented). When provided, takes precedence over the
+                ``__default_provider__`` fallback so workers are correctly
+                attributed to the registering provider account.
         """
         now = datetime.now(timezone.utc)
 
@@ -117,9 +127,29 @@ class HybridNodeRegistry(NodeRegistryInterface):
                     existing.last_heartbeat = now
                     existing.is_active = True
                 else:
-                    provider_id = self._default_provider_id
-                    if provider_id is None:
-                        provider_id = self._get_or_create_default_provider(session)
+                    if provider_id_override is not None:
+                        if isinstance(provider_id_override, UUID):
+                            provider_id = provider_id_override
+                        else:
+                            try:
+                                provider_id = UUID(str(provider_id_override))
+                            except ValueError:
+                                # Malformed provider id from auth context —
+                                # fall back to the default provider rather
+                                # than tearing down the entire registration.
+                                logger.warning(
+                                    f"Invalid provider_id_override "
+                                    f"{provider_id_override!r} for {node_id}; "
+                                    "falling back to default provider"
+                                )
+                                provider_id = (
+                                    self._default_provider_id
+                                    or self._get_or_create_default_provider(session)
+                                )
+                    else:
+                        provider_id = self._default_provider_id
+                        if provider_id is None:
+                            provider_id = self._get_or_create_default_provider(session)
 
                     session.add(
                         Worker(

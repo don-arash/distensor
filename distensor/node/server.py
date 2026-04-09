@@ -631,21 +631,62 @@ class Node:
         logger.info("  Status: idle, ready for work")
 
     def _heartbeat_loop(self) -> None:
-        """Send periodic heartbeats to hub."""
+        """Send periodic heartbeats to hub.
+
+        Each heartbeat carries a WorkerMetrics snapshot (memory utilization,
+        bytes allocated by the compute backend) so the cloud console and
+        provider dashboards can render live device telemetry.
+        """
         while not self._stop_event.is_set():
             if self._hub_client is not None:
                 try:
+                    metrics = self._collect_worker_metrics()
                     self._hub_client.mesh.heartbeat_node(
                         HeartbeatNodeRequest(
                             version=make_version_header(),
                             node_id=self._node_id,
                             status="idle",
+                            metrics=metrics,
                         )
                     )
                 except Exception as e:
                     logger.warning(f"Heartbeat failed: {e}")
 
             self._stop_event.wait(self._config.heartbeat_interval_seconds)
+
+    def _collect_worker_metrics(self):
+        """Snapshot the local backend's memory + utilization for telemetry.
+
+        Memory is read from the active compute backend. CPU is sampled via
+        psutil when the worker extra is installed (a non-blocking sample
+        with ``interval=None`` so the heartbeat path stays fast). GPU
+        utilization is intentionally left as 0.0: there is no portable
+        cross-backend API (NVML/MPS/MLX disagree), so reporting a real
+        zero is more honest than a guess. Frontends should treat 0.0 GPU
+        as "unknown" rather than "idle".
+        """
+        from distensor.proto import WorkerMetrics
+
+        mem_alloc = int(self._backend.memory_allocated())
+        mem_total = int(self._backend.capabilities().memory_total_bytes)
+        mem_util = (mem_alloc / mem_total) if mem_total > 0 else 0.0
+
+        cpu_util = 0.0
+        try:
+            import psutil
+
+            # interval=None returns the value computed since the last call;
+            # the first call always reports 0.0 which is fine for telemetry.
+            cpu_util = psutil.cpu_percent(interval=None) / 100.0
+        except ImportError:
+            pass
+
+        return WorkerMetrics(
+            gpu_utilization=0.0,
+            memory_utilization=float(mem_util),
+            memory_allocated_bytes=mem_alloc,
+            cpu_utilization=float(cpu_util),
+        )
 
     def stop(self, grace: float = 5.0) -> None:
         """Stop the node.
