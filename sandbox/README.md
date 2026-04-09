@@ -443,7 +443,7 @@ make sandbox-scenario SCENARIO=user_loop_tp
 
 **Config:** `ParallelConfig(tensor_parallel=2)`
 
-Shows tensor sharding with `TensorParallelSpec`:
+Shows tensor sharding with `ShardingSpec`:
 
 ```python
 from sandbox.models import build_tp_spec

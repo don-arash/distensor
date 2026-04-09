@@ -8,7 +8,14 @@ from distensor.checkpoint import (
     load_checkpoint,
     save_checkpoint,
 )
-from distensor.core.config import JobConfig, ParallelConfig, Requirements
+from distensor.core.config import (
+    AllReduceOp,
+    JobConfig,
+    OptimizerStrategy,
+    ParallelConfig,
+    PipelineSchedule,
+    Requirements,
+)
 from distensor.core.exceptions import (
     AuthenticationError,
     AuthorizationError,
@@ -86,23 +93,17 @@ from distensor.results import (
 from distensor.version import __version__
 
 __all__ = [
-    # Allocation (scaled)
+    "AllReduceOp",
     "AllocatedWorker",
     "AllocationConstraints",
     "AllocationResult",
-    # Graph analysis
     "AnalyzedGraph",
-    # Results
     "Attribution",
-    # Auth exceptions
     "AuthenticationError",
     "AuthorizationError",
-    # Mesh
     "Availability",
     "AvailabilityWindow",
-    # Planner
     "BatchRecommendation",
-    # Core
     "CheckpointError",
     "CheckpointManifest",
     "CommunicationError",
@@ -110,7 +111,6 @@ __all__ = [
     "CostBreakdown",
     "CostEstimate",
     "DataError",
-    # Results
     "Diagnostics",
     "DisTensorError",
     "FeasibilityReport",
@@ -125,16 +125,15 @@ __all__ = [
     "MeshInfo",
     "Mode",
     "ModelProfile",
-    # Planner
     "ModelSpecs",
     "NodeCategory",
     "NodeInfo",
+    "OptimizerStrategy",
     "ParallelConfig",
     "PartitionPlan",
-    # Planner
+    "PipelineSchedule",
     "PlacementMapping",
     "PlannerResult",
-    # Profiling
     "ProfileResult",
     "ProfilingError",
     "RateLimitError",
@@ -148,17 +147,13 @@ __all__ = [
     "TensorStats",
     "Timing",
     "TraceabilityError",
-    # Allocation (scaled)
     "TrainingAllocation",
     "TrainingError",
     "ValidationError",
-    # Version
     "__version__",
     "analyze_config_feasibility",
     "check_availability",
-    # Checkpoint module
     "checkpoint",
-    # Data module
     "data",
     "estimate_cost",
     "estimate_training_memory",
@@ -166,29 +161,21 @@ __all__ = [
     "init",
     "is_initialized",
     "load_checkpoint",
-    # Neural network module
     "nn",
-    # Planner
     "plan_and_allocate",
     "plan_parallelism",
     "profile_model",
-    # Profiling module
     "profile_training",
     "profiling",
     "query_mesh",
-    # Allocation (scaled)
     "release_allocation",
     "request_allocation",
     "reset",
-    # Results module
     "results",
-    # Checkpoint functions
     "save_checkpoint",
     "trace_model",
-    # Training module
     "training",
     "validate_stage_mapping",
     "validate_tensor_spec",
-    # Weights module
     "weights",
 ]

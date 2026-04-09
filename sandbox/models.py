@@ -188,7 +188,7 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
         tp_degree: Tensor parallel degree.
 
     Returns:
-        TensorParallelSpec for the model.
+        ShardingSpec for the model.
 
     Example:
         >>> model = ToyTransformer()

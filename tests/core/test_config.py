@@ -2,7 +2,14 @@
 
 from absl.testing import absltest
 
-from distensor.core.config import JobConfig, ParallelConfig, Requirements
+from distensor.core.config import (
+    AllReduceOp,
+    JobConfig,
+    OptimizerStrategy,
+    ParallelConfig,
+    PipelineSchedule,
+    Requirements,
+)
 from distensor.core.exceptions import ConfigurationError
 
 
@@ -57,16 +64,35 @@ class ParallelConfigTest(absltest.TestCase):
             ParallelConfig(sequence_parallel=0)
         self.assertIn("sequence_parallel must be >= 1", str(cm.exception))
 
-    def test_allreduce_op_accepts_any_string(self) -> None:
-        # Algorithm name validation is deferred to compile time (registries are source of truth)
-        # Config creation only ensures it's a non-empty string
-        config = ParallelConfig(allreduce_op="any_valid_string")
-        self.assertEqual(config.allreduce_op, "any_valid_string")
+    def test_allreduce_op_accepts_valid_string(self) -> None:
+        # Strings are coerced to AllReduceOp enum at construction time
+        config = ParallelConfig(allreduce_op="tree")
+        self.assertEqual(config.allreduce_op, AllReduceOp.TREE)
+        self.assertEqual(config.allreduce_op, "tree")  # StrEnum compares to str
 
-    def test_empty_allreduce_op_raises(self) -> None:
-        with self.assertRaises(ConfigurationError) as cm:
-            ParallelConfig(allreduce_op="")
-        self.assertIn("allreduce_op must be a non-empty string", str(cm.exception))
+    def test_allreduce_op_accepts_enum(self) -> None:
+        config = ParallelConfig(allreduce_op=AllReduceOp.BUTTERFLY)
+        self.assertEqual(config.allreduce_op, AllReduceOp.BUTTERFLY)
+
+    def test_invalid_allreduce_op_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            ParallelConfig(allreduce_op="typo")
+
+    def test_invalid_pipeline_schedule_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            ParallelConfig(pipeline_schedule="invalid")
+
+    def test_invalid_optimizer_strategy_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            ParallelConfig(optimizer_strategy="invalid")
+
+    def test_optimizer_strategy_enum(self) -> None:
+        config = ParallelConfig(optimizer_strategy=OptimizerStrategy.ZERO3)
+        self.assertEqual(config.optimizer_strategy, "zero3")
+
+    def test_pipeline_schedule_enum(self) -> None:
+        config = ParallelConfig(pipeline_schedule=PipelineSchedule.GPIPE)
+        self.assertEqual(config.pipeline_schedule, "gpipe")
 
     def test_config_is_frozen(self) -> None:
         config = ParallelConfig(data_parallel=4)

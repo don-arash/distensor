@@ -54,7 +54,19 @@ make sandbox-scenario SCENARIO=user_loop_dp  # User API demo with DP
 make sandbox-scenario SCENARIO=user_loop_3d  # User API demo with 3D
 ```
 
-### Production Services
+### Cloud Control Plane (Docker)
+```bash
+make cloud-up             # Start Postgres, Redis, MinIO, Prometheus
+make cloud-down           # Stop cloud infrastructure
+make cloud-logs           # View logs
+make cloud-db-migrate MSG='description'  # Create new Alembic migration
+make cloud-db-upgrade     # Apply pending migrations
+make cloud-db-downgrade   # Rollback last migration
+make cloud-api            # Run HTTP API server (dev mode, port 8000)
+make cloud-hub            # Run gRPC Hub server (port 50051)
+```
+
+### Production Services (CLI)
 ```bash
 # Start hub server
 distensor-hub --port 50051 --host 0.0.0.0
@@ -65,6 +77,15 @@ python -m distensor.hub.server --port 50051 --no-auth
 distensor-node --hub localhost:50051 --device cuda:0
 # OR
 python -m distensor.node.server --hub localhost:50051 --port 50052
+
+# Start node as system daemon
+distensor-node-daemon --hub localhost:50051
+```
+
+### Documentation (Sphinx)
+```bash
+make docs-build           # Build to docs/_build/html
+make docs-serve           # Build and serve locally (port 8080)
 ```
 
 ## High-Level Architecture
@@ -83,8 +104,7 @@ disTensor uses a **driver-mediated architecture** where the user process orchest
 Central orchestration server managing distributed training:
 - **Registries**: `NodeRegistry` (tracks compute nodes), `JobRegistry` (manages jobs), `TopologyRegistry` (assigns 4D parallelism positions)
 - **gRPC Services**: `MeshService`, `JobService`, `TrainingService`, `CheckpointService`, `SyncService`
-- Currently in-memory (ephemeral state), designed for Redis/etcd persistence in production
-- Single point of failure, needs HA setup for production
+- In-memory registries for standalone mode; hybrid Redis+Postgres registries via `distensor.cloud` for production
 
 #### 2. Node (Compute Layer) - `distensor.node`
 Worker daemon running on compute devices:
@@ -92,12 +112,14 @@ Worker daemon running on compute devices:
 - **P2PService**: Data plane for direct worker-to-worker tensor transfers
 - **ModelShard**: Holds PyTorch module partition and local optimizer
 - **TensorBuffer**: Thread-safe synchronization primitive for cross-service communication
+- **Compute Backends** (`node.compute`): CUDA (multi-GPU, memory fraction control), MPS (Apple Silicon), CPU (MKL optimizations) — auto-detected capabilities and precision support
 
 #### 3. Training Orchestration - `distensor.training`
 - **Trainer**: High-level API (`fit()`, `train_step()`)
 - **PipelineScheduler**: Executes pipeline schedules (GPipe, 1F1B) with TP-aware routing
 - **ShardLoader**: Distributes model shards to workers with TP weight slicing
 - **ExecutionPlan**: Immutable compile-time decisions about algorithms and topology (fail-fast validation)
+- **Algorithm Registries** (`training.algorithms`): Pluggable strategies for optimizer sync (Classic DP, ZeRO 1/2/3), pipeline schedules (GPipe, 1F1B, Interleaved), and communication algorithms (Ring, Tree)
 
 #### 4. Synchronization - `distensor.sync`
 Coordinates 4D parallel communication patterns:
@@ -110,7 +132,7 @@ Coordinates 4D parallel communication patterns:
 #### 5. Neural Network Interface - `distensor.nn`
 - **DistributedModel**: Wrapper around `torch.nn.Module` with sharding configuration
 - **StageMapping**: Defines pipeline stage boundaries using string patterns
-- **TensorParallelSpec**: Defines tensor sharding strategy (row/column/replicate)
+- **ShardingSpec**: Defines tensor sharding strategy (Shard/Replicate per parameter)
 - **Meta Device Support**: Load large models without holding full weights in memory
 
 #### 6. Communication - `distensor.comm`
@@ -121,9 +143,28 @@ Coordinates 4D parallel communication patterns:
 
 #### 7. Mesh Discovery - `distensor.mesh`
 Query available compute resources before committing to training:
-- **Functions**: `query_mesh()`, `check_availability()`, `profile_model()`, `analyze_config_feasibility()`, `estimate_cost()`
+- **Functions**: `query_mesh()`, `check_availability()`, `profile_model()`, `analyze_config_feasibility()`, `estimate_cost()`, `plan_parallelism()`, `plan_and_allocate()`
 - Client-side model profiling (static analysis without execution)
 - 30s cache TTL for mesh info to reduce coordinator load
+
+#### 8. Cloud Control Plane - `distensor.cloud`
+Production infrastructure layer (FastAPI HTTP + persistent storage):
+- **API** (`cloud.api`): FastAPI app with routers for runs, workers, allocations, usage, admin. WebSocket support. Auth via API keys with role-based access (User, Provider, Admin)
+- **Services** (`cloud.services`): AuthService, RunService, AllocationService, WorkerRegistryService, AccountingService, TelemetryService
+- **Database** (`cloud.db`): SQLAlchemy ORM models (User, Provider, Worker, Run, Allocation, LedgerEvent, APIKey) with Alembic migrations. PostgreSQL backend
+- **Registry** (`cloud.registry`): HybridNodeRegistry (Redis for O(1) hot path + Postgres for durable records), PostgresRunRegistry
+- **Cache** (`cloud.cache`): Redis client for heartbeats, leases, pub/sub, indexed worker sets
+- **Observability** (`cloud.observability`): Prometheus metrics, structured JSON logging, OpenTelemetry tracing
+- **gRPC Interceptors** (`cloud.grpc`): AuthInterceptor, MeteringInterceptor
+- **Data flow**: Workers → Hub (gRPC :50051) → Redis/Postgres ← Cloud API (HTTP :8000 reads)
+
+#### 9. Distributed Optimizer - `distensor.optim`
+- **DistributedOptimizer**: Wrapper around PyTorch optimizers for distributed training
+- **ZeRO-3** (`optim.zero3`): Full parameter sharding — AllGather before forward/backward, ReduceScatter gradients, optimizer steps on local shard only
+- **GradientSynchronizer**: DP gradient sync with bucketing and compression
+- **Gradient Clipping**: `clip_grad_norm()`, `clip_grad_value()`, grad health checks
+- **LR Schedulers** (`optim.schedulers`): Cosine annealing, linear warmup, OneCycle, warmup+cosine, StepLR — all with distributed state dict support
+- **State Dict**: Checkpoint/restore for distributed optimizer state
 
 ### Execution Modes
 
@@ -157,28 +198,40 @@ Workers sync directly for low-latency tensor transfers, bypassing hub on critica
 distensor/
 ├── auth/          # Authentication (API keys, gRPC interceptors)
 ├── checkpoint/    # Distributed checkpointing with sharding support
+├── cloud/         # Production cloud control plane (FastAPI, DB, Redis)
+│   ├── api/       # HTTP endpoints and WebSocket handlers
+│   ├── db/        # SQLAlchemy models and Alembic migrations
+│   ├── services/  # Business logic (auth, runs, allocations, accounting, telemetry)
+│   ├── registry/  # Hybrid Redis+Postgres node/run registries
+│   ├── cache/     # Redis client wrapper
+│   ├── grpc/      # Auth and metering interceptors
+│   └── observability/  # Logging, metrics, tracing
 ├── comm/          # Communication layer (gRPC, P2P, transport abstraction)
 ├── core/          # Foundation (config, session, modes, exceptions)
-├── data/          # Data pipeline (loaders, sources, streaming)
-├── graph/         # Model analysis (FX tracing, partitioning)
+├── data/          # Data pipeline (loaders, sources, streaming, prefetching)
+├── graph/         # Model analysis (FX tracing, partitioning, visualization)
 ├── hub/           # Orchestration hub (registries, gRPC services)
 ├── mesh/          # Resource discovery (profiling, feasibility, cost estimation)
 ├── nn/            # Neural network interface (DistributedModel, sharding specs)
 ├── node/          # Compute nodes (workers, services, shards)
-├── optim/         # Distributed optimizer (gradient sync, bucketing)
-├── primitives/    # Low-level collectives (AllReduce, AllGather, etc.)
-├── profiling/     # Performance profiling
+│   └── compute/   # Backends: CUDA, MPS, CPU
+├── optim/         # Distributed optimizer (ZeRO-3, gradient sync, LR schedulers)
+├── primitives/    # Low-level collectives (AllReduce, AllGather, ReduceScatter, etc.)
+├── profiling/     # Performance profiling and analysis
 ├── proto/         # Protocol Buffers (gRPC service definitions)
 ├── results/       # Training results and attribution
 ├── sync/          # Synchronization (TP/PP/DP coordination)
 ├── training/      # Training orchestration (Trainer, PipelineScheduler)
-├── utils/         # Utilities
+│   └── algorithms/  # Pluggable optimizer, pipeline, and comm strategies
+├── utils/         # Utilities (visualization)
 └── weights/       # Weight distribution (large model support)
 
 tests/             # Mirror structure of distensor/
-sandbox/           # Docker-based testing environment
+sandbox/           # Docker-based testing environment (scenarios, harness)
+docker/            # Dockerfiles (API, Hub) and Prometheus config
+docs/              # Sphinx documentation (architecture, modules, runbooks)
+scripts/           # Utilities (proto generation, dev seeding)
 plan/              # Development roadmap and implementation plans
-prod_plan/         # Production deployment architecture
 ```
 
 ## Code Style Guidelines
@@ -224,11 +277,16 @@ prod_plan/         # Production deployment architecture
 - **Language**: Python 3.10+
 - **ML Framework**: PyTorch 2.0+
 - **RPC**: gRPC + Protocol Buffers
+- **HTTP API**: FastAPI + Uvicorn (cloud control plane)
+- **Database**: PostgreSQL (SQLAlchemy ORM, Alembic migrations, asyncpg)
+- **Cache/Pub-Sub**: Redis
+- **Observability**: Prometheus, OpenTelemetry
 - **Testing**: absl-py, pytest
 - **Linting/Formatting**: Ruff (line length 100)
 - **Package Manager**: uv (with uv.lock)
 - **Build System**: Hatchling
-- **Container Orchestration**: Docker Compose (sandbox)
+- **Container Orchestration**: Docker Compose (sandbox + cloud infra)
+- **Documentation**: Sphinx + MyST parser
 - **Tensor Operations**: PyTorch, NumPy, safetensors
 
 ## Common Development Patterns
@@ -241,9 +299,9 @@ Users specify parallelism via `ParallelConfig`:
 from distensor.core import ParallelConfig
 
 config = ParallelConfig(
-    data_parallel_degree=4,    # Number of DP replicas
-    tensor_parallel_degree=2,  # Number of TP shards
-    pipeline_parallel_degree=2 # Number of PP stages
+    data_parallel=4,    # Number of DP replicas
+    tensor_parallel=2,  # Number of TP shards
+    pipeline_parallel=2 # Number of PP stages
 )
 ```
 
@@ -252,7 +310,7 @@ config = ParallelConfig(
 Users provide explicit sharding specifications:
 
 ```python
-from distensor.nn import StageMapping, TensorParallelSpec
+from distensor.nn import ShardingSpec, Shard, Replicate, StageMapping
 
 # Pipeline stages (regex patterns match module names)
 stage_mapping = StageMapping([
@@ -263,26 +321,27 @@ stage_mapping = StageMapping([
 ])
 
 # Tensor parallelism (which dimensions to shard)
-tp_spec = TensorParallelSpec([
-    ("model.layers.*.self_attn.q_proj", "column"),
-    ("model.layers.*.self_attn.o_proj", "row"),
-    ("model.layers.*.mlp.gate_proj", "column"),
-    ("model.layers.*.mlp.down_proj", "row"),
-])
+tp_spec = ShardingSpec({
+    "model.layers.*.self_attn.q_proj.weight": Shard(dim=0),
+    "model.layers.*.self_attn.o_proj.weight": Shard(dim=1),
+    "model.layers.*.mlp.gate_proj.weight": Shard(dim=0),
+    "model.layers.*.mlp.down_proj.weight": Shard(dim=1),
+    "model.layers.*.input_layernorm.weight": Replicate(),
+})
 ```
 
 ### Initialization and Session Management
 
 ```python
-import distensor as dt
+import distensor as ds
 
 # Initialize session with execution mode
-dt.init(mode="production", hub_url="hub.distensor.dev:50051")
+ds.init(mode="production", hub_url="hub.distensor.dev:50051")
 
 # Training code here
 
 # Reset session
-dt.reset()
+ds.reset()
 ```
 
 ### Working with Execution Plans
@@ -307,11 +366,21 @@ When modifying communication code, understand the distinction:
 4. Add client wrapper in `distensor.comm.clients`
 5. Use converters in `distensor.comm.converters` for type translation
 
+### Role-Specific Installation
+
+The project supports targeted installs via extras:
+- `make install-trainer` — Minimal trainer SDK (no extra deps)
+- `make install-worker` — Worker daemon (adds psutil for telemetry)
+- `make install-cloud` — Cloud/hub (adds FastAPI, SQLAlchemy, Redis, Prometheus, OTel)
+- `make install-dev` — Development (adds ruff, pytest, sphinx, mypy)
+- `make install-sandbox` — Sandbox (adds docker)
+
 ## Production Considerations
 
-1. **Hub State**: Currently in-memory (ephemeral), needs Redis/etcd for persistence
-2. **Single Point of Failure**: Hub is singleton, needs HA setup
+1. **Hub State**: In-memory registries for standalone; HybridNodeRegistry (Redis+Postgres) via `distensor.cloud` for production persistence
+2. **Dual Plane Architecture**: Hub (gRPC :50051) is the source of truth for orchestration; Cloud API (HTTP :8000) serves dashboards, SDK, and billing — non-critical path
 3. **TP Latency**: Critical path, requires NVLink/InfiniBand for optimal performance
 4. **Pipeline Bubble**: 1F1B reduces but doesn't eliminate overhead
-5. **Memory Management**: Activations stored during pipeline execution
-6. **Checkpointing**: Regular intervals for recovery
+5. **Memory Management**: Activations stored during pipeline execution; ZeRO-3 available for parameter sharding
+6. **Checkpointing**: Regular intervals for recovery, distributed state dict support
+7. **Auth**: API key-based with role scopes (User, Provider, Admin); gRPC interceptors for metering

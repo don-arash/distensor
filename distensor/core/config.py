@@ -2,10 +2,46 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from enum import Enum
 
 from distensor.core.exceptions import ConfigurationError
+
+if sys.version_info >= (3, 11):
+    from enum import StrEnum
+else:
+
+    class StrEnum(str, Enum):
+        """Backport of StrEnum for Python 3.10."""
+
+
+class AllReduceOp(StrEnum):
+    """Collective algorithm for allreduce operations."""
+
+    RING = "ring"
+    TREE = "tree"
+    BUTTERFLY = "butterfly"
+    DIRECT = "direct"
+    HIERARCHICAL = "hierarchical"
+    RECURSIVE_HALVING_DOUBLING = "recursive_halving_doubling"
+
+
+class PipelineSchedule(StrEnum):
+    """Pipeline schedule algorithm."""
+
+    GPIPE = "gpipe"
+    ONE_F_ONE_B = "1f1b"
+    INTERLEAVED = "interleaved"
+
+
+class OptimizerStrategy(StrEnum):
+    """Optimizer/state distribution strategy."""
+
+    DP = "dp"
+    ZERO1 = "zero1"
+    ZERO2 = "zero2"
+    ZERO3 = "zero3"
 
 
 class InputKeyMode(Enum):
@@ -127,9 +163,12 @@ class ParallelConfig:
         tensor_parallel: Degree of tensor parallelism (default: 1).
         pipeline_parallel: Number of pipeline stages (default: 1).
         sequence_parallel: Sequence dimension parallelism (default: 1).
-        allreduce_op: Collective algorithm for allreduce (default: "ring").
-        pipeline_schedule: Pipeline schedule algorithm ("gpipe", "1f1b", "interleaved").
-        optimizer_strategy: Optimizer/state distribution ("dp", "zero1", "zero2", "zero3").
+        allreduce_op: Collective algorithm for allreduce (default: AllReduceOp.RING).
+            Accepts AllReduceOp enum or string (e.g., "ring", "tree").
+        pipeline_schedule: Pipeline schedule algorithm (default: PipelineSchedule.ONE_F_ONE_B).
+            Accepts PipelineSchedule enum or string (e.g., "gpipe", "1f1b", "interleaved").
+        optimizer_strategy: Optimizer/state distribution (default: OptimizerStrategy.DP).
+            Accepts OptimizerStrategy enum or string (e.g., "dp", "zero1", "zero2", "zero3").
         input_sharding_policy: Policy for sharding dict inputs across DP replicas.
             If None, uses DEFAULT_INPUT_POLICY.
     """
@@ -138,18 +177,13 @@ class ParallelConfig:
     tensor_parallel: int = 1
     pipeline_parallel: int = 1
     sequence_parallel: int = 1
-    allreduce_op: str = "ring"
-    pipeline_schedule: str = "1f1b"
-    optimizer_strategy: str = "dp"
+    allreduce_op: AllReduceOp | str = AllReduceOp.RING
+    pipeline_schedule: PipelineSchedule | str = PipelineSchedule.ONE_F_ONE_B
+    optimizer_strategy: OptimizerStrategy | str = OptimizerStrategy.DP
     input_sharding_policy: InputShardingPolicy | None = None
 
     def __post_init__(self) -> None:
-        """Validate parallelism configuration.
-
-        Note: Algorithm names (allreduce_op, pipeline_schedule, optimizer_strategy)
-        are validated against their registries in the training compiler, not here.
-        This allows the registries to be the single source of truth for valid names.
-        """
+        """Validate parallelism configuration."""
         if self.data_parallel < 1:
             raise ConfigurationError(
                 "data_parallel must be >= 1",
@@ -170,23 +204,12 @@ class ParallelConfig:
                 "sequence_parallel must be >= 1",
                 {"sequence_parallel": self.sequence_parallel},
             )
-        # Algorithm names are validated at compile time via registries.
-        # Basic string type check only.
-        if not isinstance(self.allreduce_op, str) or not self.allreduce_op:
-            raise ConfigurationError(
-                "allreduce_op must be a non-empty string",
-                {"allreduce_op": self.allreduce_op},
-            )
-        if not isinstance(self.pipeline_schedule, str) or not self.pipeline_schedule:
-            raise ConfigurationError(
-                "pipeline_schedule must be a non-empty string",
-                {"pipeline_schedule": self.pipeline_schedule},
-            )
-        if not isinstance(self.optimizer_strategy, str) or not self.optimizer_strategy:
-            raise ConfigurationError(
-                "optimizer_strategy must be a non-empty string",
-                {"optimizer_strategy": self.optimizer_strategy},
-            )
+        # Coerce strings to enums for early validation + IDE discoverability.
+        # StrEnum values compare equal to their string, so downstream code
+        # that does `if config.allreduce_op == "ring"` still works.
+        object.__setattr__(self, "allreduce_op", AllReduceOp(self.allreduce_op))
+        object.__setattr__(self, "pipeline_schedule", PipelineSchedule(self.pipeline_schedule))
+        object.__setattr__(self, "optimizer_strategy", OptimizerStrategy(self.optimizer_strategy))
 
     @property
     def total_workers(self) -> int:
@@ -201,9 +224,9 @@ class ParallelConfig:
             "tensor_parallel": self.tensor_parallel,
             "pipeline_parallel": self.pipeline_parallel,
             "sequence_parallel": self.sequence_parallel,
-            "allreduce_op": self.allreduce_op,
-            "pipeline_schedule": self.pipeline_schedule,
-            "optimizer_strategy": self.optimizer_strategy,
+            "allreduce_op": self.allreduce_op.value,
+            "pipeline_schedule": self.pipeline_schedule.value,
+            "optimizer_strategy": self.optimizer_strategy.value,
             "input_sharding_policy": policy.to_dict(),
         }
 

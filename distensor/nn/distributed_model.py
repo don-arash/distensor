@@ -62,7 +62,7 @@ class DistributedModel:
 
     DistributedModel is the central abstraction for distributed training.
     Users must provide sharding configuration (StageMapping and optionally
-    TensorParallelSpec). The system validates and executes the configuration.
+    ShardingSpec). The system validates and executes the configuration.
 
     Attributes:
         partition_plan: Validated partition plan for execution

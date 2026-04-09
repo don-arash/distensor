@@ -310,6 +310,44 @@ class LossConfig:
         return result
 
     @classmethod
+    def cross_entropy(
+        cls,
+        label_smoothing: float = 0.0,
+        class_weights: list[float] | None = None,
+        ignore_index: int = -100,
+    ) -> LossConfig:
+        """Create CrossEntropyLoss config.
+
+        Args:
+            label_smoothing: Label smoothing factor (0.0 to 1.0).
+            class_weights: Optional per-class weights for imbalanced datasets.
+            ignore_index: Target value to ignore (default -100).
+
+        Returns:
+            LossConfig for cross-entropy loss.
+        """
+        return cls(
+            loss_type="cross_entropy",
+            label_smoothing=label_smoothing,
+            class_weights=class_weights,
+            ignore_index=ignore_index,
+        )
+
+    @classmethod
+    def mse(cls) -> LossConfig:
+        """Create MSELoss config for regression tasks."""
+        return cls(loss_type="mse")
+
+    @classmethod
+    def bce(cls, class_weights: list[float] | None = None) -> LossConfig:
+        """Create BCEWithLogitsLoss config for binary classification.
+
+        Args:
+            class_weights: Optional per-class weights.
+        """
+        return cls(loss_type="bce", class_weights=class_weights)
+
+    @classmethod
     def from_dict(cls, data: dict[str, Any]) -> LossConfig:
         """Create LossConfig from dictionary.
 

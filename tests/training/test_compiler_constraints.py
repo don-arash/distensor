@@ -51,43 +51,34 @@ class TestAlgorithmValidation:
         assert errors == []
 
     def test_invalid_pipeline_schedule(self) -> None:
-        """Invalid pipeline schedule should fail validation."""
-        config = ParallelConfig(
-            data_parallel=2,
-            pipeline_schedule="invalid_schedule",
-            optimizer_strategy="dp",
-            allreduce_op="ring",
-        )
-        errors = _validate_algorithms(config)
-        assert len(errors) == 1
-        assert "pipeline_schedule" in errors[0]
-        assert "not registered" in errors[0]
+        """Invalid pipeline schedule should fail at config creation."""
+        with pytest.raises(ValueError, match="PipelineSchedule"):
+            ParallelConfig(
+                data_parallel=2,
+                pipeline_schedule="invalid_schedule",
+                optimizer_strategy="dp",
+                allreduce_op="ring",
+            )
 
     def test_invalid_optimizer_strategy(self) -> None:
-        """Invalid optimizer strategy should fail validation."""
-        config = ParallelConfig(
-            data_parallel=2,
-            pipeline_schedule="1f1b",
-            optimizer_strategy="invalid_strategy",
-            allreduce_op="ring",
-        )
-        errors = _validate_algorithms(config)
-        assert len(errors) == 1
-        assert "optimizer_strategy" in errors[0]
-        assert "not registered" in errors[0]
+        """Invalid optimizer strategy should fail at config creation."""
+        with pytest.raises(ValueError, match="OptimizerStrategy"):
+            ParallelConfig(
+                data_parallel=2,
+                pipeline_schedule="1f1b",
+                optimizer_strategy="invalid_strategy",
+                allreduce_op="ring",
+            )
 
     def test_invalid_allreduce_op(self) -> None:
-        """Invalid allreduce op should fail validation."""
-        config = ParallelConfig(
-            data_parallel=2,
-            pipeline_schedule="1f1b",
-            optimizer_strategy="dp",
-            allreduce_op="invalid_op",
-        )
-        errors = _validate_algorithms(config)
-        assert len(errors) == 1
-        assert "allreduce_op" in errors[0]
-        assert "not registered" in errors[0]
+        """Invalid allreduce op should fail at config creation."""
+        with pytest.raises(ValueError, match="AllReduceOp"):
+            ParallelConfig(
+                data_parallel=2,
+                pipeline_schedule="1f1b",
+                optimizer_strategy="dp",
+                allreduce_op="invalid_op",
+            )
 
 
 class TestCrossConstraintValidation:

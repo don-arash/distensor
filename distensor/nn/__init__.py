@@ -3,7 +3,7 @@
 This module provides the core abstractions for distributed training:
 - DistributedModel: Main wrapper for PyTorch models
 - StageMapping: Pipeline stage configuration
-- TensorParallelSpec: Tensor parallel sharding specification
+- ShardingSpec: Tensor parallel sharding specification
 - PartitionPlan: Validated execution plan
 - Analysis: Model analysis for optimization
 """

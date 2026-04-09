@@ -5,7 +5,7 @@ disTensor into their own training workflow using all three parallelism strategie
 
 This scenario shows both API styles with the most complex configuration:
 1. High-level API: Using ds.init() and Trainer.run()
-2. Explicit API: Manual train_step() with StageMapping and TensorParallelSpec
+2. Explicit API: Manual train_step() with StageMapping and ShardingSpec
 
 Config: ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
 Workers: 8 (2 DP replicas x 2 TP shards x 2 PP stages)
@@ -123,7 +123,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:
     # Defines which weights are sharded across TP ranks
     # -------------------------------------------------------------------------
     tp_spec = build_tp_spec(model, tp_degree=config.tensor_parallel)
-    logger.info("TensorParallelSpec:")
+    logger.info("ShardingSpec:")
     for name, strategy in tp_spec.specs.items():
         logger.info(f"  {name}: {strategy}")
 

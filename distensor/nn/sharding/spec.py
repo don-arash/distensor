@@ -1,6 +1,6 @@
 """Tensor parallel specifications for distributed models.
 
-TensorParallelSpec defines how model parameters are sharded across
+ShardingSpec defines how model parameters are sharded across
 tensor parallel workers. Required when tensor_parallel > 1.
 """
 
@@ -94,7 +94,7 @@ class ShardingSpec:
         specs: Dict mapping parameter name patterns to shard specifications
 
     Example:
-        >>> spec = TensorParallelSpec(
+        >>> spec = ShardingSpec(
         ...     {
         ...         "layers.*.self_attn.q_proj.weight": Shard(dim=0),
         ...         "layers.*.self_attn.k_proj.weight": Shard(dim=0),
@@ -114,7 +114,7 @@ class ShardingSpec:
         """Validate tensor parallel spec."""
         if not self.specs:
             raise ConfigurationError(
-                "TensorParallelSpec must have at least one spec",
+                "ShardingSpec must have at least one spec",
                 {"num_specs": 0},
             )
 
@@ -128,13 +128,13 @@ class ShardingSpec:
 
     @classmethod
     def from_dict(cls, specs: dict[str, Shard | Replicate]) -> ShardingSpec:
-        """Create TensorParallelSpec from a dict.
+        """Create ShardingSpec from a dict.
 
         Args:
             specs: Dict mapping parameter patterns to Shard/Replicate
 
         Returns:
-            TensorParallelSpec instance
+            ShardingSpec instance
         """
         return cls(specs=specs)
 

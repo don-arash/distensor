@@ -5,7 +5,7 @@ disTensor into their own training workflow using Tensor Parallelism.
 
 This scenario shows both API styles:
 1. High-level API: Using ds.init() and Trainer.run()
-2. Explicit API: Manual train_step() loop with TensorParallelSpec
+2. Explicit API: Manual train_step() loop with ShardingSpec
 
 Config: ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1)
 Workers: 2 (each with half the model weights, sharded on output dimension)
@@ -105,7 +105,7 @@ def run_high_level(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG
     stage_mapping = build_stage_mapping(model, pp_degree=config.pipeline_parallel)
     tp_spec = build_tp_spec(model, tp_degree=config.tensor_parallel)
 
-    logger.info("TensorParallelSpec created:")
+    logger.info("ShardingSpec created:")
     for name, strategy in tp_spec.specs.items():
         logger.info(f"  {name}: {strategy}")
 
@@ -173,7 +173,7 @@ def run_explicit(hub_endpoint: str, checkpoint_dir: str) -> None:  # noqa: ARG00
     """Run TP training using the explicit train_step() API.
 
     Shows how to manually control tensor parallel training with:
-    - Custom TensorParallelSpec configuration
+    - Custom ShardingSpec configuration
     - Step-by-step training with detailed metrics
 
     Args:

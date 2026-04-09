@@ -322,7 +322,7 @@ class SandboxOrchestrator:
         tp_spec = None
         if parallel_config.tensor_parallel > 1:
             tp_spec = build_tp_spec(model, parallel_config.tensor_parallel)
-            logger.info("[TP_SPEC] TensorParallelSpec (coordinator view):")
+            logger.info("[TP_SPEC] ShardingSpec (coordinator view):")
             for pattern, spec in tp_spec.specs.items():
                 logger.info("  - %s -> %s", pattern, spec)
 
