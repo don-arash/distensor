@@ -99,10 +99,12 @@ def ring_reducescatter(
         # IMPORTANT: do NOT mutate chunk() views in-place.
         chunks[recv_idx] = chunks[recv_idx] + received
 
-    # After reduce-scatter, chunk at index (my_rank - (group_size - 1)) % group_size
-    # is my fully reduced local shard. This equals (my_rank + 1) % group_size.
-    # But in the standard ring reduce-scatter, my_rank's final shard is at index my_rank.
-    my_chunk = chunks[my_rank]
+    # After (group_size - 1) steps the fully reduced shard for rank i is at
+    # index (my_rank + 1) % group_size.  In the ring 0->1->2->...->0,
+    # chunk c is first sent by rank c and accumulated through c+1, c+2, ...
+    # until the last accumulation lands at rank (c - 1) % n.  Inverting:
+    # rank i holds the fully reduced chunk (i + 1) % n.
+    my_chunk = chunks[(my_rank + 1) % group_size]
 
     if reduce_op == ReduceOp.AVG:
         my_chunk = my_chunk / group_size

@@ -155,7 +155,10 @@ class TensorBuffer:
             List of tensor chunk bytes.
         """
         with self._lock:
-            return self._allreduce_chunks.pop(sync_id, [])
+            chunks = self._allreduce_chunks.pop(sync_id, [])
+        if chunks:
+            self.cleanup(sync_id)
+        return chunks
 
     def get_allreduce_chunk(self, sync_id: str, timeout: float = 30.0) -> bytes | None:
         """Get a single allreduce chunk, waiting if necessary.
@@ -219,11 +222,42 @@ class TensorBuffer:
             while True:
                 chunks = self._allgather_chunks.get(sync_id, {})
                 if len(chunks) >= expected_ranks:
-                    return self._allgather_chunks.pop(sync_id, {})
+                    result = self._allgather_chunks.pop(sync_id, {})
+                    self.cleanup(sync_id)
+                    return result
                 remaining = deadline - time.time()
                 if remaining <= 0:
                     return None
                 cond.wait(remaining)
+
+    def cleanup(self, sync_id: str) -> None:
+        """Remove condition vars and chunk entries for a given sync_id.
+
+        Should be called after a sync operation completes to prevent unbounded
+        memory growth from accumulated condition variables and chunk buffers.
+
+        Args:
+            sync_id: Sync operation ID to clean up.
+        """
+        with self._lock:
+            # Remove condition variables for all prefixes
+            for prefix in ("act_", "grad_", "ar_", "ag_"):
+                self._conditions.pop(f"{prefix}{sync_id}", None)
+            # Remove any leftover chunk entries
+            self._allreduce_chunks.pop(sync_id, None)
+            self._allgather_chunks.pop(sync_id, None)
+
+    def clear(self) -> None:
+        """Remove all entries from all internal dicts.
+
+        Useful for resetting the buffer between jobs or during shutdown.
+        """
+        with self._lock:
+            self._activations.clear()
+            self._gradients.clear()
+            self._allreduce_chunks.clear()
+            self._allgather_chunks.clear()
+            self._conditions.clear()
 
 
 class Node:

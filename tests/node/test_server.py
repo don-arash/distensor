@@ -2,6 +2,8 @@
 
 import unittest
 
+from absl.testing import absltest
+
 from distensor.comm import P2PConfig, P2PManager
 from distensor.node import Node, NodeConfig, TensorBuffer
 
@@ -55,6 +57,73 @@ class TestTensorBuffer(unittest.TestCase):
         self.assertEqual(chunks[0], b"chunk1")
         self.assertEqual(chunks[1], b"chunk2")
         self.assertEqual(chunks[2], b"chunk3")
+
+
+class TestTensorBufferCleanup(absltest.TestCase):
+    """Tests for TensorBuffer cleanup and clear methods."""
+
+    def test_cleanup_removes_specific_sync_id(self) -> None:
+        """Test cleanup removes entries for a specific sync_id."""
+        buffer = TensorBuffer()
+
+        buffer.store_activation("sync_a", b"act_a")
+        buffer.store_gradient("sync_a", b"grad_a")
+        buffer.store_activation("sync_b", b"act_b")
+
+        # Cleanup sync_a
+        buffer.cleanup("sync_a")
+
+        # sync_b should still be retrievable
+        result = buffer.get_activation("sync_b", timeout=0.1)
+        self.assertEqual(result, b"act_b")
+
+    def test_cleanup_removes_allreduce_chunks(self) -> None:
+        """Test cleanup removes allreduce chunk entries."""
+        buffer = TensorBuffer()
+
+        buffer.add_allreduce_chunk("sync_x", b"chunk1")
+        buffer.add_allreduce_chunk("sync_x", b"chunk2")
+
+        buffer.cleanup("sync_x")
+
+        # Chunks should be gone
+        chunks = buffer.get_allreduce_chunks("sync_x")
+        self.assertEqual(len(chunks), 0)
+
+    def test_cleanup_idempotent(self) -> None:
+        """Test cleanup is safe to call multiple times."""
+        buffer = TensorBuffer()
+        buffer.store_activation("sync_1", b"data")
+
+        buffer.cleanup("sync_1")
+        buffer.cleanup("sync_1")  # Should not raise
+
+    def test_clear_removes_all_entries(self) -> None:
+        """Test clear removes all data from buffer."""
+        buffer = TensorBuffer()
+
+        buffer.store_activation("s1", b"act1")
+        buffer.store_activation("s2", b"act2")
+        buffer.store_gradient("s3", b"grad3")
+        buffer.add_allreduce_chunk("s4", b"chunk")
+
+        buffer.clear()
+
+        self.assertIsNone(buffer.get_activation("s1", timeout=0.1))
+        self.assertIsNone(buffer.get_activation("s2", timeout=0.1))
+        self.assertIsNone(buffer.get_gradient("s3", timeout=0.1))
+        self.assertEqual(len(buffer.get_allreduce_chunks("s4")), 0)
+
+    def test_clear_allows_new_entries(self) -> None:
+        """Test that buffer works normally after clear."""
+        buffer = TensorBuffer()
+
+        buffer.store_activation("old", b"old_data")
+        buffer.clear()
+
+        buffer.store_activation("new", b"new_data")
+        result = buffer.get_activation("new", timeout=0.1)
+        self.assertEqual(result, b"new_data")
 
 
 class TestNode(unittest.TestCase):
