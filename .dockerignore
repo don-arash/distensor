@@ -1,0 +1,61 @@
+# Keep build context tiny. Without this, docker scans .venv, ui/node_modules,
+# .git, and every __pycache__ on every build.
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+.tox/
+
+# Frontend
+ui/node_modules/
+ui/apps/*/dist/
+ui/apps/*/.vite/
+ui/packages/*/dist/
+node_modules/
+
+# Generated proto files (rebuilt inside the image when needed)
+distensor/proto/*_pb2.py
+distensor/proto/*_pb2.pyi
+distensor/proto/*_pb2_grpc.py
+distensor/proto/*_pb2_grpc.pyi
+
+# Build artifacts
+dist/
+build/
+*.tar.gz
+*.whl
+
+# Git / IDE
+.git/
+.gitignore
+.github/
+.vscode/
+.idea/
+.DS_Store
+
+# Local docs builds
+docs/_build/
+
+# Test artifacts
+.cache/
+tests/__pycache__/
+sandbox/__pycache__/
+
+# Local secrets / env
+.env
+.env.local
+.envrc
+
+# Sandbox state from previous runs
+sandbox/state/
+sandbox/.checkpoints/
