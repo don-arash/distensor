@@ -1,0 +1,313 @@
+:root {
+  --bg: #0b0d10;
+  --bg-elev: #14181d;
+  --bg-elev-2: #1c2229;
+  --border: #2a3038;
+  --text: #e6e8eb;
+  --text-dim: #9aa3ad;
+  --accent: #7cc4ff;
+  --accent-strong: #4a9eff;
+  --success: #4ade80;
+  --warn: #facc15;
+  --error: #f87171;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+button {
+  font: inherit;
+  background: var(--bg-elev-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button.primary {
+  background: var(--accent-strong);
+  color: #fff;
+  border-color: var(--accent-strong);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  width: 100%;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  height: 100vh;
+}
+
+.sidebar {
+  background: var(--bg-elev);
+  border-right: 1px solid var(--border);
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sidebar .brand {
+  font-weight: 700;
+  font-size: 16px;
+  margin-bottom: 24px;
+  letter-spacing: 0.5px;
+}
+.sidebar .group {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  margin: 16px 0 4px;
+  letter-spacing: 0.5px;
+}
+.sidebar a {
+  display: block;
+  color: var(--text);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.sidebar a:hover {
+  background: var(--bg-elev-2);
+  text-decoration: none;
+}
+.sidebar a.active {
+  background: var(--bg-elev-2);
+  color: var(--accent);
+}
+.sidebar .footer {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.sidebar .footer button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.main {
+  overflow: auto;
+  padding: 32px 40px;
+}
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 24px;
+}
+h2 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+
+.card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+}
+.metric .label {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.metric .value {
+  font-size: 28px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.metric .sub {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+th {
+  font-weight: 500;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+tbody tr:hover {
+  background: var(--bg-elev-2);
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.badge.idle {
+  background: rgba(74, 222, 128, 0.15);
+  color: var(--success);
+}
+.badge.busy {
+  background: rgba(74, 158, 255, 0.15);
+  color: var(--accent);
+}
+.badge.draining,
+.badge.queued,
+.badge.pending {
+  background: rgba(250, 204, 21, 0.15);
+  color: var(--warn);
+}
+.badge.failed,
+.badge.cancelled {
+  background: rgba(248, 113, 113, 0.15);
+  color: var(--error);
+}
+.badge.completed,
+.badge.running {
+  background: rgba(74, 158, 255, 0.15);
+  color: var(--accent);
+}
+
+.login {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+}
+.login .panel {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px;
+  width: 420px;
+  max-width: 90vw;
+}
+.login h1 {
+  margin: 0 0 8px;
+}
+.login .sub {
+  color: var(--text-dim);
+  margin-bottom: 24px;
+}
+.login .field {
+  margin-bottom: 16px;
+}
+.login .field label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.login .tabs {
+  display: flex;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.login .tabs button {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 10px;
+  color: var(--text-dim);
+}
+.login .tabs button.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.error {
+  color: var(--error);
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
