@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from distensor.cloud.api.deps import init_dependencies, shutdown_dependencies
-from distensor.cloud.api.routers import admin, allocations, runs, usage, workers
+from distensor.cloud.api.routers import admin, allocations, auth, runs, usage, workers
 from distensor.cloud.api.websocket import router as websocket_router
 from distensor.cloud.config import CloudConfig, CloudConfigBuilder
 
@@ -73,6 +73,7 @@ def create_app(config: CloudConfig | None = None) -> FastAPI:
     )
 
     # Include routers
+    app.include_router(auth.router, prefix="/auth", tags=["Auth"])
     app.include_router(runs.router, prefix="/runs", tags=["Runs"])
     app.include_router(workers.router, prefix="/workers", tags=["Workers"])
     app.include_router(allocations.router, prefix="/allocations", tags=["Allocations"])
