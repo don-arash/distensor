@@ -25,7 +25,6 @@ x-worker-build: &worker-build
 x-cloud-env: &cloud-env
   DATABASE_URL: ${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-  OBJECT_STORAGE_URL: ${OBJECT_STORAGE_URL:-http://minio:9000}
   DISTENSOR_ENV: ${DISTENSOR_ENV:-dev}
   DISTENSOR_AUTH_ENABLED: ${DISTENSOR_AUTH_ENABLED:-0}
   DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-}
@@ -50,6 +49,7 @@ services:
       - cloud_net
     environment:
       <<: *cloud-env
+      SERVICE_TYPE: hub
     healthcheck:
       test: ["CMD", "python", "-c", "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)"]
       interval: 5s
@@ -63,7 +63,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    command: ["sh", "-c", "if [ \"${DISTENSOR_AUTH_ENABLED}\" = \"1\" ]; then python -m distensor.hub --port 50051; else python -m distensor.hub --port 50051 --no-auth; fi"]
 
   # ==========================================================================
   # Cloud HTTP API (FastAPI :8000) — same image as hub
@@ -78,6 +77,7 @@ services:
       - cloud_net
     environment:
       <<: *cloud-env
+      SERVICE_TYPE: api
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,7 +85,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    command: ["python", "-m", "distensor.cloud.api.main", "--host", "0.0.0.0", "--port", "8000"]
 
   # ==========================================================================
   # Console (web dashboard) — nginx serving the built SPA, reverse-proxying
@@ -115,11 +114,11 @@ services:
       - cloud_net
     environment:
       <<: *cloud-env
+      SERVICE_TYPE: migrate
     depends_on:
       postgres:
         condition: service_healthy
     restart: "no"
-    command: ["sh", "-c", "cd /app/distensor/cloud/db && alembic upgrade head"]
 
   # ==========================================================================
   # Backing infrastructure
@@ -157,42 +156,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
-  minio:
-    image: minio/minio:latest
-    container_name: distensor-minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-    networks:
-      - cloud_net
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
-
-  minio-setup:
-    image: minio/mc:latest
-    container_name: distensor-minio-setup
-    depends_on:
-      minio:
-        condition: service_healthy
-    networks:
-      - cloud_net
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set minio http://minio:9000 minioadmin minioadmin;
-      mc mb --ignore-existing minio/checkpoints;
-      mc mb --ignore-existing minio/logs;
-      exit 0;
-      "
 
   # ==========================================================================
   # Scenario runner — shares the worker image with worker_*
@@ -380,7 +343,6 @@ services:
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
   sandbox_checkpoints:
 
 networks:

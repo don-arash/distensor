@@ -13,7 +13,6 @@ class CloudConfig:
     Attributes:
         database_url: PostgreSQL connection URL.
         redis_url: Redis connection URL.
-        object_storage_url: S3-compatible object storage URL.
         environment: Deployment environment.
         api_host: HTTP API host address.
         api_port: HTTP API port.
@@ -35,8 +34,6 @@ class CloudConfig:
     # Database connections
     database_url: str = "postgresql://distensor:distensor@localhost:5432/distensor"
     redis_url: str = "redis://localhost:6379/0"
-    object_storage_url: str = "http://localhost:9000"
-
     # Environment
     environment: Literal["dev", "staging", "prod"] = "dev"
 
@@ -55,11 +52,6 @@ class CloudConfig:
     lease_default_ttl_seconds: int = 3600  # 1 hour
     api_key_hash_rounds: int = 12
 
-    # Object storage
-    object_storage_access_key: str = "minioadmin"
-    object_storage_secret_key: str = "minioadmin"
-    checkpoint_bucket: str = "checkpoints"
-    logs_bucket: str = "logs"
 
 
 @dataclass
@@ -152,14 +144,9 @@ class CloudConfigBuilder:
         str_mapping = {
             "DATABASE_URL": "database_url",
             "REDIS_URL": "redis_url",
-            "OBJECT_STORAGE_URL": "object_storage_url",
             "DISTENSOR_ENV": "environment",
             "API_HOST": "api_host",
             "GRPC_HOST": "grpc_host",
-            "OBJECT_STORAGE_ACCESS_KEY": "object_storage_access_key",
-            "OBJECT_STORAGE_SECRET_KEY": "object_storage_secret_key",
-            "CHECKPOINT_BUCKET": "checkpoint_bucket",
-            "LOGS_BUCKET": "logs_bucket",
         }
 
         # Integer environment variables

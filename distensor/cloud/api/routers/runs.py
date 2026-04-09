@@ -29,6 +29,7 @@ async def create_run(
     config = RunConfig(
         total_steps=body.total_steps,
         parallel_config=body.parallel_config,
+        storage=body.storage.model_dump() if body.storage else None,
         metadata=body.metadata,
     )
     run_info = run_svc.create_run(auth.user_id, config)

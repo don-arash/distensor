@@ -32,11 +32,31 @@ class PaginatedResponse(BaseModel):
 # ============================================================================
 
 
+class StorageConfig(BaseModel):
+    """User-provided S3-compatible storage credentials.
+
+    Users bring their own bucket (Cloudflare R2, AWS S3, etc.).
+    Credentials are stored encrypted in run_config and never logged.
+    """
+
+    endpoint_url: str = Field(..., description="S3-compatible endpoint (e.g. https://acct.r2.cloudflarestorage.com)")
+    access_key_id: str
+    secret_access_key: str
+    bucket: str
+    prefix: str = Field(default="", description="Key prefix within the bucket")
+    region: str = Field(default="auto", description="Bucket region (use 'auto' for R2)")
+
+
 class RunCreate(BaseModel):
     """Request to create a run."""
 
     total_steps: int = Field(default=0, ge=0)
     parallel_config: dict | None = None
+    storage: StorageConfig | None = Field(
+        default=None,
+        description="S3-compatible storage for checkpoints and logs. "
+        "If omitted, checkpoints are not persisted to object storage.",
+    )
     metadata: dict | None = None
 
 

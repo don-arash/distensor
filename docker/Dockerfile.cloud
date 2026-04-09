@@ -52,10 +52,17 @@ RUN uv pip install --system --no-cache grpcio-tools mypy-protobuf && \
 
 RUN uv pip install --system --no-deps --no-cache -e .
 
-# Default env (overridable in compose)
+# Default env (overridable in compose / Railway)
 ENV DISTENSOR_AUTH_ENABLED=0
 ENV DISTENSOR_API_KEY=
 
+# SERVICE_TYPE selects which process to run (api | hub | migrate).
+# Set per-service in docker-compose.yml or Railway env vars.
+ENV SERVICE_TYPE=api
+
 EXPOSE 8000 50051 9091
 
-# No CMD here — each service in docker/docker-compose.yml sets its own.
+COPY docker/entrypoint.cloud.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+ENTRYPOINT ["/entrypoint.sh"]

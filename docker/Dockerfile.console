@@ -30,10 +30,23 @@ RUN pnpm --filter console build
 # ---- stage 2: serve -----------------------------------------------------------
 FROM nginx:1.27-alpine
 
-COPY docker/nginx.console.conf /etc/nginx/conf.d/default.conf
+# Template — envsubst resolves API_UPSTREAM and NGINX_PORT at startup.
+COPY docker/nginx.console.conf /etc/nginx/templates/default.conf.template
 COPY --from=builder /ui/apps/console/dist /usr/share/nginx/html
+
+# Defaults: Docker Compose uses api:8000 on port 80.
+# Railway overrides via env vars (API_UPSTREAM, PORT).
+# NGINX_PORT is derived from PORT at runtime (see entrypoint).
+ENV API_UPSTREAM=api:8000
+ENV NGINX_PORT=80
+
+COPY docker/entrypoint.console.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
 EXPOSE 80
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -qO- http://localhost/ >/dev/null 2>&1 || exit 1
+    CMD wget -qO- http://localhost:${NGINX_PORT:-80}/ >/dev/null 2>&1 || exit 1
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

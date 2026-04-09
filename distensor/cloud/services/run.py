@@ -38,6 +38,7 @@ class RunConfig:
     parallel_config: dict | None = None
     required_distensor_version: str = ""
     required_protocol_version: int = 0
+    storage: dict | None = None
     metadata: dict | None = None
 
 
@@ -158,10 +159,25 @@ class RunService:
         """
         user_uuid = uuid.UUID(user_id)
 
+        run_cfg: dict = {}
+        if config.storage:
+            run_cfg["storage"] = config.storage
+
+        # Build checkpoint/logs URIs from user-provided storage config.
+        checkpoint_uri = None
+        logs_uri = None
+        if config.storage:
+            s = config.storage
+            base = f"s3://{s['bucket']}"
+            prefix = f"/{s['prefix']}" if s.get("prefix") else ""
+            checkpoint_uri = f"{base}{prefix}/runs/{{run_id}}/checkpoints"
+            logs_uri = f"{base}{prefix}/runs/{{run_id}}/logs"
+
         run = Run(
             user_id=user_uuid,
             total_steps=config.total_steps,
             parallel_config=config.parallel_config or {},
+            run_config=run_cfg,
             required_distensor_version=config.required_distensor_version,
             required_protocol_version=config.required_protocol_version,
             metadata_=config.metadata or {},
@@ -170,6 +186,12 @@ class RunService:
 
         self._session.add(run)
         self._session.flush()
+
+        # Resolve {run_id} placeholder in storage URIs now that we have the ID.
+        if checkpoint_uri:
+            run.checkpoint_uri = checkpoint_uri.format(run_id=run.id)
+        if logs_uri:
+            run.logs_uri = logs_uri.format(run_id=run.id)
 
         logger.info(f"Created run {run.id} for user {user_id}")
 
