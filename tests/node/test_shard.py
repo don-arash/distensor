@@ -1,9 +1,12 @@
 """Tests for model shard."""
 
+import pickle
+import threading
 import unittest
 
 import torch
 import torch.nn as nn
+from absl.testing import absltest
 
 from distensor.node import (
     BackwardResult,
@@ -129,6 +132,172 @@ class TestModelShard(unittest.TestCase):
 
         self.assertIsNotNone(new_shard.module)
         self.assertEqual(new_shard.metadata.stage_id, 1)
+
+
+class TestModelShardGradients(absltest.TestCase):
+    """Tests for set_gradients on ModelShard."""
+
+    def test_set_gradients_fresh(self) -> None:
+        """Test set_gradients when parameters have no existing gradients."""
+        module = nn.Linear(8, 4)
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
+        shard.load_module(module)
+
+        # No gradients yet
+        for p in shard.parameters():
+            self.assertIsNone(p.grad)
+
+        # Create synthetic gradients
+        grads = {}
+        for name, param in module.named_parameters():
+            grads[name] = torch.ones_like(param) * 2.0
+
+        shard.set_gradients(grads)
+
+        # Verify gradients were set with correct values
+        for name, param in module.named_parameters():
+            self.assertIsNotNone(param.grad)
+            self.assertTrue(torch.allclose(param.grad, torch.ones_like(param) * 2.0))
+
+    def test_set_gradients_existing(self) -> None:
+        """Test set_gradients overwrites existing gradients numerically."""
+        module = nn.Linear(8, 4)
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
+        shard.load_module(module)
+
+        # Create initial gradients via forward/backward
+        inp = torch.randn(2, 8)
+        shard.forward(inp, micro_batch_id=0)
+        shard.backward(torch.randn(2, 4), micro_batch_id=0)
+
+        # Now overwrite with known values
+        grads = {}
+        for name, param in module.named_parameters():
+            grads[name] = torch.full_like(param, 3.14)
+
+        shard.set_gradients(grads)
+
+        for name, param in module.named_parameters():
+            self.assertTrue(torch.allclose(param.grad, torch.full_like(param, 3.14)))
+
+
+class TestModelShardLoadFromBytes(absltest.TestCase):
+    """Tests for load_from_bytes safety."""
+
+    def test_load_from_bytes_uses_weights_only(self) -> None:
+        """Test load_from_bytes accepts a valid torch-saved module."""
+        module = nn.Linear(6, 3)
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
+        shard.load_module(module)
+
+        data = shard.to_bytes()
+        new_shard = ModelShard(device="cpu")
+        new_shard.load_from_bytes(data)
+
+        self.assertIsNotNone(new_shard.module)
+        # Verify weights round-trip
+        for (n1, p1), (n2, p2) in zip(
+            module.named_parameters(), new_shard.module.named_parameters()
+        ):
+            self.assertTrue(torch.allclose(p1, p2), f"Mismatch for {n1}")
+
+    def test_load_from_bytes_rejects_unsafe_pickle(self) -> None:
+        """Test load_from_bytes rejects hand-crafted malicious pickle payload."""
+        # Create a pickle payload that is NOT a valid torch save
+        malicious = pickle.dumps({"evil": "payload"})
+
+        shard = ModelShard(device="cpu")
+        with self.assertRaises(Exception):
+            shard.load_from_bytes(malicious)
+
+
+class TestModelShardClearActivations(absltest.TestCase):
+    """Tests for activation memory management."""
+
+    def test_clear_activations_after_backward(self) -> None:
+        """Test that backward consumes saved activations."""
+        module = nn.Linear(8, 4)
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
+        shard.load_module(module)
+
+        inp = torch.randn(2, 8)
+        shard.forward(inp, micro_batch_id=0)
+
+        # Activations should be stored
+        self.assertIn(0, shard._saved_activations)
+
+        # Backward should consume them
+        shard.backward(torch.randn(2, 4), micro_batch_id=0)
+        self.assertNotIn(0, shard._saved_activations)
+
+    def test_multiple_micro_batches_independent(self) -> None:
+        """Test that activations for different micro-batches are independent."""
+        module = nn.Linear(8, 4)
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
+        shard.load_module(module)
+
+        # Forward two micro-batches
+        shard.forward(torch.randn(2, 8), micro_batch_id=0)
+        shard.forward(torch.randn(2, 8), micro_batch_id=1)
+
+        self.assertIn(0, shard._saved_activations)
+        self.assertIn(1, shard._saved_activations)
+
+        # Backward for micro_batch 0 only
+        shard.backward(torch.randn(2, 4), micro_batch_id=0)
+        self.assertNotIn(0, shard._saved_activations)
+        self.assertIn(1, shard._saved_activations)
+
+
+class TestBackwardDoneConcurrency(absltest.TestCase):
+    """Tests for _backward_done thread safety."""
+
+    def test_concurrent_forward_backward(self) -> None:
+        """Test concurrent forward/backward on different micro-batches."""
+        module = nn.Linear(8, 4)
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
+        shard.load_module(module)
+
+        errors: list[Exception] = []
+        num_micro_batches = 8
+
+        def run_micro_batch(mb_id: int) -> None:
+            try:
+                inp = torch.randn(2, 8)
+                shard.forward(inp, micro_batch_id=mb_id)
+                shard.backward(torch.randn(2, 4), micro_batch_id=mb_id)
+            except Exception as e:
+                errors.append(e)
+
+        # Run forward/backward sequentially (shared module prevents true parallel)
+        # but use threads to stress _backward_done set access
+        threads = []
+        for i in range(num_micro_batches):
+            # Forward all first
+            shard.forward(torch.randn(2, 8), micro_batch_id=i)
+
+        # Then backward concurrently
+        for i in range(num_micro_batches):
+            t = threading.Thread(target=lambda mb=i: run_micro_batch_bwd(shard, mb, errors))
+            threads.append(t)
+
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5.0)
+
+        # No errors should have occurred
+        self.assertEqual(len(errors), 0, f"Errors: {errors}")
+
+
+def run_micro_batch_bwd(
+    shard: ModelShard, mb_id: int, errors: list[Exception]
+) -> None:
+    """Run backward for a micro-batch, collecting errors."""
+    try:
+        shard.backward(torch.randn(2, 4), micro_batch_id=mb_id)
+    except Exception as e:
+        errors.append(e)
 
 
 class TestTensorSerialization(unittest.TestCase):

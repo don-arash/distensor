@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -144,6 +145,7 @@ class ModelShard:
         self._saved_activations: dict[int, Tensor] = {}  # micro_batch_id -> input
         self._saved_outputs: dict[int, Tensor] = {}  # micro_batch_id -> output
         self._backward_done: set[int] = set()  # micro_batch_ids where backward was done in loss
+        self._backward_done_lock = threading.Lock()
 
     @property
     def module(self) -> nn.Module | None:
@@ -171,21 +173,23 @@ class ModelShard:
             data: Serialized state dict bytes.
         """
         buffer = io.BytesIO(data)
-        payload = torch.load(buffer, map_location=self._device, weights_only=False)
+        payload = torch.load(buffer, map_location=self._device, weights_only=True)
 
-        if isinstance(payload, nn.Module):
-            # Direct module serialization
-            self._module = payload.to(self._device)
-        elif isinstance(payload, dict):
+        if isinstance(payload, dict):
             if "state_dict" in payload:
                 # Our format
                 state_dict = payload["state_dict"]
                 module_class = payload.get("module_class")
                 module_config = payload.get("module_config", {})
+                layer_specs = payload.get("layer_specs")
 
                 # Reconstruct module if we have class info
                 if module_class is not None and self._module is None:
                     self._module = _reconstruct_module(module_class, module_config)
+
+                # Reconstruct Sequential from layer specs
+                if self._module is None and layer_specs is not None:
+                    self._module = _reconstruct_sequential(layer_specs)
 
                 if self._module is not None:
                     self._module.load_state_dict(state_dict)
@@ -202,9 +206,6 @@ class ModelShard:
                     self.metadata.is_last_stage = meta.get(
                         "is_last_stage", self.metadata.is_last_stage
                     )
-            elif "_module" in payload:
-                # Alternative format with _module key
-                self._module = payload["_module"].to(self._device)
             elif self._module is not None:
                 # Legacy format: just state dict
                 self._module.load_state_dict(payload)
@@ -589,10 +590,11 @@ class ModelShard:
         if self._module is None:
             return b""
 
-        payload = {
+        module_config = _extract_module_config(self._module)
+        payload: dict[str, Any] = {
             "state_dict": self._module.state_dict(),
             "module_class": self._module.__class__.__name__,
-            "module_config": _extract_module_config(self._module),
+            "module_config": module_config,
             "metadata": {
                 "stage_id": self.metadata.stage_id,
                 "layer_names": self.metadata.layer_names,
@@ -602,6 +604,10 @@ class ModelShard:
                 "is_last_stage": self.metadata.is_last_stage,
             },
         }
+
+        # Include layer_specs for Sequential reconstruction with weights_only=True
+        if "layer_specs" in module_config:
+            payload["layer_specs"] = module_config["layer_specs"]
 
         buffer = io.BytesIO()
         torch.save(payload, buffer)
@@ -775,6 +781,8 @@ class ModelShard:
         if self.metadata.is_last_stage and labels is not None:
             loss = self._compute_loss(output, labels, micro_batch_id, loss_config)
 
+        self._check_activation_capacity()
+
         return ForwardResult(
             output=output.detach(),
             loss=loss,
@@ -814,7 +822,8 @@ class ModelShard:
         loss_tensor.backward()
 
         # Mark that backward was done for this micro-batch (so backward() skips redundant call)
-        self._backward_done.add(micro_batch_id)
+        with self._backward_done_lock:
+            self._backward_done.add(micro_batch_id)
 
         return float(loss_tensor.item())
 
@@ -836,9 +845,10 @@ class ModelShard:
             raise RuntimeError("No module loaded")
 
         # Check if backward was already done during loss computation
-        backward_already_done = micro_batch_id in self._backward_done
-        if backward_already_done:
-            self._backward_done.discard(micro_batch_id)
+        with self._backward_done_lock:
+            backward_already_done = micro_batch_id in self._backward_done
+            if backward_already_done:
+                self._backward_done.discard(micro_batch_id)
 
         # Get saved tensors
         output = self._saved_outputs.pop(micro_batch_id, None)
@@ -904,6 +914,28 @@ class ModelShard:
         if self._module is not None:
             self._module.zero_grad()
 
+    def clear_activations(self) -> None:
+        """Clear saved activations, outputs, and backward-done flags."""
+        self._saved_activations.clear()
+        self._saved_outputs.clear()
+        with self._backward_done_lock:
+            self._backward_done.clear()
+
+    def _check_activation_capacity(self, max_saved: int = 64) -> None:
+        """Warn if saved activations exceed expected capacity.
+
+        Args:
+            max_saved: Maximum number of saved activations before warning.
+        """
+        count = len(self._saved_activations)
+        if count > max_saved:
+            logger.warning(
+                "Activation storage has %d entries (max expected %d). "
+                "Possible memory leak — call clear_activations() between steps.",
+                count,
+                max_saved,
+            )
+
     def parameters(self) -> list[nn.Parameter]:
         """Get all parameters."""
         if self._module is None:
@@ -927,7 +959,7 @@ class ModelShard:
                     if param.grad is None:
                         param.grad = gradients[name].to(self._device)
                     else:
-                        param.grad.copy_(gradients[name])
+                        param.grad.copy_(gradients[name].to(self._device))
 
     def state_dict(self) -> dict[str, Any]:
         """Get state dict."""
@@ -995,8 +1027,47 @@ def _extract_module_config(module: nn.Module) -> dict[str, Any]:
         config["embedding_dim"] = module.embedding_dim
     elif isinstance(module, nn.Sequential):
         config["is_sequential"] = True
+        layer_specs = []
+        for name, child in module.named_children():
+            spec: dict[str, Any] = {"name": name, "type": child.__class__.__name__}
+            if isinstance(child, nn.Linear):
+                spec["in_features"] = child.in_features
+                spec["out_features"] = child.out_features
+                spec["bias"] = child.bias is not None
+            elif isinstance(child, nn.Embedding):
+                spec["num_embeddings"] = child.num_embeddings
+                spec["embedding_dim"] = child.embedding_dim
+            layer_specs.append(spec)
+        config["layer_specs"] = layer_specs
 
     return config
+
+
+def _reconstruct_sequential(layer_specs: list[dict[str, Any]]) -> nn.Module | None:
+    """Reconstruct a Sequential module from layer specifications.
+
+    Args:
+        layer_specs: List of dicts describing each layer (name, type, params).
+
+    Returns:
+        Reconstructed Sequential module or None if unsupported layer found.
+    """
+    from collections import OrderedDict
+
+    layers: OrderedDict[str, nn.Module] = OrderedDict()
+    for spec in layer_specs:
+        name = spec["name"]
+        layer_type = spec.get("type", "")
+        if layer_type == "Linear":
+            layers[name] = nn.Linear(
+                spec["in_features"], spec["out_features"], bias=spec.get("bias", True)
+            )
+        elif layer_type == "Embedding":
+            layers[name] = nn.Embedding(spec["num_embeddings"], spec["embedding_dim"])
+        else:
+            logger.warning("Unsupported layer type %s in layer_specs", layer_type)
+            return None
+    return nn.Sequential(layers)
 
 
 def _reconstruct_module(class_name: str, config: dict[str, Any]) -> nn.Module | None:
