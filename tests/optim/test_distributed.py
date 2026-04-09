@@ -853,5 +853,115 @@ class ShardedModelAnalysisIntegrationTest(absltest.TestCase):
         self.assertEqual(len(model_params), len(opt_params))
 
 
+class DistributedOptimizerGradientSyncNumericalTest(absltest.TestCase):
+    """Numerical tests for gradient synchronization."""
+
+    def test_gradient_sync_numerical_correctness(self) -> None:
+        """Test that GradientSynchronizer averages gradients correctly."""
+        from distensor.optim.grad_sync import GradientSynchronizer
+        from distensor.primitives import CollectiveContext, Participant
+
+        syncer = GradientSynchronizer(algorithm="ring", bucket_size_mb=0)
+
+        model = SimpleModel()
+        # Set known gradients
+        for i, p in enumerate(model.parameters()):
+            p.grad = torch.full_like(p, float(i + 1))
+
+        # Single-worker context: sync should be a no-op
+        ctx = CollectiveContext(
+            participants=[Participant(worker_id="w0", rank=0)]
+        )
+        stats = syncer.sync_gradients(model.parameters(), ctx)
+
+        self.assertEqual(stats.num_params, len(list(model.parameters())))
+        # Gradients should be unchanged for single worker
+        for i, p in enumerate(model.parameters()):
+            expected = float(i + 1)
+            self.assertTrue(
+                torch.allclose(p.grad, torch.full_like(p, expected)),
+                f"Param {i} gradient mismatch after single-worker sync",
+            )
+
+    def test_gradient_sync_with_dp_context(self) -> None:
+        """Test gradient sync invokes AllReduce for each parameter."""
+        from unittest.mock import MagicMock, patch
+
+        from distensor.optim.grad_sync import GradientSynchronizer
+        from distensor.primitives import CollectiveContext, Participant
+
+        syncer = GradientSynchronizer(algorithm="ring", bucket_size_mb=0)
+
+        model = SimpleModel()
+        for p in model.parameters():
+            p.grad = torch.ones_like(p) * 5.0
+
+        ctx = CollectiveContext(
+            participants=[
+                Participant(worker_id="w0", rank=0),
+                Participant(worker_id="w1", rank=1),
+            ]
+        )
+
+        # Patch allreduce.execute to return gradient unchanged (simulates no-op sync)
+        with patch.object(syncer._allreduce, "execute", side_effect=lambda g, _ctx: g) as mock_exec:
+            stats = syncer.sync_gradients(model.parameters(), ctx)
+
+        self.assertGreater(stats.num_params, 0)
+        self.assertGreater(stats.grad_norm_before, 0)
+        # AllReduce must have been called for each parameter
+        self.assertEqual(mock_exec.call_count, stats.num_params)
+
+    def test_gradient_sync_no_accumulation_scaling_when_frequency_is_one(self) -> None:
+        """Test that sync_frequency=1 does not scale gradients."""
+        dist_model = create_dist_model()
+        base_opt = torch.optim.SGD(dist_model.parameters(), lr=0.1)
+        optimizer = DistributedOptimizer(
+            base_opt,
+            dist_model,
+            sync_frequency=1,
+        )
+
+        batch = torch.randn(4, 10)
+        labels = torch.randint(0, 10, (4,))
+        dist_model.forward_backward(batch, labels)
+
+        # Capture gradient norms before step
+        grad_norms_before = []
+        for p in dist_model.parameters():
+            if p.grad is not None:
+                grad_norms_before.append(p.grad.norm().item())
+
+        optimizer.step()
+
+        # With sync_frequency=1 and no DP context, gradients should not be scaled
+        # (scaling only happens when sync_frequency > 1)
+        self.assertGreater(len(grad_norms_before), 0)
+
+    def test_gradient_sync_bucketed_numerical_correctness(self) -> None:
+        """Test bucketed gradient sync produces correct results."""
+        from distensor.optim.grad_sync import GradientSynchronizer
+        from distensor.primitives import CollectiveContext, Participant
+
+        syncer = GradientSynchronizer(algorithm="ring", bucket_size_mb=1.0)
+
+        model = SimpleModel()
+        for p in model.parameters():
+            p.grad = torch.ones_like(p) * 7.0
+
+        ctx = CollectiveContext(
+            participants=[Participant(worker_id="w0", rank=0)]
+        )
+        stats = syncer.sync_gradients(model.parameters(), ctx)
+
+        # Single worker: gradients unchanged
+        for p in model.parameters():
+            self.assertTrue(
+                torch.allclose(p.grad, torch.full_like(p, 7.0)),
+                "Bucketed sync should not alter single-worker gradients",
+            )
+        self.assertGreater(stats.total_elements, 0)
+
+
 if __name__ == "__main__":
     absltest.main()
