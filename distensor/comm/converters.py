@@ -10,7 +10,7 @@ from distensor.core.config import (
     ParallelConfig,
     Requirements,
 )
-from distensor.core.exceptions import DisTensorError
+from distensor.core.exceptions import CommunicationError, DisTensorError
 
 if TYPE_CHECKING:
     from distensor.mesh.types import (
@@ -129,13 +129,19 @@ def parallel_config_to_proto(cfg: ParallelConfig) -> "config_pb2.ParallelConfig"
 
 def parallel_config_from_proto(pb: "config_pb2.ParallelConfig") -> ParallelConfig:
     """Convert protobuf message to ParallelConfig dataclass."""
-    return ParallelConfig(
-        data_parallel=pb.data_parallel or 1,
-        tensor_parallel=pb.tensor_parallel or 1,
-        pipeline_parallel=pb.pipeline_parallel or 1,
-        sequence_parallel=pb.sequence_parallel or 1,
-        allreduce_op=pb.allreduce_op or "ring",
-    )
+    try:
+        return ParallelConfig(
+            data_parallel=pb.data_parallel or 1,
+            tensor_parallel=pb.tensor_parallel or 1,
+            pipeline_parallel=pb.pipeline_parallel or 1,
+            sequence_parallel=pb.sequence_parallel or 1,
+            allreduce_op=pb.allreduce_op or "ring",
+        )
+    except (AttributeError, ValueError, KeyError) as e:
+        raise CommunicationError(
+            f"Failed to convert ParallelConfig from proto: {e}",
+            {"proto_type": type(pb).__name__},
+        ) from e
 
 
 def requirements_to_proto(req: Requirements) -> "mesh_pb2.Requirements":
@@ -152,12 +158,18 @@ def requirements_to_proto(req: Requirements) -> "mesh_pb2.Requirements":
 
 def requirements_from_proto(pb: "mesh_pb2.Requirements") -> Requirements:
     """Convert protobuf message to Requirements dataclass."""
-    return Requirements(
-        min_gpu_memory_gb=pb.min_gpu_memory_gb if pb.min_gpu_memory_gb > 0 else None,
-        gpu_types=list(pb.gpu_types) if pb.gpu_types else None,
-        regions=list(pb.regions) if pb.regions else None,
-        max_workers=pb.max_workers if pb.max_workers > 0 else None,
-    )
+    try:
+        return Requirements(
+            min_gpu_memory_gb=pb.min_gpu_memory_gb if pb.min_gpu_memory_gb > 0 else None,
+            gpu_types=list(pb.gpu_types) if pb.gpu_types else None,
+            regions=list(pb.regions) if pb.regions else None,
+            max_workers=pb.max_workers if pb.max_workers > 0 else None,
+        )
+    except (AttributeError, ValueError, KeyError) as e:
+        raise CommunicationError(
+            f"Failed to convert Requirements from proto: {e}",
+            {"proto_type": type(pb).__name__},
+        ) from e
 
 
 def job_config_to_proto(cfg: JobConfig) -> "config_pb2.JobConfig":
@@ -173,11 +185,17 @@ def job_config_to_proto(cfg: JobConfig) -> "config_pb2.JobConfig":
 
 def job_config_from_proto(pb: "config_pb2.JobConfig") -> JobConfig:
     """Convert protobuf message to JobConfig dataclass."""
-    return JobConfig(
-        timeout_hours=pb.timeout_hours or 24.0,
-        packages=list(pb.packages),
-        environment=dict(pb.environment),
-    )
+    try:
+        return JobConfig(
+            timeout_hours=pb.timeout_hours or 24.0,
+            packages=list(pb.packages),
+            environment=dict(pb.environment),
+        )
+    except (AttributeError, ValueError, KeyError) as e:
+        raise CommunicationError(
+            f"Failed to convert JobConfig from proto: {e}",
+            {"proto_type": type(pb).__name__},
+        ) from e
 
 
 def error_to_proto(err: DisTensorError) -> "common_pb2.Error":
@@ -830,32 +848,38 @@ def sync_event_from_proto(pb: "sync_pb2.SyncEvent") -> SyncEvent:
     Returns:
         Domain SyncEvent
     """
-    # Convert timestamp
-    timestamp = datetime.fromtimestamp(pb.timestamp.seconds + pb.timestamp.nanos / 1e9)
+    try:
+        # Convert timestamp
+        timestamp = datetime.fromtimestamp(pb.timestamp.seconds + pb.timestamp.nanos / 1e9)
 
-    # Convert duration (seconds/nanos to ms)
-    duration_ms = pb.duration.seconds * 1000 + pb.duration.nanos / 1e6
+        # Convert duration (seconds/nanos to ms)
+        duration_ms = pb.duration.seconds * 1000 + pb.duration.nanos / 1e6
 
-    return SyncEvent(
-        timestamp=timestamp,
-        event_type=sync_event_type_from_proto(pb.event_type),
-        worker_id=pb.worker_id,
-        tensor_size_bytes=pb.tensor_size_bytes,
-        duration_ms=duration_ms,
-        participants=list(pb.participants),
-        sync_id=pb.sync_id,
-        phase=sync_phase_from_proto(pb.phase),
-        micro_batch_id=pb.micro_batch_id,
-        source_worker=pb.source_worker or None,
-        target_worker=pb.target_worker or None,
-        source_position=worker_position_from_proto(pb.source_position)
-        if pb.HasField("source_position")
-        else None,
-        target_position=worker_position_from_proto(pb.target_position)
-        if pb.HasField("target_position")
-        else None,
-        operation_desc=pb.operation_desc,
-    )
+        return SyncEvent(
+            timestamp=timestamp,
+            event_type=sync_event_type_from_proto(pb.event_type),
+            worker_id=pb.worker_id,
+            tensor_size_bytes=pb.tensor_size_bytes,
+            duration_ms=duration_ms,
+            participants=list(pb.participants),
+            sync_id=pb.sync_id,
+            phase=sync_phase_from_proto(pb.phase),
+            micro_batch_id=pb.micro_batch_id,
+            source_worker=pb.source_worker or None,
+            target_worker=pb.target_worker or None,
+            source_position=worker_position_from_proto(pb.source_position)
+            if pb.HasField("source_position")
+            else None,
+            target_position=worker_position_from_proto(pb.target_position)
+            if pb.HasField("target_position")
+            else None,
+            operation_desc=pb.operation_desc,
+        )
+    except (AttributeError, ValueError, KeyError) as e:
+        raise CommunicationError(
+            f"Failed to convert SyncEvent from proto: {e}",
+            {"proto_type": type(pb).__name__},
+        ) from e
 
 
 # --- TPSyncConfig converters ---

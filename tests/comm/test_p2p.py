@@ -199,5 +199,80 @@ class PeerConnectionTest(absltest.TestCase):
         manager.close_all()
 
 
+class PeerConnectionConcurrencyTest(absltest.TestCase):
+    """Tests for concurrent close() during send()/receive()."""
+
+    def _make_socketpair(self) -> tuple[socket.socket, socket.socket]:
+        """Create a connected TCP socket pair with timeouts."""
+        server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server_sock.bind(("127.0.0.1", 0))
+        server_sock.listen(1)
+        port = server_sock.getsockname()[1]
+
+        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        client.connect(("127.0.0.1", port))
+        peer, _ = server_sock.accept()
+        server_sock.close()
+
+        client.settimeout(2.0)
+        peer.settimeout(2.0)
+        return client, peer
+
+    def test_concurrent_close_during_receive(self) -> None:
+        """close() during a blocking receive() raises CommunicationError, not OSError."""
+        client, peer = self._make_socketpair()
+
+        conn = PeerConnection(
+            peer_id="test",
+            connection_type=ConnectionType.DIRECT_TCP,
+            sock=client,
+            local_addr=client.getsockname(),
+            remote_addr=client.getpeername(),
+        )
+
+        error = [None]
+
+        def receive_thread() -> None:
+            try:
+                conn.receive(common_pb2.VersionHeader)
+            except CommunicationError as e:
+                error[0] = e
+            except Exception as e:
+                error[0] = e
+
+        t = threading.Thread(target=receive_thread)
+        t.start()
+
+        threading.Event().wait(0.1)
+        conn.close()
+
+        t.join(timeout=5.0)
+        self.assertFalse(t.is_alive(), "receive thread did not exit")
+        self.assertIsInstance(error[0], CommunicationError)
+
+        peer.close()
+
+    def test_send_after_close_raises_communication_error(self) -> None:
+        """send() on a closed connection raises CommunicationError, not OSError."""
+        client, peer = self._make_socketpair()
+
+        conn = PeerConnection(
+            peer_id="test",
+            connection_type=ConnectionType.DIRECT_TCP,
+            sock=client,
+            local_addr=client.getsockname(),
+            remote_addr=client.getpeername(),
+        )
+
+        conn.close()
+
+        msg = common_pb2.VersionHeader(protocol_version=1)
+        with self.assertRaises(CommunicationError):
+            conn.send(msg)
+
+        peer.close()
+
+
 if __name__ == "__main__":
     absltest.main()

@@ -173,5 +173,86 @@ class ErrorConverterTest(absltest.TestCase):
         self.assertEqual(restored.message, "generic error")
 
 
+class MalformedProtoConverterTest(absltest.TestCase):
+    """Tests for converter behavior with malformed or edge-case proto messages."""
+
+    def test_error_from_proto_unknown_code_falls_back(self) -> None:
+        """Test error_from_proto with an unrecognized code falls back to DisTensorError."""
+        from distensor.proto import common_pb2
+
+        proto = common_pb2.Error(
+            code=common_pb2.ERROR_CODE_INTERNAL,  # Not in code_map
+            message="unknown failure",
+        )
+        err = error_from_proto(proto)
+        self.assertIsInstance(err, DisTensorError)
+        self.assertEqual(err.message, "unknown failure")
+
+    def test_error_from_proto_empty_message(self) -> None:
+        """Test error_from_proto with empty message string."""
+        from distensor.proto import common_pb2
+
+        proto = common_pb2.Error(
+            code=common_pb2.ERROR_CODE_CONFIGURATION,
+            message="",
+        )
+        err = error_from_proto(proto)
+        self.assertIsInstance(err, ConfigurationError)
+        self.assertEqual(err.message, "")
+
+    def test_error_from_proto_with_details(self) -> None:
+        """Test error_from_proto preserves details map."""
+        from distensor.proto import common_pb2
+
+        proto = common_pb2.Error(
+            code=common_pb2.ERROR_CODE_VALIDATION,
+            message="bad input",
+            details={"field": "name", "reason": "too long"},
+        )
+        err = error_from_proto(proto)
+        self.assertIsInstance(err, ValidationError)
+        self.assertEqual(err.details["field"], "name")
+        self.assertEqual(err.details["reason"], "too long")
+
+    def test_parallel_config_from_proto_zero_values(self) -> None:
+        """Test parallel config converter defaults zero values to 1 (zero degree is invalid)."""
+        from distensor.proto import config_pb2
+
+        proto = config_pb2.ParallelConfig(
+            data_parallel=0,
+            tensor_parallel=0,
+            pipeline_parallel=0,
+            sequence_parallel=0,
+            allreduce_op="",
+        )
+        restored = parallel_config_from_proto(proto)
+        # Converter coerces 0 → 1 as a safety default; zero degree is never valid.
+        self.assertEqual(restored.data_parallel, 1)
+        self.assertEqual(restored.tensor_parallel, 1)
+
+    def test_requirements_from_proto_partial_fields(self) -> None:
+        """Test requirements converter with only some fields set."""
+        from distensor.proto import config_pb2
+
+        proto = requirements_to_proto(
+            Requirements(min_gpu_memory_gb=16.0)
+        )
+        restored = requirements_from_proto(proto)
+        self.assertEqual(restored.min_gpu_memory_gb, 16.0)
+        self.assertIsNone(restored.gpu_types)
+
+    def test_error_roundtrip_preserves_details_with_special_chars(self) -> None:
+        """Test error roundtrip with special characters in details."""
+        original = ConfigurationError(
+            "config error",
+            {"path": "/tmp/foo bar", "msg": 'contains "quotes"'},
+        )
+        proto = error_to_proto(original)
+        restored = error_from_proto(proto)
+
+        self.assertEqual(restored.details["path"], "/tmp/foo bar")
+        self.assertEqual(restored.details["msg"], 'contains "quotes"')
+
+
 if __name__ == "__main__":
     absltest.main()

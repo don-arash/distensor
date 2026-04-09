@@ -50,27 +50,41 @@ class PeerConnection:
                 raise CommunicationError("Connection closed", {"peer_id": self.peer_id})
             data = message.SerializeToString()
             length = struct.pack(">I", len(data))
-            self.sock.sendall(length + data)
+            try:
+                self.sock.sendall(length + data)
+            except OSError:
+                if self._closed:
+                    raise CommunicationError("Connection closed", {"peer_id": self.peer_id})
+                raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
 
     def receive(self, message_type: type[Message]) -> Message:
         with self._lock:
             if self._closed:
                 raise CommunicationError("Connection closed", {"peer_id": self.peer_id})
 
-        length_bytes = b""
-        while len(length_bytes) < 4:
-            chunk = self.sock.recv(4 - len(length_bytes))
-            if not chunk:
-                raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
-            length_bytes += chunk
-        length = struct.unpack(">I", length_bytes)[0]
+        try:
+            length_bytes = b""
+            while len(length_bytes) < 4:
+                chunk = self.sock.recv(4 - len(length_bytes))
+                if not chunk:
+                    raise CommunicationError(
+                        "Connection closed by peer", {"peer_id": self.peer_id}
+                    )
+                length_bytes += chunk
+            length = struct.unpack(">I", length_bytes)[0]
 
-        data = b""
-        while len(data) < length:
-            chunk = self.sock.recv(min(length - len(data), 65536))
-            if not chunk:
-                raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
-            data += chunk
+            data = b""
+            while len(data) < length:
+                chunk = self.sock.recv(min(length - len(data), 65536))
+                if not chunk:
+                    raise CommunicationError(
+                        "Connection closed by peer", {"peer_id": self.peer_id}
+                    )
+                data += chunk
+        except OSError:
+            if self._closed:
+                raise CommunicationError("Connection closed", {"peer_id": self.peer_id})
+            raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
 
         msg = message_type()
         msg.ParseFromString(data)

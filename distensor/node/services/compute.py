@@ -109,8 +109,10 @@ class ComputeServiceImpl(WorkerServiceServicer):
         self._last_loss: float | None = None
         self._last_grad_norms: dict[str, float] = {}
 
-        # DP peer connections cached per (job_id, pp_stage, tp_rank)
+        # Peer connections cached per job/group for cleanup on shutdown
         self._dp_peer_managers: dict[tuple[str, int, int], dict[int, ClientManager]] = {}
+        self._tp_peer_managers: dict[str, dict[int, ClientManager]] = {}
+        self._pp_peer_managers: dict[str, dict[str, ClientManager]] = {}
 
     def set_labels(self, micro_batch_id: int, labels: torch.Tensor) -> None:
         """Set labels for a micro-batch.
@@ -128,6 +130,32 @@ class ComputeServiceImpl(WorkerServiceServicer):
     def get_last_grad_norms(self) -> dict[str, float]:
         """Get gradient norms from the last backward pass."""
         return self._last_grad_norms.copy()
+
+    def shutdown(self) -> None:
+        """Close all cached ClientManager connections."""
+        for managers in self._dp_peer_managers.values():
+            for mgr in managers.values():
+                try:
+                    mgr.close()
+                except Exception:
+                    pass
+        self._dp_peer_managers.clear()
+
+        for managers in self._tp_peer_managers.values():
+            for mgr in managers.values():
+                try:
+                    mgr.close()
+                except Exception:
+                    pass
+        self._tp_peer_managers.clear()
+
+        for managers in self._pp_peer_managers.values():
+            for mgr in managers.values():
+                try:
+                    mgr.close()
+                except Exception:
+                    pass
+        self._pp_peer_managers.clear()
 
     def LoadModelShard(
         self,
@@ -275,6 +303,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     f"allgather={allgather_patterns}"
                 )
                 logger.info("TP peer endpoints: %s", dict(sorted(tp_config.peer_endpoints.items())))
+                if p2p_managers:
+                    self._tp_peer_managers[job_id] = p2p_managers
 
             # Parse PP sync config and create executor if enabled
             pp_executor = None
@@ -325,6 +355,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                     p2p_managers=pp_p2p_managers if pp_p2p_managers else None,
                     tensor_buffer=self._buffer,
                 )
+                if pp_p2p_managers:
+                    self._pp_peer_managers[job_id] = pp_p2p_managers
                 logger.info(
                     "PP sync enabled: stage=%d/%d prev=%s next=%s",
                     int(pp_cfg.pp_stage),
