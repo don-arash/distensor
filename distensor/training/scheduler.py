@@ -601,10 +601,17 @@ class PipelineScheduler:
 
                 stage_times[stage] = {"forward_ms": result.get("time_ms", 0.0)}
 
+                outputs_by_tp = result.get("outputs_by_tp", {})
+                if len(outputs_by_tp) != self._tp_degree:
+                    logger.warning(
+                        f"GPipe forward stage {stage} mb {mb_id}: expected {self._tp_degree} "
+                        f"TP outputs, got {len(outputs_by_tp)}"
+                    )
+
                 # Save outputs for backward pass
                 if stage not in stage_outputs:
                     stage_outputs[stage] = {}
-                stage_outputs[stage][mb_id] = result.get("outputs_by_tp", {})
+                stage_outputs[stage][mb_id] = outputs_by_tp
 
                 # Use outputs as next stage inputs (routed per tp_rank)
                 activations_by_tp = result.get("outputs_by_tp", {})
@@ -644,6 +651,10 @@ class PipelineScheduler:
                 if not result.get("success", False):
                     results[mb_id].success = False
                     results[mb_id].error = result.get("error", "Backward failed")
+                    # Clean up remaining activations for this micro-batch
+                    for s in range(stage, -1, -1):
+                        if s in stage_outputs and mb_id in stage_outputs[s]:
+                            del stage_outputs[s][mb_id]
                     break
 
                 if stage in results[mb_id].stage_times:
@@ -693,6 +704,10 @@ class PipelineScheduler:
         # For simplicity, fall back to GPipe for small batch counts
         # Full 1F1B requires careful scheduling
         if num_micro_batches < num_stages:
+            logger.warning(
+                f"1F1B requires num_micro_batches >= num_stages "
+                f"({num_micro_batches} < {num_stages}), falling back to GPipe"
+            )
             return self._execute_gpipe(micro_batches, labels, loss_config)
 
         results: list[MicroBatchResult] = [
@@ -741,10 +756,17 @@ class PipelineScheduler:
                     results[mb_id].error = result.get("error", "Forward failed")
                     break
 
+                outputs_by_tp = result.get("outputs_by_tp", {})
+                if len(outputs_by_tp) != self._tp_degree:
+                    logger.warning(
+                        f"1F1B warmup forward stage {stage} mb {mb_id}: expected "
+                        f"{self._tp_degree} TP outputs, got {len(outputs_by_tp)}"
+                    )
+
                 # Save activations
                 if stage not in activations:
                     activations[stage] = {}
-                activations[stage][mb_id] = result.get("outputs_by_tp", {})
+                activations[stage][mb_id] = outputs_by_tp
 
                 activations_by_tp = result.get("outputs_by_tp", {})
 
@@ -789,10 +811,17 @@ class PipelineScheduler:
                         results[forward_mb].success = False
                         break
 
+                    outputs_by_tp = result.get("outputs_by_tp", {})
+                    if len(outputs_by_tp) != self._tp_degree:
+                        logger.warning(
+                            f"1F1B steady forward stage {stage} mb {forward_mb}: expected "
+                            f"{self._tp_degree} TP outputs, got {len(outputs_by_tp)}"
+                        )
+
                     if stage not in activations:
                         activations[stage] = {}
-                    activations[stage][forward_mb] = result.get("outputs_by_tp", {})
-                    activations_by_tp = result.get("outputs_by_tp", {})
+                    activations[stage][forward_mb] = outputs_by_tp
+                    activations_by_tp = outputs_by_tp
 
                     if is_last:
                         losses[forward_mb] = result.get("loss", 0.0)
@@ -811,6 +840,10 @@ class PipelineScheduler:
 
                 if not result.get("success", False):
                     results[backward_mb].success = False
+                    # Clean up remaining activations for this micro-batch
+                    for s in range(stage, -1, -1):
+                        if s in activations and backward_mb in activations[s]:
+                            del activations[s][backward_mb]
                     break
 
                 gradients_by_tp = result.get("outputs_by_tp", {})

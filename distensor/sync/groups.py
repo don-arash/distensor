@@ -323,6 +323,8 @@ class WorkerTopology:
         left_rank = (dp_rank - 1) % dp_degree if wrap else dp_rank - 1
         right_rank = (dp_rank + 1) % dp_degree if wrap else dp_rank + 1
 
+        # Bounds check is redundant when wrap=True (modulo guarantees valid range)
+        # but needed when wrap=False to return None at boundaries.
         left = (
             self.get_worker_at(dp_rank=left_rank, tp_rank=tp_rank, pp_stage=pp_stage)
             if 0 <= left_rank < dp_degree
@@ -364,6 +366,8 @@ class WorkerTopology:
         left_rank = (tp_rank - 1) % tp_degree if wrap else tp_rank - 1
         right_rank = (tp_rank + 1) % tp_degree if wrap else tp_rank + 1
 
+        # Bounds check is redundant when wrap=True (modulo guarantees valid range)
+        # but needed when wrap=False to return None at boundaries.
         left = (
             self.get_worker_at(dp_rank=dp_rank, tp_rank=left_rank, pp_stage=pp_stage)
             if 0 <= left_rank < tp_degree

@@ -281,19 +281,16 @@ class InterleavedCompiler(PipelineScheduleCompiler):
         to reduce pipeline bubble. This is a placeholder for future implementation.
 
         Example:
-            >>> from distensor.core.config import ParallelConfig
-            >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
             >>> from distensor.training.algorithms.pipeline import InterleavedCompiler
-            >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
-            ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
-            ... )
-            >>> ops = InterleavedCompiler().compile(topology, num_microbatches=1)
-            >>> len(ops) > 0
-            True
+            >>> try:
+            ...     InterleavedCompiler().compile(None, 1)
+            ... except NotImplementedError:
+            ...     print("not implemented")
+            not implemented
         """
-        # For now, fall back to 1F1B
-        return OneFOneBCompiler().compile(topology, num_microbatches, dp_rank)
+        raise NotImplementedError(
+            "Interleaved pipeline schedule is not yet implemented; use 'gpipe' or '1f1b'"
+        )
 
 
 # Registry

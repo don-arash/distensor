@@ -139,5 +139,85 @@ class TPAllGatherTest(absltest.TestCase):
             )
 
 
+    def test_concurrent_sync_ids_no_cross_contamination(self) -> None:
+        """Test that concurrent allgather ops with different sync_ids don't interfere."""
+        world_size = 2
+        buffers = [TensorBuffer() for _ in range(world_size)]
+        group = _make_tp_group(world_size)
+
+        executors: list[TPSyncExecutor] = []
+        for rank in range(world_size):
+            managers = {
+                peer: _FakeClientManager(buffers[peer])
+                for peer in range(world_size)
+                if peer != rank
+            }
+            executors.append(
+                TPSyncExecutor(
+                    tp_group=group,
+                    p2p_managers=managers,
+                    my_rank=rank,
+                    tensor_buffer=buffers[rank],
+                )
+            )
+
+        results_a: list[torch.Tensor | None] = [None] * world_size
+        results_b: list[torch.Tensor | None] = [None] * world_size
+        errors: list[Exception | None] = [None] * world_size * 2
+
+        def run_sync(rank: int, sync_id: str, value: float, results: list) -> None:
+            try:
+                local = torch.full((1, 4), value, dtype=torch.float32)
+                results[rank] = executors[rank].allgather(
+                    local, gather_dim=0, sync_id=sync_id, timeout_seconds=3.0
+                )
+            except Exception as e:
+                errors.append(e)
+
+        threads = []
+        for rank in range(world_size):
+            threads.append(
+                threading.Thread(
+                    target=run_sync,
+                    args=(rank, "sync_a", float(rank) + 10.0, results_a),
+                    daemon=True,
+                )
+            )
+            threads.append(
+                threading.Thread(
+                    target=run_sync,
+                    args=(rank, "sync_b", float(rank) + 20.0, results_b),
+                    daemon=True,
+                )
+            )
+
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10.0)
+
+        for e in errors:
+            if e is not None:
+                raise e
+
+        # Verify sync_a results
+        expected_a = torch.cat(
+            [torch.full((1, 4), float(r) + 10.0, dtype=torch.float32) for r in range(world_size)],
+            dim=0,
+        )
+        for out in results_a:
+            self.assertIsNotNone(out)
+            self.assertTrue(torch.allclose(out, expected_a))
+
+        # Verify sync_b results
+        expected_b = torch.cat(
+            [torch.full((1, 4), float(r) + 20.0, dtype=torch.float32) for r in range(world_size)],
+            dim=0,
+        )
+        for out in results_b:
+            self.assertIsNotNone(out)
+            self.assertTrue(torch.allclose(out, expected_b))
+
+
 if __name__ == "__main__":
     absltest.main()

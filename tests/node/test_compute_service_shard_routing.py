@@ -25,9 +25,16 @@ if TYPE_CHECKING:
 class TestComputeServiceShardRouting(unittest.TestCase):
     """Ensure workers reject mismatched stage shards/commands."""
 
-    def _serialize(self, obj: object) -> bytes:
+    def _serialize_module(self, module: nn.Module) -> bytes:
+        """Serialize a module as a state dict (weights_only-safe)."""
         buf = io.BytesIO()
-        torch.save(obj, buf)
+        torch.save({"state_dict": module.state_dict()}, buf)
+        return buf.getvalue()
+
+    def _serialize_tensor(self, tensor: torch.Tensor) -> bytes:
+        """Serialize a raw tensor."""
+        buf = io.BytesIO()
+        torch.save(tensor, buf)
         return buf.getvalue()
 
     def test_refuses_loading_different_stage_for_same_job(self) -> None:
@@ -40,7 +47,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
             job_id=JobId(uuid="job1"),
             stage_id=0,
             layer_names=["layers.0"],
-            model_state=self._serialize(mod0),
+            model_state=self._serialize_module(mod0),
             is_first_stage=True,
             is_last_stage=False,
             dp_rank=0,
@@ -56,7 +63,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
             job_id=JobId(uuid="job1"),
             stage_id=1,
             layer_names=["layers.1"],
-            model_state=self._serialize(mod1),
+            model_state=self._serialize_module(mod1),
             is_first_stage=False,
             is_last_stage=True,
             dp_rank=0,
@@ -79,7 +86,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
             job_id=JobId(uuid="job1"),
             stage_id=0,
             layer_names=["layers.0"],
-            model_state=self._serialize(mod0),
+            model_state=self._serialize_module(mod0),
             is_first_stage=True,
             is_last_stage=False,
             dp_rank=0,
@@ -92,7 +99,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
 
         # Send a forward for target_stage=1 to this worker; it must reject.
         x = torch.randn(2, 4)
-        activations = self._serialize(x)
+        activations = self._serialize_tensor(x)
         fwd = ForwardMicrobatch(
             micro_batch_id=0,
             activations=activations,

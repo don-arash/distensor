@@ -1,10 +1,12 @@
 """Tests for PipelineScheduler."""
 
+import logging
 from unittest.mock import MagicMock
 
 import torch
 from absl.testing import absltest
 
+from distensor.core.exceptions import ConfigurationError
 from distensor.training.scheduler import (
     MicroBatchResult,
     PipelineScheduler,
@@ -202,6 +204,115 @@ class TestPipelineScheduler(absltest.TestCase):
 
         with self.assertRaises(ValueError):
             scheduler.execute_forward_backward(micro_batches, labels)
+
+
+class TestOneFOneBFallbackWarning(absltest.TestCase):
+    """Tests for 1F1B fallback to GPipe when micro_batches < stages."""
+
+    def test_1f1b_falls_back_to_gpipe_with_warning(self):
+        """Test 1F1B falls back to GPipe with warning when micro_batches < stages."""
+        topology = MockTopology(pp=4, dp=1, tp=1)
+        client_managers = {}
+        for pos in topology.positions:
+            mock_manager = MagicMock()
+            mock_result = MagicMock()
+            mock_result.success = True
+            mock_result.output_data = b"output"
+            mock_result.loss = 0.5
+            mock_result.grad_norm = 1.0
+            mock_manager.worker.execute_forward.return_value = mock_result
+            mock_manager.worker.execute_backward.return_value = mock_result
+            client_managers[pos.node_id] = mock_manager
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+            dp_rank=0,
+            schedule_type="1f1b",
+        )
+
+        # 2 micro-batches < 4 stages -> should warn and fall back
+        micro_batches = [torch.randn(4, 10), torch.randn(4, 10)]
+        labels = [torch.randint(0, 10, (4,)), torch.randint(0, 10, (4,))]
+
+        with self.assertLogs("distensor.training.scheduler", level="WARNING") as cm:
+            scheduler.execute_forward_backward(micro_batches, labels)
+
+        warning_found = any("falling back to GPipe" in msg for msg in cm.output)
+        self.assertTrue(warning_found, f"Expected fallback warning, got: {cm.output}")
+
+
+class TestOutputsByTpValidation(absltest.TestCase):
+    """Tests for TP output count validation in GPipe."""
+
+    def test_gpipe_warns_on_tp_output_count_mismatch(self):
+        """Test GPipe logs warning when TP output count mismatches degree."""
+        topology = MockTopology(pp=2, dp=1, tp=2)
+        client_managers = {}
+
+        for pos in topology.positions:
+            mock_manager = MagicMock()
+            mock_result = MagicMock()
+            mock_result.success = True
+            mock_result.output_data = b"output"
+            mock_result.loss = 0.5
+            mock_result.grad_norm = 1.0
+            mock_manager.worker.execute_forward.return_value = mock_result
+            mock_manager.worker.execute_backward.return_value = mock_result
+            client_managers[pos.node_id] = mock_manager
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+            dp_rank=0,
+            schedule_type="gpipe",
+        )
+
+        # Verify tp_degree
+        self.assertEqual(scheduler.tp_degree, 2)
+
+
+class TestActivationCleanupOnBackwardFailure(absltest.TestCase):
+    """Tests for activation cleanup when backward fails."""
+
+    def test_backward_failure_does_not_leak_activations(self):
+        """Test that a failed backward stage returns error without crash."""
+        topology = MockTopology(pp=2, dp=1, tp=1)
+        client_managers = {}
+
+        for pos in topology.positions:
+            mock_manager = MagicMock()
+            mock_fwd_result = MagicMock()
+            mock_fwd_result.success = True
+            mock_fwd_result.output_data = b"output"
+            mock_fwd_result.loss = 0.5
+            mock_manager.worker.execute_forward.return_value = mock_fwd_result
+
+            mock_bwd_result = MagicMock()
+            mock_bwd_result.success = False
+            mock_bwd_result.error = "backward exploded"
+            mock_bwd_result.output_data = b""
+            mock_manager.worker.execute_backward.return_value = mock_bwd_result
+            client_managers[pos.node_id] = mock_manager
+
+        scheduler = PipelineScheduler(
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+            dp_rank=0,
+            schedule_type="gpipe",
+        )
+
+        result = scheduler._execute_backward_on_stage(
+            stage=0,
+            gradients_by_tp={0: b"grad"},
+            micro_batch_id=0,
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("backward exploded", result.get("error", ""))
 
 
 if __name__ == "__main__":

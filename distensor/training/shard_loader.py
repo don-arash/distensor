@@ -656,7 +656,10 @@ class ShardLoader:
         return result
 
     def _serialize_module(self, module: nn.Module) -> tuple[bytes, str]:
-        """Serialize a module to bytes with checksum.
+        """Serialize a module's state dict and layer specs to bytes with checksum.
+
+        Serializes state_dict + layer_specs instead of full module to avoid
+        pickling issues with custom modules and to reduce serialized size.
 
         Args:
             module: Module to serialize.
@@ -664,8 +667,19 @@ class ShardLoader:
         Returns:
             Tuple of (serialized bytes, SHA256 checksum).
         """
+        layer_specs = []
+        for child_name, child in module.named_children():
+            spec: dict = {"name": child_name, "type": type(child).__name__}
+            if isinstance(child, nn.Linear):
+                spec["in_features"] = child.in_features
+                spec["out_features"] = child.out_features
+                spec["bias"] = child.bias is not None
+            elif isinstance(child, nn.Embedding):
+                spec["num_embeddings"] = child.num_embeddings
+                spec["embedding_dim"] = child.embedding_dim
+            layer_specs.append(spec)
         buf = io.BytesIO()
-        torch.save(module, buf)
+        torch.save({"state_dict": module.state_dict(), "layer_specs": layer_specs}, buf)
         blob = buf.getvalue()
         checksum = hashlib.sha256(blob).hexdigest()
         return blob, checksum

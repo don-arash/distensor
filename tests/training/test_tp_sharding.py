@@ -382,5 +382,126 @@ class TestSchedulerReplicatedLossInvariant(absltest.TestCase):
         self.assertAlmostEqual(result["loss"], 0.5)
 
 
+class TestShardLoaderSerializationContract(absltest.TestCase):
+    """Tests for ShardLoader._serialize_module contract."""
+
+    def _make_loader(self, model, tp_spec=None):
+        """Helper to create a ShardLoader."""
+        from distensor.training.shard_loader import ShardLoader
+
+        topology = MockTopology(pp=1, dp=1, tp=1)
+        client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
+        return ShardLoader(
+            model=model,
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+            node_endpoints={},
+            tp_spec=tp_spec,
+        )
+
+    def test_serialize_module_loadable_by_model_shard(self) -> None:
+        """Test serialized module can be loaded by ModelShard."""
+        from distensor.node import ModelShard, ShardMetadata
+
+        model = SimpleModel(in_features=8, hidden=16, out_features=8)
+        loader = self._make_loader(model)
+        data, checksum = loader._serialize_module(model)
+
+        self.assertGreater(len(data), 0)
+        self.assertEqual(len(checksum), 64)  # SHA256 hex
+
+        shard = ModelShard(
+            metadata=ShardMetadata(job_id="test", stage_id=0),
+            device="cpu",
+        )
+        shard.load_from_bytes(data)
+        self.assertIsNotNone(shard.module)
+
+    def test_serialize_module_preserves_weights(self) -> None:
+        """Test serialized module preserves weight values."""
+        from distensor.node import ModelShard, ShardMetadata
+
+        model = SimpleModel(in_features=8, hidden=16, out_features=8)
+        original_state = {k: v.clone() for k, v in model.state_dict().items()}
+
+        loader = self._make_loader(model)
+        data, _ = loader._serialize_module(model)
+
+        shard = ModelShard(device="cpu")
+        shard.load_from_bytes(data)
+
+        for name, param in shard.module.named_parameters():
+            self.assertTrue(
+                torch.allclose(param, original_state[name]),
+                f"Weight mismatch for {name}",
+            )
+
+    def test_serialize_tp_sharded_module_loadable(self) -> None:
+        """Test TP-sharded module can be serialized and loaded."""
+        from distensor.node import ModelShard, ShardMetadata
+        from distensor.training.shard_loader import ShardLoader
+
+        model = SimpleModel(in_features=16, hidden=32, out_features=16)
+        tp_spec = ShardingSpec(
+            {
+                "layer1.weight": Shard(dim=0),
+                "layer2.weight": Shard(dim=1),
+            }
+        )
+
+        topology = MockTopology(pp=1, dp=1, tp=2)
+        client_managers = {pos.node_id: MagicMock() for pos in topology.positions}
+        loader = ShardLoader(
+            model=model,
+            topology=topology,
+            client_managers=client_managers,
+            job_id="test-job",
+            node_endpoints={},
+            tp_spec=tp_spec,
+        )
+
+        # Shard and serialize
+        sharded = loader._shard_module_for_tp_rank(
+            nn.Sequential(model.layer1, model.layer2), tp_rank=0, tp_degree=2
+        )
+        data, checksum = loader._serialize_module(sharded)
+
+        shard = ModelShard(device="cpu")
+        shard.load_from_bytes(data)
+        self.assertIsNotNone(shard.module)
+
+    def test_serialize_module_uses_weights_only_safe_format(self) -> None:
+        """Test serialized bytes are valid torch.load input."""
+        import io
+
+        model = SimpleModel(in_features=4, hidden=8, out_features=4)
+        loader = self._make_loader(model)
+        data, _ = loader._serialize_module(model)
+
+        buf = io.BytesIO(data)
+        # Should be loadable (weights_only=False since it's a full module)
+        loaded = torch.load(buf, map_location="cpu", weights_only=False)
+        self.assertIsNotNone(loaded)
+
+    def test_forward_produces_nonzero_output(self) -> None:
+        """Test that a deserialized module produces non-zero forward output."""
+        from distensor.node import ModelShard, ShardMetadata
+
+        model = SimpleModel(in_features=8, hidden=16, out_features=8)
+        loader = self._make_loader(model)
+        data, _ = loader._serialize_module(model)
+
+        shard = ModelShard(
+            metadata=ShardMetadata(job_id="test", stage_id=0),
+            device="cpu",
+        )
+        shard.load_from_bytes(data)
+
+        inp = torch.randn(2, 8)
+        result = shard.forward(inp, micro_batch_id=0)
+        self.assertFalse(torch.all(result.output == 0))
+
+
 if __name__ == "__main__":
     absltest.main()

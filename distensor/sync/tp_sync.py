@@ -427,6 +427,13 @@ class TPSyncExecutor:
         then waits to receive shards from all other ranks. Finally,
         concatenates all shards in rank order.
 
+        DEADLOCK RISK: All TP ranks must call this method concurrently.
+        If any rank fails to participate (e.g., due to an earlier error or
+        timeout), the remaining ranks will block on Phase 2 (waiting for
+        shards) until timeout_seconds expires. Ensure all ranks enter
+        AllGather together, or use the timeout to detect and recover from
+        partial-group failures.
+
         Args:
             tensor: Local tensor shard to gather.
             gather_dim: Dimension to concatenate along.
