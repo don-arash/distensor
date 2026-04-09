@@ -207,13 +207,27 @@ class ParallelConfig:
         # Coerce strings to enums for early validation + IDE discoverability.
         # StrEnum values compare equal to their string, so downstream code
         # that does `if config.allreduce_op == "ring"` still works.
-        object.__setattr__(self, "allreduce_op", AllReduceOp(self.allreduce_op))
-        object.__setattr__(self, "pipeline_schedule", PipelineSchedule(self.pipeline_schedule))
-        object.__setattr__(self, "optimizer_strategy", OptimizerStrategy(self.optimizer_strategy))
+        try:
+            object.__setattr__(self, "allreduce_op", AllReduceOp(self.allreduce_op))
+            object.__setattr__(self, "pipeline_schedule", PipelineSchedule(self.pipeline_schedule))
+            object.__setattr__(self, "optimizer_strategy", OptimizerStrategy(self.optimizer_strategy))
+        except ValueError as e:
+            raise ConfigurationError(
+                str(e),
+                {
+                    "allreduce_op": str(self.allreduce_op),
+                    "pipeline_schedule": str(self.pipeline_schedule),
+                    "optimizer_strategy": str(self.optimizer_strategy),
+                },
+            ) from e
 
     @property
     def total_workers(self) -> int:
-        """Total number of workers required for this configuration."""
+        """Total number of workers required.
+
+        Sequence parallel operates within TP groups and does not require
+        additional workers, so: total = dp * tp * pp.
+        """
         return self.data_parallel * self.tensor_parallel * self.pipeline_parallel
 
     def to_dict(self) -> dict[str, object]:

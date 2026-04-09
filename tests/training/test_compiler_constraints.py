@@ -52,7 +52,7 @@ class TestAlgorithmValidation:
 
     def test_invalid_pipeline_schedule(self) -> None:
         """Invalid pipeline schedule should fail at config creation."""
-        with pytest.raises(ValueError, match="PipelineSchedule"):
+        with pytest.raises(ConfigurationError, match="PipelineSchedule"):
             ParallelConfig(
                 data_parallel=2,
                 pipeline_schedule="invalid_schedule",
@@ -62,7 +62,7 @@ class TestAlgorithmValidation:
 
     def test_invalid_optimizer_strategy(self) -> None:
         """Invalid optimizer strategy should fail at config creation."""
-        with pytest.raises(ValueError, match="OptimizerStrategy"):
+        with pytest.raises(ConfigurationError, match="OptimizerStrategy"):
             ParallelConfig(
                 data_parallel=2,
                 pipeline_schedule="1f1b",
@@ -72,7 +72,7 @@ class TestAlgorithmValidation:
 
     def test_invalid_allreduce_op(self) -> None:
         """Invalid allreduce op should fail at config creation."""
-        with pytest.raises(ValueError, match="AllReduceOp"):
+        with pytest.raises(ConfigurationError, match="AllReduceOp"):
             ParallelConfig(
                 data_parallel=2,
                 pipeline_schedule="1f1b",

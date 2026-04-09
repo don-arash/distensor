@@ -9,6 +9,7 @@ from distensor.core.exceptions import (
     DisTensorError,
     JobError,
     MeshError,
+    RateLimitError,
     SessionError,
     ValidationError,
 )
@@ -59,6 +60,12 @@ class ExceptionsTest(absltest.TestCase):
     def test_validation_error(self) -> None:
         error = ValidationError("invalid input")
         self.assertIsInstance(error, DisTensorError)
+
+    def test_rate_limit_error_serialization(self) -> None:
+        err = RateLimitError("slow down", retry_after_seconds=30)
+        self.assertEqual(err.retry_after_seconds, 30)
+        d = err.to_dict()
+        self.assertEqual(d["details"]["retry_after_seconds"], 30)
 
 
 if __name__ == "__main__":

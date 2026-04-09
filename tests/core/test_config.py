@@ -75,16 +75,22 @@ class ParallelConfigTest(absltest.TestCase):
         self.assertEqual(config.allreduce_op, AllReduceOp.BUTTERFLY)
 
     def test_invalid_allreduce_op_raises(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ConfigurationError):
             ParallelConfig(allreduce_op="typo")
 
     def test_invalid_pipeline_schedule_raises(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ConfigurationError):
             ParallelConfig(pipeline_schedule="invalid")
 
     def test_invalid_optimizer_strategy_raises(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ConfigurationError):
             ParallelConfig(optimizer_strategy="invalid")
+
+    def test_total_workers_excludes_sequence_parallel(self) -> None:
+        config = ParallelConfig(
+            data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=4
+        )
+        self.assertEqual(config.total_workers, 8)
 
     def test_optimizer_strategy_enum(self) -> None:
         config = ParallelConfig(optimizer_strategy=OptimizerStrategy.ZERO3)
