@@ -1,0 +1,15 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+        exclude: ^distensor/proto/.*_pb2(_grpc)?\.py$
+      - id: ruff-format
+        exclude: ^distensor/proto/.*_pb2(_grpc)?\.py$
+
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.2.2
+    hooks:
+      - id: commitizen
+        stages: [commit-msg]

@@ -153,13 +153,31 @@ exclude = [
 [dependency-groups]
 dev = [
     "absl-py>=2.0",
+    "commitizen>=4.1",
     "docker>=7.0",
     "mypy>=1.8",
     "mypy-protobuf>=3.0",
+    "pre-commit>=4.0",
     "pytest>=8.0",
     "ruff>=0.8",
     "pydata-sphinx-theme>=0.15",
     "myst-parser>=2.0",
     "sphinxcontrib-mermaid>=0.9",
 ]
+
+# --------------------------------------------------------------------------
+# Commitizen — version bumping & changelog generation
+# --------------------------------------------------------------------------
+[tool.commitizen]
+name = "cz_conventional_commits"
+version = "0.1.0"
+version_files = [
+    "pyproject.toml:^version",
+    "distensor/version.py:^__version__",
+]
+tag_format = "v$version"
+changelog_file = "CHANGELOG.md"
+update_changelog_on_bump = true
+major_version_zero = true
+annotated_tag = true
 

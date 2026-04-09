@@ -59,6 +59,12 @@ This section covers system design, implementation details, and optimization oppo
    optimization/benchmarking
 
 .. toctree::
+   :maxdepth: 2
+   :caption: Contributor Workflow
+
+   contributing/versioning
+
+.. toctree::
    :maxdepth: 1
    :caption: Reference
 
