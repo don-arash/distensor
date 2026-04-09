@@ -24,6 +24,7 @@ from distensor.node.compute.base import ComputeBackend, DeviceCapabilities
 from distensor.node.compute.capabilities import BackendCapabilities
 from distensor.node.compute.cpu import CPUBackend
 from distensor.node.compute.cuda import CUDABackend, cuda_available, cuda_device_count
+from distensor.node.compute.mlx_backend import MLXBackend, mlx_available
 from distensor.node.compute.mps import MPSBackend, mps_available
 
 logger = logging.getLogger(__name__)
@@ -35,12 +36,14 @@ __all__ = [
     "ComputeBackend",
     "DeviceCapabilities",
     "DeviceInfo",
+    "MLXBackend",
     "MPSBackend",
     "cuda_available",
     "cuda_device_count",
     "detect_backend",
     "detect_device_info",
     "list_available_backends",
+    "mlx_available",
     "mps_available",
     "rocm_available",
 ]
@@ -133,6 +136,10 @@ def detect_backend(
                 # ROCm uses CUDA backend with HIP
                 return CUDABackend(device_index=device_index)
             raise RuntimeError("AMD ROCm requested but not available")
+        elif prefer == "mlx":
+            if mlx_available():
+                return MLXBackend()
+            raise RuntimeError("MLX requested but not available")
         elif prefer == "mps":
             if mps_available():
                 return MPSBackend()
@@ -142,7 +149,12 @@ def detect_backend(
         else:
             raise ValueError(f"Unknown backend: {prefer}")
 
-    # Auto-detect: priority NVIDIA > AMD > Apple > CPU
+    # Auto-detect: priority NVIDIA > AMD > MPS > CPU
+    # MLX is intentionally NOT auto-selected: today MLXBackend.execute()
+    # only works for modules that declare ``__mlx_aware__ = True``, and
+    # distensor's stock PyTorch modules do not. Auto-picking MLX over MPS
+    # would silently break Apple Silicon execution. Opt in explicitly with
+    # ``prefer="mlx"`` once MLX-aware modules exist.
     if _is_nvidia_cuda():
         logger.info("Detected NVIDIA CUDA, using CUDABackend")
         return CUDABackend(device_index=device_index)
@@ -200,23 +212,14 @@ def detect_device_info(device_index: int = 0) -> DeviceInfo:
         )
 
     # Check Apple MPS
+    # NOTE: MLX is intentionally not advertised here. Worker capability
+    # advertising must reflect what the worker can actually execute, and
+    # MLXBackend.execute() currently only handles MLX-aware modules. See
+    # detect_backend() for the rationale.
     if mps_available():
         backend = MPSBackend()
         caps = backend.capabilities()
-        # Extract chip name (e.g., "Apple M2 Pro")
-        chip_name = caps.device_name
-        # Simplify to just the chip model
-        if "Apple" in chip_name:
-            # Extract M1/M2/M3/M4 variant
-            for chip in [
-                "M4 Ultra", "M4 Max", "M4 Pro", "M4",
-                "M3 Ultra", "M3 Max", "M3 Pro", "M3",
-                "M2 Ultra", "M2 Max", "M2 Pro", "M2",
-                "M1 Ultra", "M1 Max", "M1 Pro", "M1",
-            ]:
-                if chip in chip_name:
-                    chip_name = chip
-                    break
+        chip_name = _simplify_apple_chip_name(caps.device_name)
         return DeviceInfo(
             gpu_type=chip_name,
             gpu_memory_gb=caps.memory_total_bytes / (1024**3),
@@ -236,6 +239,24 @@ def detect_device_info(device_index: int = 0) -> DeviceInfo:
     )
 
 
+def _simplify_apple_chip_name(chip_name: str) -> str:
+    """Reduce a long Apple chip string to its short marketing name.
+
+    e.g. "Apple M2 Pro" -> "M2 Pro"
+    """
+    if "Apple" not in chip_name:
+        return chip_name
+    for chip in [
+        "M4 Ultra", "M4 Max", "M4 Pro", "M4",
+        "M3 Ultra", "M3 Max", "M3 Pro", "M3",
+        "M2 Ultra", "M2 Max", "M2 Pro", "M2",
+        "M1 Ultra", "M1 Max", "M1 Pro", "M1",
+    ]:
+        if chip in chip_name:
+            return chip
+    return chip_name
+
+
 def list_available_backends() -> list[str]:
     """List available compute backends.
 
@@ -249,6 +270,9 @@ def list_available_backends() -> list[str]:
 
     if rocm_available():
         available.append("rocm")
+
+    if mlx_available():
+        available.append("mlx")
 
     if mps_available():
         available.append("mps")

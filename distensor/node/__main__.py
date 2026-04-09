@@ -19,7 +19,7 @@ def main() -> None:
         "--device",
         type=str,
         default=os.environ.get("DISTENSOR_DEVICE", "auto"),
-        choices=["auto", "cuda", "rocm", "mps", "cpu"],
+        choices=["auto", "cuda", "rocm", "mlx", "mps", "cpu"],
         help="Compute device: auto-detect or specify (default: auto)",
     )
     parser.add_argument(

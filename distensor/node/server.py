@@ -349,6 +349,10 @@ class Node:
 
         if device == "cuda":
             return CUDABackend(device_index=self._config.device_index)
+        elif device == "mlx":
+            from distensor.node.compute.mlx_backend import MLXBackend
+
+            return MLXBackend()
         elif device == "mps":
             return MPSBackend()
         else:
@@ -704,7 +708,7 @@ def main() -> None:
         "--device",
         type=str,
         default="auto",
-        choices=["auto", "cuda", "mps", "cpu"],
+        choices=["auto", "cuda", "rocm", "mlx", "mps", "cpu"],
         help="Compute device (default: auto)",
     )
     parser.add_argument(
