@@ -1,26 +1,46 @@
-# Docker Compose for disTensor Sandbox with Cloud Control Plane
-# 8 workers connecting to the cloud hub (Postgres, Redis, MinIO-backed)
+# disTensor sandbox with cloud control plane.
+#
+# Builds two images total (instead of 11): one shared cloud image used by
+# hub/api/migrate, and one shared worker image used by all 8 workers + the
+# scenario runner. Compose deduplicates the build because the services
+# share the same `image:` tag.
 #
 # Usage:
-#   # Start cloud infrastructure first
-#   docker compose -f docker-compose.cloud.yml up -d postgres redis minio minio-setup
-#
-#   # Then start sandbox with cloud mode
-#   docker compose -f sandbox/docker-compose.cloud.yml up -d
-#
-# Or use the Makefile:
-#   make cloud-up
 #   make sandbox-cloud-up
+
+# ----- shared image definitions (deduped via image: tag) ---------------------
+
+x-cloud-build: &cloud-build
+  image: distensor-cloud:local
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.cloud
+
+x-worker-build: &worker-build
+  image: distensor-worker:local
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.worker
+
+x-cloud-env: &cloud-env
+  DATABASE_URL: ${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  OBJECT_STORAGE_URL: ${OBJECT_STORAGE_URL:-http://minio:9000}
+  DISTENSOR_ENV: ${DISTENSOR_ENV:-dev}
+  DISTENSOR_AUTH_ENABLED: ${DISTENSOR_AUTH_ENABLED:-0}
+  DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-}
+
+x-worker-env: &worker-env
+  COORDINATOR_ENDPOINT: hub:50051
+  DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-}
+  DISTENSOR_ENV: ${DISTENSOR_ENV:-dev}
 
 services:
   # ==========================================================================
-  # Cloud Hub (uses external cloud infrastructure)
+  # Cloud hub (gRPC :50051) — shares the cloud image with api + migrate
   # ==========================================================================
-
   hub:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.hub
+    <<: *cloud-build
     container_name: distensor_hub
     ports:
       - "50051:50051"
@@ -29,12 +49,7 @@ services:
       - mesh_net
       - cloud_net
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-      - OBJECT_STORAGE_URL=${OBJECT_STORAGE_URL:-http://minio:9000}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
-      - DISTENSOR_AUTH_ENABLED=${DISTENSOR_AUTH_ENABLED:-0}
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
+      <<: *cloud-env
     healthcheck:
       test: ["CMD", "python", "-c", "import grpc; ch = grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=2)"]
       interval: 5s
@@ -48,15 +63,13 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    command: ["sh", "-c", "if [ \"${DISTENSOR_AUTH_ENABLED}\" = \"1\" ]; then python -m distensor.hub --port 50051; else python -m distensor.hub --port 50051 --no-auth; fi"]
 
   # ==========================================================================
-  # Cloud API (HTTP for dashboards)
+  # Cloud HTTP API (FastAPI :8000) — same image as hub
   # ==========================================================================
-
   api:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.api
+    <<: *cloud-build
     container_name: distensor_api
     ports:
       - "8000:8000"
@@ -64,10 +77,7 @@ services:
       - mesh_net
       - cloud_net
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-      - OBJECT_STORAGE_URL=${OBJECT_STORAGE_URL:-http://minio:9000}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *cloud-env
     depends_on:
       postgres:
         condition: service_healthy
@@ -75,21 +85,36 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    command: ["python", "-m", "distensor.cloud.api.main", "--host", "0.0.0.0", "--port", "8000"]
 
   # ==========================================================================
-  # Database migrations (runs once, required for hub/api)
+  # Console (web dashboard) — nginx serving the built SPA, reverse-proxying
+  # /api and /ws to the FastAPI api service. Built from ui/apps/console.
   # ==========================================================================
-
-  migrate:
+  console:
+    image: distensor-console:local
     build:
       context: ..
-      dockerfile: docker/Dockerfile.api
+      dockerfile: docker/Dockerfile.console
+    container_name: distensor_console
+    ports:
+      - "5173:80"
+    networks:
+      - cloud_net
+    depends_on:
+      api:
+        condition: service_started
+
+  # ==========================================================================
+  # One-shot Alembic migration — same image as hub/api
+  # ==========================================================================
+  migrate:
+    <<: *cloud-build
     container_name: distensor_migrate
     networks:
       - cloud_net
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://distensor:distensor@postgres:5432/distensor}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *cloud-env
     depends_on:
       postgres:
         condition: service_healthy
@@ -97,9 +122,8 @@ services:
     command: ["sh", "-c", "cd /app/distensor/cloud/db && alembic upgrade head"]
 
   # ==========================================================================
-  # Infrastructure (from parent docker-compose.cloud.yml)
+  # Backing infrastructure
   # ==========================================================================
-
   postgres:
     image: postgres:16-alpine
     container_name: distensor-postgres
@@ -171,22 +195,18 @@ services:
       "
 
   # ==========================================================================
-  # Runner (scenario execution container)
+  # Scenario runner — shares the worker image with worker_*
   # ==========================================================================
-
   runner:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_runner
     networks:
       - mesh_net
     environment:
-      - DISTENSOR_HUB_ENDPOINT=hub:50051
-      - DISTENSOR_API_ENDPOINT=${DISTENSOR_API_ENDPOINT:-http://api:8000}
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_CHECKPOINT_DIR=/checkpoints
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      DISTENSOR_HUB_ENDPOINT: hub:50051
+      DISTENSOR_API_ENDPOINT: ${DISTENSOR_API_ENDPOINT:-http://api:8000}
+      DISTENSOR_CHECKPOINT_DIR: /checkpoints
     volumes:
       - sandbox_checkpoints:/checkpoints
     depends_on:
@@ -195,20 +215,15 @@ services:
     command: ["sh", "-c", "echo 'Runner container ready' && sleep infinity"]
 
   # ==========================================================================
-  # Workers (8 workers in 2x2x2 topology)
+  # Workers (8 workers in 2x2x2 topology) — all share the worker image
   # ==========================================================================
-
   worker_0:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_0
     hostname: worker_0
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_0
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_0
     ports:
       - "50060:50052"
       - "50070:50053"
@@ -223,16 +238,12 @@ services:
         condition: service_healthy
 
   worker_1:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_1
     hostname: worker_1
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_1
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_1
     ports:
       - "50061:50052"
       - "50071:50053"
@@ -247,16 +258,12 @@ services:
         condition: service_healthy
 
   worker_2:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_2
     hostname: worker_2
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_2
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_2
     ports:
       - "50062:50052"
       - "50072:50053"
@@ -271,16 +278,12 @@ services:
         condition: service_healthy
 
   worker_3:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_3
     hostname: worker_3
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_3
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_3
     ports:
       - "50063:50052"
       - "50073:50053"
@@ -295,16 +298,12 @@ services:
         condition: service_healthy
 
   worker_4:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_4
     hostname: worker_4
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_4
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_4
     ports:
       - "50064:50052"
       - "50074:50053"
@@ -319,16 +318,12 @@ services:
         condition: service_healthy
 
   worker_5:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_5
     hostname: worker_5
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_5
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_5
     ports:
       - "50065:50052"
       - "50075:50053"
@@ -343,16 +338,12 @@ services:
         condition: service_healthy
 
   worker_6:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_6
     hostname: worker_6
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_6
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_6
     ports:
       - "50066:50052"
       - "50076:50053"
@@ -367,16 +358,12 @@ services:
         condition: service_healthy
 
   worker_7:
-    build:
-      context: ..
-      dockerfile: sandbox/Dockerfile.worker
+    <<: *worker-build
     container_name: distensor_worker_7
     hostname: worker_7
     environment:
-      - COORDINATOR_ENDPOINT=hub:50051
-      - WORKER_ID=worker_7
-      - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
-      - DISTENSOR_ENV=${DISTENSOR_ENV:-dev}
+      <<: *worker-env
+      WORKER_ID: worker_7
     ports:
       - "50067:50052"
       - "50077:50053"

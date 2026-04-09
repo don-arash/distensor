@@ -2,10 +2,11 @@
 .PHONY: proto test lint format clean dev
 .PHONY: install install-dev install-sandbox install-trainer install-worker install-cloud
 .PHONY: cloud-up cloud-down cloud-logs cloud-db-migrate cloud-db-upgrade cloud-db-downgrade cloud-api cloud-hub
-.PHONY: ui-install ui-dev ui-build ui-trainer ui-admin ui-provider ui-landing
+.PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
-.PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate
+.PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate sandbox-cloud-seed sandbox-console
+.PHONY: bump-patch bump-minor bump-major bump-pre changelog hooks-install
 
 .DEFAULT_GOAL := help
 
@@ -13,64 +14,104 @@
 # Help
 # ============================================================================
 
+# ANSI colors used by `make help`. Override with NO_COLOR=1 to disable.
+ifeq ($(NO_COLOR),1)
+C_RESET   :=
+C_TITLE   :=
+C_SECTION :=
+C_TAG     :=
+C_TARGET  :=
+C_DIM     :=
+else
+C_RESET   := \033[0m
+C_TITLE   := \033[1;38;5;213m
+C_SECTION := \033[1;38;5;39m
+C_TAG     := \033[0;38;5;245m
+C_TARGET  := \033[1;38;5;220m
+C_DIM     := \033[0;38;5;240m
+endif
+
 help:
-	@echo "disTensor Development Makefile"
-	@echo ""
-	@echo "Development:"
-	@echo "  make dev              Full dev setup (sync deps + generate protos)"
-	@echo "  make proto            Regenerate protobuf Python files"
-	@echo "  make test             Run all tests"
-	@echo "  make lint             Run linting (auto-fix with make format)"
-	@echo "  make format           Format code (auto-fix)"
-	@echo "  make clean            Clean generated/cache files"
-	@echo ""
-	@echo "Installation (role-specific extras):"
-	@echo "  make install          Install base package only"
-	@echo "  make install-dev      Install with dev deps (linting, testing)"
-	@echo "  make install-sandbox  Install with sandbox deps (docker)"
-	@echo "  make install-trainer  Install with trainer SDK deps (minimal)"
-	@echo "  make install-worker   Install with worker/daemon deps (telemetry)"
-	@echo "  make install-cloud    Install with cloud/hub deps (HTTP, DB, metrics)"
-	@echo ""
-	@echo "Cloud Control Plane (Docker-based services):"
-	@echo "  make cloud-up         Start Postgres, Redis, MinIO, Prometheus"
-	@echo "  make cloud-down       Stop cloud infrastructure"
-	@echo "  make cloud-logs       View cloud service logs"
-	@echo "  make cloud-db-migrate Create new migration (MSG='description')"
-	@echo "  make cloud-db-upgrade Apply pending migrations"
-	@echo "  make cloud-db-downgrade Rollback last migration"
-	@echo "  make cloud-api        Run HTTP API server (dev mode)"
-	@echo "  make cloud-hub        Run gRPC Hub server"
-	@echo ""
-	@echo "UI (React dashboards):"
-	@echo "  make ui-install       Install UI dependencies with pnpm"
-	@echo "  make ui-dev           Run all dashboards in dev mode"
-	@echo "  make ui-trainer       Run trainer dashboard only"
-	@echo "  make ui-admin         Run admin dashboard only"
-	@echo "  make ui-provider      Run provider app only"
-	@echo "  make ui-landing       Run landing page only"
-	@echo "  make ui-build         Build all dashboards for production (includes docs)"
-	@echo ""
-	@echo "Docs (Sphinx):"
-	@echo "  make docs-build       Build Sphinx docs to docs/_build/html"
-	@echo "  make docs-serve       Build and serve docs locally (port 8080)"
-	@echo "  make docs-ui          Build docs and copy into UI apps"
-	@echo ""
-	@echo "Sandbox (standalone, Docker-based local cluster):"
-	@echo "  make sandbox-up       Start standalone coordinator + 8 workers"
-	@echo "  make sandbox-down     Stop and cleanup"
-	@echo "  make sandbox-logs     View logs"
-	@echo "  make sandbox-scenario Run scenario (SCENARIO=dp_only|tp_only|dp_tp_pp)"
-	@echo ""
-	@echo "Sandbox with Cloud (uses cloud control plane):"
-	@echo "  make sandbox-cloud-up      Start cloud hub + 8 workers + API"
-	@echo "  make sandbox-cloud-down    Stop sandbox cloud"
-	@echo "  make sandbox-cloud-logs    View sandbox cloud logs"
-	@echo "  make sandbox-cloud-scenario Run scenario against cloud"
-	@echo "  make sandbox-cloud-migrate  Run DB migrations in sandbox"
-	@echo ""
-	@echo "CI/CD (see Makefile.ci):"
-	@echo "  make -f Makefile.ci help    Show CI/CD targets"
+	@SECTION='$(C_SECTION)%s$(C_RESET)\n$(C_TAG)%s$(C_RESET)\n'; \
+	TARGET='  $(C_TARGET)%-26s$(C_RESET) %s\n'; \
+	printf '\n$(C_TITLE)disTensor$(C_RESET)  $(C_DIM)— decentralized 4D-parallel training platform$(C_RESET)\n'; \
+	printf '$(C_DIM)Run any target with $(C_RESET)$(C_TARGET)make <target>$(C_RESET)$(C_DIM).  Disable colors with $(C_RESET)$(C_TARGET)NO_COLOR=1$(C_RESET)$(C_DIM).$(C_RESET)\n\n'; \
+	\
+	printf "$$SECTION" "Daily development" "Edit code, regenerate protos, lint, and run the test suite."; \
+	printf "$$TARGET" "dev"           "Sync all extras and regenerate protos (one-shot bootstrap)"; \
+	printf "$$TARGET" "proto"         "Regenerate Python stubs from distensor/proto/*.proto"; \
+	printf "$$TARGET" "test"          "Run the full pytest suite (1561 tests)"; \
+	printf "$$TARGET" "lint"          "Check formatting and lint with ruff (no fixes applied)"; \
+	printf "$$TARGET" "format"        "Auto-fix lint issues and reformat the codebase"; \
+	printf "$$TARGET" "clean"         "Remove generated proto files / caches / build artifacts"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Installation (role-specific pip extras)" "Pick exactly the deps you need — minimal by default."; \
+	printf "$$TARGET" "install"            "Editable install of the base package only (no extras)"; \
+	printf "$$TARGET" "install-dev"        "+ ruff / pytest / mypy / sphinx  (contributors)"; \
+	printf "$$TARGET" "install-sandbox"    "+ docker SDK  (needed for the sandbox targets)"; \
+	printf "$$TARGET" "install-trainer"    "+ trainer SDK  (submit jobs from your own process)"; \
+	printf "$$TARGET" "install-worker"     "+ psutil  (CUDA / ROCm / CPU compute nodes)"; \
+	printf "$$TARGET" "install-worker-mlx" "+ Apple MLX  (Apple Silicon Macs — BF16 + unified memory)"; \
+	printf "$$TARGET" "install-cloud"      "+ FastAPI / SQLAlchemy / asyncpg / redis / prometheus  (hub + API)"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Cloud control plane (backing services)" "Postgres + Redis + MinIO + Prometheus and the hub / API processes."; \
+	printf "$$TARGET" "cloud-up"             "Start Postgres + Redis + MinIO + Prometheus via docker compose"; \
+	printf "$$TARGET" "cloud-down"           "Stop and remove cloud infrastructure containers"; \
+	printf "$$TARGET" "cloud-logs"           "Tail logs from all cloud infrastructure services"; \
+	printf "$$TARGET" "cloud-api"            "Run the FastAPI cloud API in dev mode  (auto-reload :8000)"; \
+	printf "$$TARGET" "cloud-hub"            "Run the gRPC hub server connected to the cloud DB  (:50051)"; \
+	printf "$$TARGET" "cloud-db-migrate"     "Create a new Alembic migration  (MSG='describe change')"; \
+	printf "$$TARGET" "cloud-db-upgrade"     "Apply all pending Alembic migrations to the cloud DB"; \
+	printf "$$TARGET" "cloud-db-downgrade"   "Roll back the most recently applied migration"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Console (unified web UI)" "Single React SPA — trainer / provider / admin views from one app."; \
+	printf "$$TARGET" "console-install" "One-time pnpm install for the ui/ workspace"; \
+	printf "$$TARGET" "console-dev"     "Vite dev server on http://localhost:5173  (proxies /api → :8000)"; \
+	printf "$$TARGET" "console-build"   "Production bundle to ui/apps/console/dist/"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Sandbox — standalone" "In-memory hub + 8 workers in Docker. Fastest path to a 4D-parallel run."; \
+	printf "$$TARGET" "sandbox-up"       "Bring up coordinator + 8 workers via docker compose"; \
+	printf "$$TARGET" "sandbox-down"     "Tear down standalone sandbox and remove volumes"; \
+	printf "$$TARGET" "sandbox-logs"     "Tail logs from coordinator and all 8 workers"; \
+	printf "$$TARGET" "sandbox-scenario" "Run a training scenario  (SCENARIO=dp_only|tp_only|dp_tp_pp)"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Sandbox — with cloud control plane" "Full stack: hub + 8 workers + Postgres + Redis + MinIO + cloud API."; \
+	printf "$$TARGET" "sandbox-cloud-up"       "Start hub + workers + cloud API + Postgres/Redis/MinIO"; \
+	printf "$$TARGET" "sandbox-cloud-down"     "Tear down the entire stack and remove volumes"; \
+	printf "$$TARGET" "sandbox-cloud-logs"     "Tail logs from every sandbox-cloud container"; \
+	printf "$$TARGET" "sandbox-cloud-scenario" "Run a scenario inside the runner container  (SCENARIO=...)"; \
+	printf "$$TARGET" "sandbox-cloud-migrate"  "Run alembic upgrade head against the sandbox DB"; \
+	printf "$$TARGET" "sandbox-cloud-seed"     "Seed dev trainer + provider accounts and print their API keys"; \
+	printf "$$TARGET" "sandbox-console"        "Run the console pointed at the sandbox cloud API"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Mac ARM packaging" "The .pkg compute providers download to start contributing compute."; \
+	printf "$$TARGET" "package-macos" "Build the macOS .pkg via pkgbuild + productbuild → dist/macos/"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Docs (Sphinx)" "Architecture and reference docs."; \
+	printf "$$TARGET" "docs-build" "Build the Sphinx site to docs/_build/html"; \
+	printf "$$TARGET" "docs-serve" "Build and serve docs locally at http://localhost:8080"; \
+	printf "$$TARGET" "docs-ui"    "Copy built docs into the console app under public/docs"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Versioning (commitizen + conventional commits)" "Bump versions / regenerate the changelog / install the commit-msg hook."; \
+	printf "$$TARGET" "bump-patch"    "Bump patch version  (X.Y.Z → X.Y.Z+1)"; \
+	printf "$$TARGET" "bump-minor"    "Bump minor version  (X.Y.Z → X.Y+1.0)"; \
+	printf "$$TARGET" "bump-major"    "Bump major version  (X.Y.Z → X+1.0.0)"; \
+	printf "$$TARGET" "bump-pre"      "Bump pre-release    (X.Y.Z → X.Y.Z+1a0)"; \
+	printf "$$TARGET" "changelog"     "Regenerate CHANGELOG.md from commit history"; \
+	printf "$$TARGET" "hooks-install" "Install the commit-msg hook  (conventional commit enforcement)"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "CI / CD" "Targets used by GitHub Actions and release pipelines."; \
+	printf "$$TARGET" "-f Makefile.ci help" "Show all CI/CD targets in Makefile.ci"; \
+	printf '\n'
 
 # ============================================================================
 # Core Development
@@ -99,9 +140,7 @@ clean:
 	rm -rf .ruff_cache .pytest_cache .mypy_cache
 	rm -rf dist *.egg-info
 	rm -rf docs/_build
-	rm -rf ui/apps/trainer-dashboard/public/docs
-	rm -rf ui/apps/admin-dashboard/public/docs
-	rm -rf ui/apps/provider-app/public/docs
+	rm -rf ui/apps/console/public/docs
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 
 # ============================================================================
@@ -123,6 +162,16 @@ install-trainer:
 install-worker:
 	uv pip install -e ".[worker]"
 
+install-worker-mlx:
+	uv pip install -e ".[worker-mlx]"
+
+# ============================================================================
+# Mac ARM packaging
+# ============================================================================
+
+package-macos:
+	bash packaging/macos/build-pkg.sh
+
 install-cloud:
 	uv pip install -e ".[cloud]"
 
@@ -136,7 +185,7 @@ export
 MSG ?= auto
 
 cloud-up:
-	docker compose -f docker-compose.cloud.yml up -d postgres redis minio minio-setup prometheus
+	docker compose -f docker/docker-compose.infra.yml up -d postgres redis minio minio-setup prometheus
 	@echo "Waiting for services to be healthy..."
 	@sleep 3
 	@echo "Cloud infrastructure is up!"
@@ -146,10 +195,10 @@ cloud-up:
 	@echo "  Prometheus: localhost:9090"
 
 cloud-down:
-	docker compose -f docker-compose.cloud.yml down -v --remove-orphans
+	docker compose -f docker/docker-compose.infra.yml down -v --remove-orphans
 
 cloud-logs:
-	docker compose -f docker-compose.cloud.yml logs -f
+	docker compose -f docker/docker-compose.infra.yml logs -f
 
 cloud-db-migrate:
 	cd distensor/cloud/db && alembic revision --autogenerate -m "$(MSG)"
@@ -167,29 +216,22 @@ cloud-hub:
 	uv run python -m distensor.hub
 
 # ============================================================================
-# UI (React dashboards)
+# Console (unified React web UI: trainer + provider + admin views)
 # ============================================================================
 
-ui-install:
+console-install:
 	cd ui && pnpm install
 
-ui-dev: ui-install
-	cd ui && pnpm dev
+console-dev: console-install
+	cd ui && pnpm --filter console dev
 
-ui-trainer: ui-install
-	cd ui && pnpm dev:trainer
+console-build: console-install
+	cd ui && pnpm --filter console build
 
-ui-admin: ui-install
-	cd ui && pnpm dev:admin
-
-ui-provider: ui-install
-	cd ui && pnpm dev:provider
-
-ui-landing: ui-install
-	cd ui && pnpm dev:landing
-
-ui-build: ui-install docs-ui
-	cd ui && pnpm build
+# Backwards-compatible aliases
+ui-install: console-install
+ui-dev: console-dev
+ui-build: console-build
 
 # ============================================================================
 # Docs (Sphinx)
@@ -203,15 +245,9 @@ docs-serve: docs-build
 	cd docs/_build/html && python -m http.server 8080
 
 docs-ui: docs-build
-	rm -rf ui/apps/trainer-dashboard/public/docs
-	rm -rf ui/apps/admin-dashboard/public/docs
-	rm -rf ui/apps/provider-app/public/docs
-	mkdir -p ui/apps/trainer-dashboard/public/docs
-	mkdir -p ui/apps/admin-dashboard/public/docs
-	mkdir -p ui/apps/provider-app/public/docs
-	cp -R docs/_build/html/. ui/apps/trainer-dashboard/public/docs
-	cp -R docs/_build/html/. ui/apps/admin-dashboard/public/docs
-	cp -R docs/_build/html/. ui/apps/provider-app/public/docs
+	rm -rf ui/apps/console/public/docs
+	mkdir -p ui/apps/console/public/docs
+	cp -R docs/_build/html/. ui/apps/console/public/docs
 
 # ============================================================================
 # Sandbox (standalone local cluster)
@@ -236,7 +272,7 @@ sandbox-scenario:
 # ============================================================================
 
 sandbox-cloud-up:
-	docker compose -p distensor-cloud -f sandbox/docker-compose.cloud.yml up -d --build
+	docker compose -p distensor-cloud -f docker/docker-compose.yml up -d --build
 	@echo "Waiting for services to be healthy..."
 	@sleep 5
 	@echo ""
@@ -250,13 +286,46 @@ sandbox-cloud-up:
 	@echo "Run scenarios with: make sandbox-cloud-scenario SCENARIO=dp_only"
 
 sandbox-cloud-down:
-	docker compose -p distensor-cloud -f sandbox/docker-compose.cloud.yml down -v --remove-orphans
+	docker compose -p distensor-cloud -f docker/docker-compose.yml down -v --remove-orphans
 
 sandbox-cloud-logs:
-	docker compose -p distensor-cloud -f sandbox/docker-compose.cloud.yml logs -f
+	docker compose -p distensor-cloud -f docker/docker-compose.yml logs -f
 
 sandbox-cloud-scenario:
-	docker compose -p distensor-cloud -f sandbox/docker-compose.cloud.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)
+	docker compose -p distensor-cloud -f docker/docker-compose.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)
 
 sandbox-cloud-migrate:
-	docker compose -p distensor-cloud -f sandbox/docker-compose.cloud.yml exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
+	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
+
+# Seed dev trainer + provider accounts inside the sandbox cloud DB and
+# print API keys you can paste into the console.
+sandbox-cloud-seed:
+	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api python /app/scripts/seed_dev_accounts.py
+
+# Run the console dev server pointed at the sandbox cloud API on
+# localhost:8000. Open http://localhost:5173 and sign in with one of the
+# keys from `make sandbox-cloud-seed`.
+sandbox-console: console-install
+	cd ui && VITE_API_TARGET=http://localhost:8000 pnpm --filter console dev
+
+# ============================================================================
+# Versioning (commitizen)
+# ============================================================================
+
+bump-patch:
+	uv run cz bump --yes --increment PATCH
+
+bump-minor:
+	uv run cz bump --yes --increment MINOR
+
+bump-major:
+	uv run cz bump --yes --increment MAJOR
+
+bump-pre:
+	uv run cz bump --yes --prerelease alpha
+
+changelog:
+	uv run cz changelog
+
+hooks-install:
+	uv run pre-commit install --hook-type commit-msg

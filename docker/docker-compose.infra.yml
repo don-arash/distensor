@@ -1,13 +1,14 @@
-version: '3.8'
-
-# Docker Compose for disTensor cloud development environment
-# Provides: Postgres, Redis, MinIO, Hub, and API services
+# Infra-only compose file for host-side cloud development.
+#
+# Brings up Postgres + Redis + MinIO + Prometheus so you can run the hub and
+# HTTP API on the host via `make cloud-hub` / `make cloud-api` (useful when
+# attaching a Python debugger or iterating on backend code without rebuilding
+# the Docker image on every edit).
+#
+# For the full dockerized stack (hub + api + console + workers), use
+# `make sandbox-cloud-up`, which uses docker/docker-compose.yml.
 
 services:
-  # ==========================================================================
-  # Databases and Storage
-  # ==========================================================================
-
   postgres:
     image: postgres:16-alpine
     container_name: distensor-postgres
@@ -56,7 +57,6 @@ services:
       timeout: 20s
       retries: 3
 
-  # Create default buckets
   minio-setup:
     image: minio/mc:latest
     container_name: distensor-minio-setup
@@ -71,63 +71,18 @@ services:
       exit 0;
       "
 
-  # ==========================================================================
-  # Observability
-  # ==========================================================================
-
   prometheus:
     image: prom/prometheus:v2.48.0
     container_name: distensor-prometheus
     ports:
       - "9090:9090"
     volumes:
-      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
       - '--web.enable-lifecycle'
-
-  # ==========================================================================
-  # disTensor Services
-  # ==========================================================================
-
-  hub:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.hub
-    container_name: distensor-hub
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql://distensor:distensor@postgres:5432/distensor
-      REDIS_URL: redis://redis:6379/0
-      OBJECT_STORAGE_URL: http://minio:9000
-      DISTENSOR_ENV: dev
-    ports:
-      - "50051:50051"
-      - "9091:9091"  # Hub metrics
-
-  api:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.api
-    container_name: distensor-api
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql://distensor:distensor@postgres:5432/distensor
-      REDIS_URL: redis://redis:6379/0
-      OBJECT_STORAGE_URL: http://minio:9000
-      DISTENSOR_ENV: dev
-    ports:
-      - "8000:8000"
 
 volumes:
   postgres_data:

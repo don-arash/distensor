@@ -105,15 +105,15 @@ The disTensor production deployment has two co-located services with distinct re
 ### Development with Docker
 
 ```bash
-# Start all services
-docker compose -f docker-compose.cloud.yml up -d
+# Start backing infrastructure (Postgres + Redis + MinIO + Prometheus)
+make cloud-up
 
 # Run migrations
 cd distensor/cloud/db
 alembic upgrade head
 
 # Start the API (outside Docker for development)
-python -m distensor.cloud.api.main --reload
+make cloud-api
 ```
 
 ### Configuration

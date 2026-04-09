@@ -26,7 +26,7 @@ services:
   runner:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_runner
     networks:
       - mesh_net
@@ -44,7 +44,7 @@ services:
   worker_0:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_0
     hostname: worker_0
     environment:
@@ -69,7 +69,7 @@ services:
   worker_1:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_1
     hostname: worker_1
     environment:
@@ -94,7 +94,7 @@ services:
   worker_2:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_2
     hostname: worker_2
     environment:
@@ -119,7 +119,7 @@ services:
   worker_3:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_3
     hostname: worker_3
     environment:
@@ -144,7 +144,7 @@ services:
   worker_4:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_4
     hostname: worker_4
     environment:
@@ -169,7 +169,7 @@ services:
   worker_5:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_5
     hostname: worker_5
     environment:
@@ -194,7 +194,7 @@ services:
   worker_6:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_6
     hostname: worker_6
     environment:
@@ -219,7 +219,7 @@ services:
   worker_7:
     build:
       context: ..
-      dockerfile: sandbox/Dockerfile.worker
+      dockerfile: docker/Dockerfile.worker
     container_name: distensor_worker_7
     hostname: worker_7
     environment:

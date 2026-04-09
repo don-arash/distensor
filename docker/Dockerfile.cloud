@@ -1,0 +1,61 @@
+# Shared image for the disTensor cloud control plane:
+#   - hub      (gRPC)        — distensor.hub
+#   - api      (HTTP)        — distensor.cloud.api.main
+#   - migrate  (alembic)     — distensor.cloud.db.migrate
+#
+# All three services run from this same image. The CMD is overridden in
+# docker/docker-compose.yml so we only build it ONCE per
+# `docker compose build`, not three times.
+#
+# Cache layout (top → bottom = least → most volatile):
+#   1. apt deps                   — almost never invalidated
+#   2. uv binary                  — rarely invalidated
+#   3. requirements (pyproject)   — invalidated only when pyproject.toml changes
+#   4. distensor source           — invalidated on every code edit
+#
+# Step 3 is the expensive one (~100s, downloads torch + fastapi + asyncpg).
+# Step 4 is cheap. Putting source AFTER deps means routine code edits do
+# not retrigger the dep install — the bottleneck of the previous setup.
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# 1. apt deps
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc \
+        libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# 2. uv (fast package manager)
+RUN pip install --no-cache-dir uv
+
+# 3. third-party deps from pyproject.toml [cloud] extra
+#    We compile a frozen requirements file from pyproject.toml first, then
+#    install from that file. This layer ONLY invalidates when pyproject.toml
+#    changes — code edits under distensor/ leave it cached.
+COPY pyproject.toml README.md ./
+RUN uv pip compile pyproject.toml --extra cloud -o /tmp/requirements.cloud.txt && \
+    uv pip install --system --no-cache -r /tmp/requirements.cloud.txt && \
+    rm /tmp/requirements.cloud.txt
+
+# 4. distensor source — changes frequently, but no deps to download
+COPY distensor/ distensor/
+COPY scripts/ scripts/
+
+# 5. generate proto stubs inside the image. The host-side *_pb2.py files are
+#    excluded via .dockerignore to keep builds hermetic, so we regenerate them
+#    here. grpcio-tools + mypy-protobuf are build-only and removed afterward.
+RUN uv pip install --system --no-cache grpcio-tools mypy-protobuf && \
+    python scripts/gen_proto.py && \
+    uv pip uninstall --system grpcio-tools mypy-protobuf
+
+RUN uv pip install --system --no-deps --no-cache -e .
+
+# Default env (overridable in compose)
+ENV DISTENSOR_AUTH_ENABLED=0
+ENV DISTENSOR_API_KEY=
+
+EXPOSE 8000 50051 9091
+
+# No CMD here — each service in docker/docker-compose.yml sets its own.

@@ -13,7 +13,7 @@ import docker
 if TYPE_CHECKING:
     from docker.models.containers import Container
 
-CLOUD_COMPOSE_FILE = Path(__file__).parent / "docker-compose.cloud.yml"
+CLOUD_COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.yml"
 API_PORT = 8000
 LOCAL_COORDINATOR_PORT = 50051
 COORDINATOR_PORT = 50051
@@ -125,7 +125,7 @@ class MeshHarness:
         # Cloud mode uses HybridNodeRegistry with external storage
         if self._config.cloud_mode:
             env["DISTENSOR_ENV"] = "dev"
-            # DATABASE_URL and REDIS_URL are set in docker-compose.cloud.yml
+            # DATABASE_URL and REDIS_URL are set in docker/docker-compose.yml
 
         subprocess.run(cmd, check=True, capture_output=True, env=env)
         self._running = True
