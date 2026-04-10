@@ -178,7 +178,23 @@ make lint   # no dead imports
 
 ---
 
-## Step 1: `StageCompiler` — Stage Extraction + FX Tracing
+## Step 1: `StageCompiler` — Stage Extraction + FX Tracing  ✅ DONE (2026-04-10)
+
+**Status**: Complete. New module `distensor/training/stage_compiler.py` provides `StageCompiler`, `_StageModule` (sequential `nn.ModuleList` wrapper), `CompiledStage` dataclass, and a `_flatten_graph_module` helper. Tests in `tests/training/test_stage_compiler.py` cover single-stage round-trip vs the original model, two-stage composition, a stage containing a custom (unregistered) `TinyMLP` block, missing-module errors, `tp_degree=0` rejection, and a non-traceable model that surfaces `TraceabilityError`. `make test` is green (1591 passed, 22 skipped); `ruff check` is clean on the new files.
+
+Design notes worth carrying forward:
+
+- **Flattening pass.** `fx_serde` only round-trips children whose **type** is in the module registry and serializes via `named_children()`, so it expects a flat root of registered leaves. After tracing `_StageModule`, the GraphModule still references leaves under the original dotted hierarchy (e.g. `stage_children.0.fc1`). `_flatten_graph_module` walks the graph, copies each referenced leaf submodule (and any `get_attr` parameter/buffer) onto a fresh root under a sanitized flat name (`__` separator), and rewrites every `call_module` / `get_attr` target. The resulting GraphModule is `fx_serde`-compatible without changing `fx_serde` itself. This means custom transformer/SSM blocks **never need to be registered** — only their leaf children do.
+- **`_StageModule` uses `nn.ModuleList`.** The plan sketch used `self.add_module(safe(orig_name), mod)` + `for mod in self.children()`. Switched to `self.stage_children = nn.ModuleList(modules)` because FX traces `for mod in self.module_list:` reliably and we don't depend on the friendly child names anyway (the flattening pass renames everything). Original module names are still preserved on `CompiledStage.module_names` for diagnostics.
+- **TP degree > 1 with a `tp_spec` raises `NotImplementedError`** pointing at Step 2. The deepcopy + per-rank loop is wired in but the body is a no-op for `tp_degree == 1`. The `_has_cached_shapes` tripwire is in place; trivially satisfied today since we trace and flatten fresh.
+- **Compile-time composition check via meta-tensor dummy forward** (plan §1b) is **not** implemented. FX tracing itself surfaces composition mismatches early enough — the dedicated check would only add value for stages that trace successfully but compose wrong, which the simple `x → x` chain forbids by construction. Revisit in Step 5 if real models need it.
+- **`NameMap` (plan §2d)** is deferred to Step 2. Step 1 inlines `_sanitize(name) = name.replace(".", "__")` and uses an in-pass collision counter (`safe`, `safe_1`, `safe_2`, …). The full bidirectional `NameMap` arrives with the TP graph transform.
+
+What ships next (Step 2): `distensor/graph/tp_transform.py` with `apply_tp_sharding`, `distensor/graph/tp_ops.py` with the marker functions + `wire_tp_executor`, `fx_serde` extension for `call_function` qualified-name allowlist, and the proper `NameMap` class.
+
+---
+
+### Original plan text
 
 New module that replaces the extraction and compilation logic.
 
