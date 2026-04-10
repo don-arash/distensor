@@ -1,16 +1,16 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { auth as authApi } from "@distensor/api-client";
 
 import { detectRoleFromKey, useAuth } from "../lib/store";
 
-type Tab = "signin" | "register-trainer" | "register-provider";
+type View = "signin" | "register" | "pick-role" | "issued";
 
 export default function LoginRoute() {
   const navigate = useNavigate();
   const setKey = useAuth((s) => s.setKey);
 
-  const [tab, setTab] = useState<Tab>("signin");
+  const [view, setView] = useState<View>("signin");
   const [apiKey, setApiKey] = useState("");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -18,20 +18,27 @@ export default function LoginRoute() {
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function handleSignIn() {
+  function handleSignIn() {
     setError(null);
     const role = detectRoleFromKey(apiKey);
     if (!role) {
       setError("Invalid API key format. Expected dt_u_… or dt_p_…");
       return;
     }
-    // For provider keys we treat them as 'provider' role; admin scope is
-    // surfaced via the validate path on first protected request.
     setKey(apiKey, role, { id: role });
     navigate("/");
   }
 
-  async function handleRegister(kind: "user" | "provider") {
+  function handleStartRegister() {
+    setError(null);
+    if (!email || !name) {
+      setError("Name and email are required.");
+      return;
+    }
+    setView("pick-role");
+  }
+
+  async function handlePickRole(kind: "user" | "provider") {
     setError(null);
     setBusy(true);
     try {
@@ -40,14 +47,16 @@ export default function LoginRoute() {
           ? await authApi.registerUser({ email, name })
           : await authApi.registerProvider({ email, name });
       setIssuedKey(result.api_key);
+      setView("issued");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setView("register");
     } finally {
       setBusy(false);
     }
   }
 
-  function handleContinueAfterRegister() {
+  function handleContinue() {
     if (!issuedKey) return;
     const role = detectRoleFromKey(issuedKey);
     if (!role) {
@@ -61,48 +70,92 @@ export default function LoginRoute() {
   return (
     <div className="login">
       <div className="panel">
-        <h1>disTensor Console</h1>
-        <div className="sub">Sign in with an API key, or create an account.</div>
-
-        <div className="tabs">
-          <button className={tab === "signin" ? "active" : ""} onClick={() => setTab("signin")}>
-            Sign in
-          </button>
-          <button
-            className={tab === "register-trainer" ? "active" : ""}
-            onClick={() => setTab("register-trainer")}
+        <div style={{ marginBottom: 24 }}>
+          <Link
+            to="/"
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 11,
+              color: "var(--text-muted)",
+            }}
           >
-            New trainer
-          </button>
-          <button
-            className={tab === "register-provider" ? "active" : ""}
-            onClick={() => setTab("register-provider")}
-          >
-            New provider
-          </button>
+            ← Back
+          </Link>
         </div>
 
-        {tab === "signin" && (
+        <h1>
+          dis<span style={{ color: "var(--text)" }}>T</span>ensor
+        </h1>
+
+        {/* ── Sign In ── */}
+        {view === "signin" && (
           <>
+            <div className="sub">Sign in with your API key.</div>
             <div className="field">
               <label>API key</label>
               <input
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder="dt_u_…  or  dt_p_…"
+                onKeyDown={(e) => e.key === "Enter" && apiKey && handleSignIn()}
               />
             </div>
-            <button className="primary" onClick={handleSignIn} disabled={!apiKey}>
+            <button
+              className="primary"
+              onClick={handleSignIn}
+              disabled={!apiKey}
+              style={{ width: "100%" }}
+            >
               Sign in
             </button>
+            <div
+              style={{
+                textAlign: "center",
+                marginTop: 20,
+                paddingTop: 20,
+                borderTop: "1px solid var(--border)",
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 12,
+                  color: "var(--text-muted)",
+                }}
+              >
+                No account?{" "}
+              </span>
+              <button
+                onClick={() => { setView("register"); setError(null); }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--accent)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 12,
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                Create one
+              </button>
+            </div>
           </>
         )}
 
-        {(tab === "register-trainer" || tab === "register-provider") && !issuedKey && (
+        {/* ── Register: name + email ── */}
+        {view === "register" && (
           <>
+            <div className="sub">Create your account.</div>
             <div className="field">
               <label>Name</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} />
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && name && email && handleStartRegister()
+                }
+              />
             </div>
             <div className="field">
               <label>Email</label>
@@ -110,34 +163,157 @@ export default function LoginRoute() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && name && email && handleStartRegister()
+                }
               />
             </div>
             <button
               className="primary"
-              disabled={busy || !email || !name}
-              onClick={() =>
-                handleRegister(tab === "register-trainer" ? "user" : "provider")
-              }
+              disabled={!email || !name}
+              onClick={handleStartRegister}
+              style={{ width: "100%" }}
             >
-              {busy ? "Creating…" : "Create account"}
+              Continue
             </button>
+            <div style={{ textAlign: "center", marginTop: 16 }}>
+              <button
+                onClick={() => { setView("signin"); setError(null); }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 12,
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                Already have a key? Sign in
+              </button>
+            </div>
           </>
         )}
 
-        {issuedKey && (
+        {/* ── Pick Role ── */}
+        {view === "pick-role" && (
           <>
-            <h2>Save your API key</h2>
-            <p style={{ color: "var(--text-dim)", fontSize: 12 }}>
-              This is the only time the raw key is shown. Copy it now and store it
-              somewhere safe (e.g. a password manager). Provider keys go in the
-              <span className="kbd">DISTENSOR_API_KEY</span> env var on your Mac
-              installer.
+            <div className="sub">What do you want to do?</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <button
+                onClick={() => handlePickRole("user")}
+                disabled={busy}
+                style={{
+                  width: "100%",
+                  padding: "16px 20px",
+                  textAlign: "left",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: "var(--font-display)",
+                    fontSize: 15,
+                    fontWeight: 600,
+                    color: "var(--text)",
+                  }}
+                >
+                  Train models
+                </span>
+                <span
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 11,
+                    color: "var(--text-muted)",
+                  }}
+                >
+                  Submit runs, define parallelism, monitor loss curves
+                </span>
+              </button>
+              <button
+                onClick={() => handlePickRole("provider")}
+                disabled={busy}
+                style={{
+                  width: "100%",
+                  padding: "16px 20px",
+                  textAlign: "left",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: "var(--font-display)",
+                    fontSize: 15,
+                    fontWeight: 600,
+                    color: "var(--text)",
+                  }}
+                >
+                  Provide compute
+                </span>
+                <span
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 11,
+                    color: "var(--text-muted)",
+                  }}
+                >
+                  Contribute GPUs, earn per compute-hour, track your fleet
+                </span>
+              </button>
+            </div>
+            {busy && (
+              <div
+                className="loading"
+                style={{ textAlign: "center", marginTop: 12 }}
+              >
+                Creating account…
+              </div>
+            )}
+            <div style={{ textAlign: "center", marginTop: 16 }}>
+              <button
+                onClick={() => { setView("register"); setError(null); }}
+                disabled={busy}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 12,
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                ← Back
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* ── Issued Key ── */}
+        {view === "issued" && issuedKey && (
+          <>
+            <h2 style={{ marginTop: 8 }}>Save your API key</h2>
+            <p
+              style={{
+                color: "var(--text-dim)",
+                fontSize: 12,
+                lineHeight: 1.7,
+              }}
+            >
+              This is the only time the raw key is shown. Copy it now and store
+              it somewhere safe. Provider keys go in the{" "}
+              <span className="kbd">DISTENSOR_API_KEY</span> env var on your
+              worker node.
             </p>
             <div className="code">{issuedKey}</div>
             <button
               className="primary"
-              style={{ marginTop: 12, width: "100%" }}
-              onClick={handleContinueAfterRegister}
+              style={{ marginTop: 16, width: "100%" }}
+              onClick={handleContinue}
             >
               Continue to console
             </button>

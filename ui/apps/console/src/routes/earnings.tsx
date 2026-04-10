@@ -4,23 +4,33 @@ import { usage as usageApi } from "@distensor/api-client";
 import { formatBytes, formatDuration } from "../lib/format";
 
 export default function EarningsRoute() {
-  const q = useQuery({ queryKey: ["usage", "provider"], queryFn: () => usageApi.forProvider() });
+  const q = useQuery({
+    queryKey: ["usage", "provider"],
+    queryFn: () => usageApi.forProvider(),
+  });
 
   return (
     <>
-      <h1>Earnings & usage</h1>
+      <h1>Earnings &amp; Usage</h1>
+
       <div className="cards">
         <div className="card metric">
-          <div className="label">Compute time delivered</div>
-          <div className="value">{q.data ? formatDuration(q.data.total_duration_seconds) : "—"}</div>
+          <div className="label">Compute delivered</div>
+          <div className="value">
+            {q.data ? formatDuration(q.data.total_duration_seconds) : "—"}
+          </div>
         </div>
         <div className="card metric">
           <div className="label">Steps completed</div>
-          <div className="value">{q.data?.total_steps.toLocaleString() ?? "—"}</div>
+          <div className="value">
+            {q.data?.total_steps.toLocaleString() ?? "—"}
+          </div>
         </div>
         <div className="card metric">
           <div className="label">Data transferred</div>
-          <div className="value">{q.data ? formatBytes(q.data.total_bytes_transferred) : "—"}</div>
+          <div className="value">
+            {q.data ? formatBytes(q.data.total_bytes_transferred) : "—"}
+          </div>
         </div>
         <div className="card metric">
           <div className="label">Runs supported</div>
@@ -30,9 +40,10 @@ export default function EarningsRoute() {
 
       <div className="card">
         <h2>Payouts</h2>
-        <p style={{ color: "var(--text-dim)" }}>
+        <p style={{ color: "var(--text-dim)", fontSize: 13, lineHeight: 1.7 }}>
           Provider payout integration is not yet enabled. Usage is recorded as
-          an immutable ledger; see the API at <span className="kbd">/usage/provider</span>.
+          an immutable ledger; query via the API at{" "}
+          <span className="kbd">/usage/provider</span>.
         </p>
       </div>
     </>
