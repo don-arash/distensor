@@ -1,0 +1,92 @@
+/* disTensor TUI — terminal-aesthetic styles */
+
+Screen {
+    background: $surface;
+}
+
+.screen-title {
+    text-style: bold;
+    padding: 1 0;
+    color: $text;
+}
+
+/* Status bar */
+.status-bar {
+    dock: top;
+    height: 1;
+    background: $primary-background;
+    color: $text;
+    padding: 0 1;
+}
+
+/* Panels */
+#panels {
+    height: 1fr;
+    padding: 1 0;
+}
+
+.panel {
+    width: 1fr;
+    border: round $primary;
+    padding: 1;
+    margin: 0 1;
+}
+
+.panel-title {
+    text-style: bold;
+    margin: 0 0 1 0;
+}
+
+/* Metric tiles */
+MetricTile {
+    height: 3;
+    margin: 0 0 1 0;
+    padding: 0 1;
+}
+
+.tile-title {
+    text-style: dim;
+}
+
+.tile-value {
+    text-style: bold;
+}
+
+/* Session stats */
+#session-stats {
+    dock: bottom;
+    height: 1;
+    background: $primary-background;
+    padding: 0 2;
+}
+
+#session-stats Static {
+    width: 1fr;
+    color: $text-muted;
+}
+
+/* Logs */
+.log-view {
+    height: 1fr;
+    overflow-y: auto;
+    padding: 0 1;
+}
+
+/* Settings */
+#settings-content {
+    padding: 1;
+}
+
+/* Onboarding */
+#onboarding-container {
+    width: 64;
+    max-height: 80%;
+    border: thick $accent;
+    background: $surface;
+    padding: 1 2;
+}
+
+/* Health grid */
+#health-grid {
+    padding: 1;
+}

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "distensor-tui"
+version = "0.1.0"
+description = "disTensor provider terminal UI — live dashboard for your compute node"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=0.50",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+distensor = "distensor_tui.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["distensor_tui"]
