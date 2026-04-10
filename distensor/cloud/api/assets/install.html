@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install disTensor — Provider Node</title>
+<style>
+  :root {
+    --bg: #0a0a0a; --surface: #141414; --border: #252525;
+    --text: #e0e0e0; --muted: #888; --accent: #6d9eeb;
+    --green: #66bb6a; --code-bg: #1a1a2e;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg); color: var(--text);
+    line-height: 1.6; min-height: 100vh;
+  }
+  .container { max-width: 640px; margin: 0 auto; padding: 3rem 1.5rem; }
+  h1 { font-size: 1.5rem; font-weight: 600; margin-bottom: .25rem; }
+  .subtitle { color: var(--muted); margin-bottom: 2.5rem; font-size: .95rem; }
+  .step { margin-bottom: 2rem; }
+  .step-label {
+    font-size: .75rem; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); margin-bottom: .5rem;
+  }
+  .step p { color: var(--muted); font-size: .9rem; margin-bottom: .75rem; }
+  .cmd-box {
+    position: relative; background: var(--code-bg);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem 3rem 1rem 1rem; overflow-x: auto;
+  }
+  .cmd-box code {
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: .85rem; white-space: pre; color: var(--text);
+  }
+  .cmd-box .placeholder { color: var(--accent); }
+  .copy-btn {
+    position: absolute; top: .6rem; right: .6rem;
+    background: transparent; border: 1px solid var(--border);
+    color: var(--muted); border-radius: 4px;
+    padding: 4px 8px; font-size: .7rem; cursor: pointer;
+    transition: all .15s;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .copy-btn.copied { border-color: var(--green); color: var(--green); }
+  .what-happens {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.25rem 1.25rem 1rem;
+  }
+  .what-happens h3 {
+    font-size: .8rem; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--muted); margin-bottom: .75rem;
+  }
+  .what-happens ul { list-style: none; }
+  .what-happens li {
+    font-size: .85rem; color: var(--muted); padding: .25rem 0;
+    padding-left: 1.25rem; position: relative;
+  }
+  .what-happens li::before {
+    content: '\2713'; position: absolute; left: 0;
+    color: var(--green); font-size: .75rem;
+  }
+  .links {
+    margin-top: 2.5rem; padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    display: flex; gap: 1.5rem; flex-wrap: wrap;
+  }
+  .links a {
+    color: var(--muted); text-decoration: none;
+    font-size: .8rem; transition: color .15s;
+  }
+  .links a:hover { color: var(--accent); }
+  .req { color: var(--muted); font-size: .8rem; margin-bottom: 2rem; }
+  .req span { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Install disTensor</h1>
+  <p class="subtitle">Set up a provider node on macOS in one command.</p>
+
+  <p class="req">
+    Requires <span>Apple Silicon</span> and <span>macOS 13+</span>
+  </p>
+
+  <div class="step">
+    <div class="step-label">Run this in Terminal</div>
+    <div class="cmd-box" id="cmd">
+      <code>DISTENSOR_API_KEY=<span class="placeholder">YOUR_KEY</span> \
+  curl -fsSL {{BASE_URL}}/install/macos.sh | bash</code>
+      <button class="copy-btn" onclick="copyCmd()">copy</button>
+    </div>
+    <p style="margin-top:.5rem">
+      Replace <code style="color:var(--accent);background:var(--code-bg);
+      padding:2px 5px;border-radius:3px;font-size:.85rem">YOUR_KEY</code>
+      with your provider API key.
+    </p>
+  </div>
+
+  <div class="what-happens">
+    <h3>What this does</h3>
+    <ul>
+      <li>Installs a Python venv at <code>~/.distensor/</code></li>
+      <li>Installs <code>distensor-server</code> and <code>distensor-tui</code></li>
+      <li>Connects to the hub at <code>{{HUB_ENDPOINT}}</code></li>
+      <li>Registers a LaunchAgent so the node starts on login</li>
+      <li>Starts the node immediately</li>
+    </ul>
+  </div>
+
+  <div class="step" style="margin-top:2rem">
+    <div class="step-label">After install</div>
+    <div class="cmd-box">
+      <code>distensor</code>
+      <button class="copy-btn" onclick="copyText('distensor',this)">copy</button>
+    </div>
+    <p style="margin-top:.5rem">Opens the provider dashboard.</p>
+  </div>
+
+  <div class="step">
+    <div class="step-label">Uninstall</div>
+    <div class="cmd-box">
+      <code>curl -fsSL {{BASE_URL}}/install/uninstall.sh | bash</code>
+      <button class="copy-btn"
+        onclick="copyText('curl -fsSL {{BASE_URL}}/install/uninstall.sh | bash',this)">copy</button>
+    </div>
+  </div>
+
+  <div class="links">
+    <a href="{{BASE_URL}}/install/macos.sh">View installer script</a>
+    <a href="{{BASE_URL}}/install/simple/">Package index</a>
+  </div>
+</div>
+<script>
+function copyCmd() {
+  const t = 'DISTENSOR_API_KEY=YOUR_KEY curl -fsSL {{BASE_URL}}/install/macos.sh | bash';
+  navigator.clipboard.writeText(t);
+  const b = document.querySelector('#cmd .copy-btn');
+  b.textContent = 'copied'; b.classList.add('copied');
+  setTimeout(() => { b.textContent = 'copy'; b.classList.remove('copied'); }, 1500);
+}
+function copyText(t, btn) {
+  navigator.clipboard.writeText(t);
+  btn.textContent = 'copied'; btn.classList.add('copied');
+  setTimeout(() => { btn.textContent = 'copy'; btn.classList.remove('copied'); }, 1500);
+}
+</script>
+</body>
+</html>

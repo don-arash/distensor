@@ -121,6 +121,7 @@ include = [
     "distensor/**/*.py",
     "distensor/py.typed",
     "distensor/proto/*.proto",
+    "distensor/cloud/api/assets/**",
 ]
 
 
