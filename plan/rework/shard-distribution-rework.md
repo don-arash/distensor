@@ -315,7 +315,33 @@ Rationale: silent fallbacks are how we got here. Fail loud, fail early.
 
 ---
 
-## Step 2: Graph-Level TP Sharding
+## Step 2: Graph-Level TP Sharding  ✅ DONE (2026-04-10)
+
+**Status**: Complete. New modules:
+
+- `distensor/graph/tp_ops.py` — `tp_allreduce` / `tp_allgather` markers (no-ops on the trainer side) and `wire_tp_executor(gm, tp_executor, micro_batch_id)` for worker-side replacement of marker targets with closures bound to a real `TPSyncExecutor`. Sync IDs are namespaced as `tp_mb{micro_batch_id}_ar{i}` / `_ag{i}`.
+- `distensor/graph/tp_transform.py` — `apply_tp_sharding(gm, spec, tp_rank, tp_degree, *, target_to_param_name)` mutates a traced GraphModule in place: shards `nn.Linear` weights, divides bias by `tp_degree` for row-parallel (so post-AllReduce sum reproduces the original bias once), and inserts `tp_allreduce` (Shard dim=1) or `tp_allgather` (Shard dim=0) `call_function` nodes after each matched call. Also exports `make_stage_target_to_param_name(module_names)` which translates `_StageModule` FX targets like `stage_children.0.attn.q_proj` back to user paths like `blocks.0.attn.q_proj` so `ShardingSpec` patterns written against the source model match.
+- `distensor/graph/name_map.py` — `NameMap` bidirectional dotted ↔ sanitized mapping with `__` separator and collision/ambiguity rejection. Plus a module-level `sanitize()` helper. Not yet wired into the flatten pass (the inline sanitizer there is identical), but available for callers that need round-trippable names.
+- `distensor/graph/fx_serde.py` — registers `tp_allreduce` / `tp_allgather` in `_SAFE_FUNCTIONS` so the markers survive `torch.save(weights_only=True)` round-trips. The existing `call_function` serialization path already handled the qualified-name encode/decode; only the allowlist needed extending.
+- `distensor/training/stage_compiler.py` — `compile_stage` now applies TP sharding for `tp_degree > 1`. The single-rank fast path is unchanged; the multi-rank path deepcopies the traced graph per rank, calls `apply_tp_sharding`, then flattens and serializes.
+
+Tests: `tests/graph/test_name_map.py` (7), `tests/graph/test_tp_ops.py` (4 — marker no-ops, single-marker wiring with sync_id, multi-marker unique IDs), `tests/graph/test_tp_transform.py` (8 — column/row weight shapes, two-rank concat-to-full and sum-to-full equivalence, Replicate/`tp_degree=1` no-ops, target translator), plus a `CallFunctionMarkerRoundTripTest` in `test_fx_serde.py` and a `StageCompilerTPTest` (column-parallel tp=2 round-trip vs the source model + a "doesn't mutate source model" guard) in `test_stage_compiler.py`. `make test` is green at 1613 passed / 22 skipped.
+
+Design notes worth carrying forward:
+
+- **Sharding happens before flattening.** The traced GraphModule still references submodules under the original `_StageModule.stage_children.{i}.…` hierarchy at this point, which is exactly what `make_stage_target_to_param_name` translates against. Flattening after sharding is fine — it preserves the inserted `call_function` marker nodes verbatim and just renames the `call_module` targets. Doing it the other way around would force the TP transform to reverse-engineer flat sanitized names back to user paths, which is gratuitous indirection.
+- **`apply_tp_sharding` deduplicates by submodule identity** (`id(mod)`), not by FX node target, so a module reused by multiple `call_module` nodes (rare but possible for weight-tied stages) gets sharded exactly once.
+- **Row-parallel bias is divided by `tp_degree`** rather than zeroed on ranks > 0. Both approaches sum to the original bias post-AllReduce, but division is symmetric across ranks, which makes test assertions simpler and avoids a hidden rank-0 special case at training time.
+- **Marker no-op runtime semantics** are load-bearing. They let the compiled graph execute end-to-end on the trainer for tests (`gm(x)` works), they let two ranks be combined manually (`cat` for col-parallel, `sum` for row-parallel) to verify mathematical equivalence with the source model, and they keep `wire_tp_executor` a one-shot pass without conditional fallbacks.
+- **Test inputs for row-parallel must be pre-sharded.** Row-parallel takes a sharded input feature dim, so the two-ranks-sum test feeds each rank `x.chunk(2, dim=-1)[tp_rank]`. In real training, the upstream column-parallel layer's output supplies that shape automatically.
+- **`wire_tp_executor` is per-micro-batch by design.** Each call recompiles the graph with fresh sync IDs. Step 4 may revisit if the per-mb recompile overhead matters; for now correctness wins over recompile cost.
+- **`NameMap` is not yet integrated into `_flatten_graph_module`.** They use the same `__` separator scheme, so they're compatible, but unifying them is cleanup that doesn't unblock anything. Step 4 or 5 can collapse the duplication.
+
+What ships next (Step 3): rewrite `ShardLoader.load_shards()` to drive `StageCompiler` end-to-end and ship the per-rank blobs through the existing `LoadShardRequest.model_state` field. After Step 3 the sandbox can functionally exercise TP for the first time.
+
+---
+
+### Original plan text
 
 The core of the rework. TP sharding becomes a graph transformation, not module replacement.
 

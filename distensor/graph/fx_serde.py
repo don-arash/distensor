@@ -97,6 +97,13 @@ _register_safe(builtins, ["getattr"])
 # Tensor methods called via call_method are safe by design (they operate
 # on the proxy tensor, not on host state).  No allowlist needed for those.
 
+# TP graph-transform markers (Step 2 of the shard distribution rework). The
+# import lives at the bottom of the module to keep the dependency one-way:
+# tp_ops only depends on torch, so this is not a cycle.
+from distensor.graph import tp_ops as _tp_ops  # noqa: E402
+
+_register_safe(_tp_ops, ["tp_allreduce", "tp_allgather"])
+
 
 def _resolve_target(qname: str) -> Any:
     """Resolve a qualified name back to the callable, or raise."""

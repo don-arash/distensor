@@ -1,0 +1,108 @@
+"""Tensor-parallel marker functions and worker-side wiring.
+
+The TP graph transform in :mod:`distensor.graph.tp_transform` inserts
+``call_function`` nodes whose targets are :func:`tp_allreduce` and
+:func:`tp_allgather`. These are **markers**, not real implementations:
+
+* On the trainer side they are no-ops, so the compiled graph is still
+  runnable end-to-end (handy for tests and meta-execution).
+* On the worker side, :func:`wire_tp_executor` walks the deserialized graph
+  and replaces every marker target with a closure bound to a real
+  :class:`distensor.sync.tp_sync.TPSyncExecutor`. This is the contract Step 4
+  consumes — the producer (Step 2) and consumer (Step 4) share one source of
+  truth here.
+
+The markers are registered in the ``fx_serde`` allowlist so they survive a
+``torch.save(weights_only=True)`` round-trip.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import torch
+    import torch.fx as fx
+
+    from distensor.sync.tp_sync import TPSyncExecutor
+
+
+def tp_allreduce(tensor: torch.Tensor) -> torch.Tensor:
+    """TP AllReduce marker.
+
+    No-op on the trainer side. Replaced at runtime by ``wire_tp_executor``
+    with a closure that calls ``TPSyncExecutor.allreduce``.
+    """
+    return tensor
+
+
+def tp_allgather(tensor: torch.Tensor) -> torch.Tensor:
+    """TP AllGather marker.
+
+    No-op on the trainer side. Replaced at runtime by ``wire_tp_executor``
+    with a closure that calls ``TPSyncExecutor.allgather`` along the last
+    feature dimension.
+    """
+    return tensor
+
+
+def _qname(fn: object) -> str:
+    mod = getattr(fn, "__module__", "") or ""
+    qual = getattr(fn, "__qualname__", None) or getattr(fn, "__name__", "")
+    return f"{mod}.{qual}"
+
+
+def wire_tp_executor(
+    gm: fx.GraphModule,
+    tp_executor: TPSyncExecutor,
+    micro_batch_id: int,
+    *,
+    allgather_dim: int = -1,
+) -> None:
+    """Replace TP marker functions in ``gm`` with bound executor calls.
+
+    Walks the graph and swaps every ``tp_allreduce`` / ``tp_allgather``
+    ``call_function`` target for a closure bound to ``tp_executor`` and the
+    current ``micro_batch_id``, then recompiles. The sync IDs are stable
+    within one wiring pass and unique across markers, so peers correlate
+    their chunks correctly.
+
+    Intended to run once per micro-batch from ``ModelShard.forward()``
+    (Step 4 of the rework).
+
+    Args:
+        gm: Deserialized FX GraphModule containing TP markers.
+        tp_executor: Live executor wired to peer P2P managers.
+        micro_batch_id: Current micro-batch index, used to namespace sync IDs.
+        allgather_dim: Feature dimension to gather along (default ``-1``).
+    """
+    sync_counter = 0
+    for node in gm.graph.nodes:
+        if node.op != "call_function":
+            continue
+        qname = _qname(node.target)
+        if qname.endswith(".tp_allreduce"):
+            sid = f"tp_mb{micro_batch_id}_ar{sync_counter}"
+            node.target = _make_allreduce_handler(tp_executor, sid)
+            sync_counter += 1
+        elif qname.endswith(".tp_allgather"):
+            sid = f"tp_mb{micro_batch_id}_ag{sync_counter}"
+            node.target = _make_allgather_handler(tp_executor, sid, allgather_dim)
+            sync_counter += 1
+    gm.recompile()
+
+
+def _make_allreduce_handler(executor: TPSyncExecutor, sync_id: str):
+    def handler(t: torch.Tensor) -> torch.Tensor:
+        return executor.allreduce(t, sync_id=sync_id)
+
+    handler.__name__ = f"tp_allreduce_{sync_id}"
+    return handler
+
+
+def _make_allgather_handler(executor: TPSyncExecutor, sync_id: str, gather_dim: int):
+    def handler(t: torch.Tensor) -> torch.Tensor:
+        return executor.allgather(t, gather_dim=gather_dim, sync_id=sync_id)
+
+    handler.__name__ = f"tp_allgather_{sync_id}"
+    return handler

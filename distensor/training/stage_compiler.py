@@ -24,6 +24,7 @@ import torch.fx as fx
 import torch.nn as nn
 
 from distensor.graph.fx_serde import serialize_stage_as_fx
+from distensor.graph.tp_transform import apply_tp_sharding, make_stage_target_to_param_name
 from distensor.graph.tracer import trace_model
 
 if TYPE_CHECKING:
@@ -118,32 +119,39 @@ class StageCompiler:
         """
         stage_mod = self._build_stage_module(stage_id)
         traced = trace_model(stage_mod)
-        gm = _flatten_graph_module(traced)
-
-        if self._tp_spec is not None and self._tp_degree > 1:
-            raise NotImplementedError(
-                "TP graph sharding lands in Step 2 of the rework "
-                "(see plan/rework/shard-distribution-rework.md). "
-                f"StageCompiler currently rejects tp_degree={self._tp_degree} "
-                "with a tp_spec."
-            )
 
         # Safety guard: deepcopy of an FX GraphModule with cached tensor
         # metadata from a prior forward pass is the failure mode the rework
-        # plan calls out. We trace + flatten fresh here, so this is trivially
-        # satisfied — the assert is a tripwire for future changes.
-        assert not _has_cached_shapes(gm), (
+        # plan calls out. We trace fresh here, so this is trivially satisfied
+        # — the assert is a tripwire for future changes.
+        assert not _has_cached_shapes(traced), (
             "StageCompiler.compile_stage: source GraphModule has cached tensor "
             "metadata from a prior forward pass; deepcopy is unsafe. Re-trace "
             "before compiling."
         )
 
         module_names = tuple(self._stage_mapping.get_modules_for_stage(stage_id))
-        param_count = sum(p.numel() for p in gm.parameters())
+        target_to_param = make_stage_target_to_param_name(module_names)
 
         results: dict[int, CompiledStage] = {}
         for tp_rank in range(self._tp_degree):
-            rank_gm = copy.deepcopy(gm) if self._tp_degree > 1 else gm
+            # Single-rank fast path: skip the deepcopy entirely. The traced
+            # GraphModule shares submodule references with the source model,
+            # but no in-place mutation happens when there is no TP sharding.
+            if self._tp_degree == 1:
+                rank_traced = traced
+            else:
+                rank_traced = copy.deepcopy(traced)
+                if self._tp_spec is not None:
+                    apply_tp_sharding(
+                        rank_traced,
+                        self._tp_spec,
+                        tp_rank=tp_rank,
+                        tp_degree=self._tp_degree,
+                        target_to_param_name=target_to_param,
+                    )
+
+            rank_gm = _flatten_graph_module(rank_traced)
             payload = serialize_stage_as_fx(rank_gm)
             buf = io.BytesIO()
             torch.save(payload, buf)
@@ -152,7 +160,7 @@ class StageCompiler:
                 tp_rank=tp_rank,
                 blob=buf.getvalue(),
                 module_names=module_names,
-                param_count=param_count,
+                param_count=sum(p.numel() for p in rank_gm.parameters()),
             )
         return results
 

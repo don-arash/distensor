@@ -180,5 +180,60 @@ class TestFXShardIntegration(absltest.TestCase):
         self.assertTrue(torch.allclose(expected, actual, atol=1e-6))
 
 
+class CallFunctionMarkerRoundTripTest(absltest.TestCase):
+    """Verify call_function nodes targeting tp_ops markers round-trip."""
+
+    def test_tp_marker_round_trip(self) -> None:
+        """A graph containing tp_allreduce/tp_allgather call_function nodes
+        must serialize and deserialize without losing the markers."""
+        from distensor.graph.tp_ops import tp_allgather, tp_allreduce
+
+        class Wrapper(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.fc = nn.Linear(8, 8)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.fc(x)
+
+        model = Wrapper()
+        gm = trace_model(model)
+
+        # Manually inject a tp_allreduce after the linear and a tp_allgather
+        # before the output, mimicking what apply_tp_sharding would do.
+        linear_node = next(n for n in gm.graph.nodes if n.op == "call_module")
+        with gm.graph.inserting_after(linear_node):
+            ar = gm.graph.call_function(tp_allreduce, args=(linear_node,))
+        linear_node.replace_all_uses_with(ar)
+        ar.args = (linear_node,)
+
+        output_node = next(n for n in gm.graph.nodes if n.op == "output")
+        ret = output_node.args[0]
+        with gm.graph.inserting_before(output_node):
+            ag = gm.graph.call_function(tp_allgather, args=(ret,))
+        output_node.args = (ag,)
+
+        gm.graph.lint()
+        gm.recompile()
+
+        payload = serialize_stage_as_fx(gm)
+        buf = io.BytesIO()
+        torch.save(payload, buf)
+        loaded = torch.load(io.BytesIO(buf.getvalue()), weights_only=True)
+        gm2 = deserialize_fx_stage(loaded, "cpu")
+
+        call_fn_targets = [
+            n.target.__name__ for n in gm2.graph.nodes if n.op == "call_function"
+        ]
+        self.assertIn("tp_allreduce", call_fn_targets)
+        self.assertIn("tp_allgather", call_fn_targets)
+
+        # Markers are no-ops, so round-tripped graph still produces the same
+        # output as the original (single-rank, no real sharding applied).
+        x = torch.randn(2, 8)
+        with torch.no_grad():
+            self.assertTrue(torch.allclose(gm(x), gm2(x), atol=1e-6))
+
+
 if __name__ == "__main__":
     absltest.main()

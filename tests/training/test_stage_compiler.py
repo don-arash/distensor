@@ -134,16 +134,6 @@ class StageCompilerTest(absltest.TestCase):
             compiler.compile_stage(0)
         self.assertIn("does_not_exist", str(ctx.exception))
 
-    def test_tp_spec_with_tp_degree_gt_one_not_implemented(self) -> None:
-        model = TinyModel()
-        mapping = StageMapping.from_dict({0: ["embed", "blocks.0", "blocks.1", "head"]})
-        spec = ShardingSpec({"blocks.*.fc1.weight": Shard(dim=0)})
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2
-        )
-        with self.assertRaises(NotImplementedError):
-            compiler.compile_stage(0)
-
     def test_tp_degree_zero_rejected(self) -> None:
         model = TinyModel()
         mapping = StageMapping.from_dict({0: ["embed"]})
@@ -171,6 +161,66 @@ class StageCompilerTest(absltest.TestCase):
         )
         with self.assertRaises(TraceabilityError):
             compiler.compile_stage(0)
+
+
+class StageCompilerTPTest(absltest.TestCase):
+    """End-to-end TP shard compilation through StageCompiler."""
+
+    def test_tp_degree_two_column_parallel(self) -> None:
+        torch.manual_seed(0)
+
+        class SingleLinear(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.proj = nn.Linear(8, 16)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.proj(x)
+
+        model = SingleLinear()
+        mapping = StageMapping.from_dict({0: ["proj"]})
+        spec = ShardingSpec({"proj.weight": Shard(dim=0)})
+        compiler = StageCompiler(
+            model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2
+        )
+        compiled = compiler.compile_stage(0)
+        self.assertEqual(set(compiled.keys()), {0, 1})
+
+        x = torch.randn(2, 8)
+        with torch.no_grad():
+            expected = model(x)
+            outputs = []
+            for tp_rank in (0, 1):
+                gm = _round_trip(compiled[tp_rank].blob)
+                outputs.append(gm(x))
+            combined = torch.cat(outputs, dim=-1)
+
+        self.assertTrue(
+            torch.allclose(combined, expected, atol=1e-5),
+            msg=f"max diff = {(combined - expected).abs().max().item()}",
+        )
+
+    def test_tp_degree_two_does_not_mutate_source_model(self) -> None:
+        torch.manual_seed(0)
+
+        class SingleLinear(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.proj = nn.Linear(8, 16)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.proj(x)
+
+        model = SingleLinear()
+        original_shape = tuple(model.proj.weight.shape)
+        mapping = StageMapping.from_dict({0: ["proj"]})
+        spec = ShardingSpec({"proj.weight": Shard(dim=0)})
+        compiler = StageCompiler(
+            model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2
+        )
+        compiler.compile_stage(0)
+
+        self.assertEqual(tuple(model.proj.weight.shape), original_shape)
 
 
 class FlattenGraphModuleTest(absltest.TestCase):
