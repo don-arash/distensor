@@ -39,7 +39,11 @@ RUN uv pip compile pyproject.toml --extra cloud \
         --index-url https://download.pytorch.org/whl/cpu \
         --extra-index-url https://pypi.org/simple \
         -o /tmp/requirements.cloud.txt && \
-    uv pip install --system --no-cache -r /tmp/requirements.cloud.txt && \
+    uv pip install --system --no-cache \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --extra-index-url https://pypi.org/simple \
+        --index-strategy unsafe-best-match \
+        -r /tmp/requirements.cloud.txt && \
     rm /tmp/requirements.cloud.txt
 
 # 4. distensor source — changes frequently, but no deps to download
