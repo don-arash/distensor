@@ -14,15 +14,20 @@ Requirements
 Install via curl-pipe
 ---------------------
 
-The cloud API serves a one-liner installer that sets up a venv,
-LaunchAgent, and config file automatically. Point it at whatever
-server is running the cloud API::
+Open the install page on the cloud API to get the exact command for
+your deployment::
+
+    http://<api-server>:8000/install/
+
+The page shows the full curl-pipe command with the correct URL and
+hub endpoint already filled in — just paste your API key and run it.
+
+If you already know the API server address::
 
     DISTENSOR_API_KEY=dt_p_... curl -fsSL http://<api-server>:8000/install/macos.sh | bash
 
-Replace ``<api-server>`` with the host running ``make cloud-api`` or
-``make sandbox-cloud-up``. The installer derives the hub endpoint
-from that same server — no hardcoded hostnames.
+The installer derives the hub endpoint from the same server that
+served the script — no hardcoded hostnames.
 
 The installer:
 

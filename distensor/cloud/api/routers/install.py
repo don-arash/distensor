@@ -79,6 +79,33 @@ async def macos_installer(request: Request) -> Response:
     return Response(content=rendered, media_type="text/x-shellscript")
 
 
+@router.get("/")
+async def install_instructions(request: Request) -> Response:
+    """Human-readable install page with the exact command to run."""
+    base_url = str(request.base_url).rstrip("/")
+    hub_endpoint = _derive_hub_endpoint(request)
+    html = f"""<!DOCTYPE html>
+<html><head><title>Install disTensor Node</title>
+<style>body{{font-family:monospace;max-width:700px;margin:2em auto;line-height:1.6}}
+code{{background:#f4f4f4;padding:2px 6px;border-radius:3px}}
+pre{{background:#1e1e1e;color:#d4d4d4;padding:1em;border-radius:6px;overflow-x:auto}}</style>
+</head><body>
+<h1>Install disTensor Node</h1>
+<p>Run this on an Apple Silicon Mac (macOS 13+):</p>
+<pre>DISTENSOR_API_KEY=dt_p_... curl -fsSL {base_url}/install/macos.sh | bash</pre>
+<p>This installs the node supervisor and TUI dashboard, connects to
+the hub at <code>{hub_endpoint}</code>, and starts the node as a
+LaunchAgent.</p>
+<p>After install, run <code>distensor</code> to open your dashboard.</p>
+<h2>Other options</h2>
+<ul>
+<li><a href="{base_url}/install/macos.sh">Raw installer script</a></li>
+<li><a href="{base_url}/install/simple/">Package index (PEP 503)</a></li>
+</ul>
+</body></html>"""
+    return Response(content=html, media_type="text/html")
+
+
 @router.get("/plist")
 async def plist_template() -> Response:
     """Serve the LaunchAgent plist template for curl-pipe mode."""
