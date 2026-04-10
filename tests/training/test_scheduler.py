@@ -1,12 +1,10 @@
 """Tests for PipelineScheduler."""
 
-import logging
 from unittest.mock import MagicMock
 
 import torch
 from absl.testing import absltest
 
-from distensor.core.exceptions import ConfigurationError
 from distensor.training.scheduler import (
     MicroBatchResult,
     PipelineScheduler,

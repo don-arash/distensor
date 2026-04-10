@@ -420,7 +420,7 @@ class TestShardLoaderSerializationContract(absltest.TestCase):
 
     def test_serialize_module_preserves_weights(self) -> None:
         """Test serialized module preserves weight values."""
-        from distensor.node import ModelShard, ShardMetadata
+        from distensor.node import ModelShard
 
         model = SimpleModel(in_features=8, hidden=16, out_features=8)
         original_state = {k: v.clone() for k, v in model.state_dict().items()}
@@ -439,7 +439,7 @@ class TestShardLoaderSerializationContract(absltest.TestCase):
 
     def test_serialize_tp_sharded_module_loadable(self) -> None:
         """Test TP-sharded module can be serialized and loaded."""
-        from distensor.node import ModelShard, ShardMetadata
+        from distensor.node import ModelShard
         from distensor.training.shard_loader import ShardLoader
 
         model = SimpleModel(in_features=16, hidden=32, out_features=16)

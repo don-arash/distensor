@@ -33,12 +33,18 @@ export function Shell({ children }: { children: ReactNode }) {
   const signOut = useAuth((s) => s.signOut);
 
   const items = role ? NAV[role] : [];
-  const roleLabel = role === "user" ? "Trainer" : role ? role[0].toUpperCase() + role.slice(1) : "";
+  const roleLabel =
+    role === "user"
+      ? "Trainer"
+      : role
+        ? role[0].toUpperCase() + role.slice(1)
+        : "";
 
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">disTensor Console</div>
+        <div className="brand">dis<span className="t">T</span>ensor<span className="cursor" /></div>
+        <div className="role-label">{roleLabel}</div>
 
         {items.map((item) => (
           <NavLink
@@ -51,14 +57,22 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavLink>
         ))}
 
+        <div className="group">Resources</div>
+        <a href="/docs/" className="docs-link">
+          Documentation
+        </a>
+
         <div className="footer">
-          <div>{roleLabel}</div>
-          <div style={{ wordBreak: "break-all" }}>{identity?.email ?? identity?.id ?? ""}</div>
+          <div className="user-info">
+            {identity?.email ?? identity?.id ?? ""}
+          </div>
           <button onClick={signOut}>Sign out</button>
         </div>
       </aside>
 
-      <main className="main">{children}</main>
+      <main className="main">
+        <div className="fade-in">{children}</div>
+      </main>
     </div>
   );
 }

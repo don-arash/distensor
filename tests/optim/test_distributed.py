@@ -885,7 +885,7 @@ class DistributedOptimizerGradientSyncNumericalTest(absltest.TestCase):
 
     def test_gradient_sync_with_dp_context(self) -> None:
         """Test gradient sync invokes AllReduce for each parameter."""
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         from distensor.optim.grad_sync import GradientSynchronizer
         from distensor.primitives import CollectiveContext, Participant

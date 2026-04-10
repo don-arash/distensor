@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { useAuth } from "./lib/store";
+import LandingRoute from "./routes/landing";
 import LoginRoute from "./routes/login";
 import OverviewRoute from "./routes/overview";
 import RunsListRoute from "./routes/runs/list";
@@ -20,8 +21,10 @@ export default function App() {
   if (!role) {
     return (
       <Routes>
+        <Route path="/" element={<LandingRoute />} />
         <Route path="/login" element={<LoginRoute />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     );
   }
@@ -59,6 +62,7 @@ export default function App() {
         )}
 
         <Route path="/login" element={<Navigate to="/" replace />} />
+
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>
