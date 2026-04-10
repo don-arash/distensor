@@ -84,8 +84,6 @@ distensor-node-daemon --hub localhost:50051
 
 ### Node App (Provider)
 ```bash
-pip install "distensor[node]"   # Install everything (library + server + TUI)
-# OR from the repo:
 make install-node-app           # Editable install of server + TUI
 
 # Server (supervisor)
@@ -413,7 +411,7 @@ The project supports targeted installs via extras:
 - `make install-cloud` — Cloud/hub (adds FastAPI, SQLAlchemy, Redis, Prometheus, OTel)
 - `make install-dev` — Development (adds ruff, pytest, sphinx, mypy)
 - `make install-sandbox` — Sandbox (adds docker)
-- `make install-node-app` — Provider node app (distensor-server + distensor-tui, editable)
+- `make install-node-app` — Provider node app (distensor-server + distensor-tui)
 
 ## Production Considerations
 
