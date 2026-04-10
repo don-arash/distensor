@@ -40,6 +40,13 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
 
 .. toctree::
    :maxdepth: 2
+   :caption: Providers
+
+   providers/install-macos
+   providers/tui
+
+.. toctree::
+   :maxdepth: 2
    :caption: Advanced Topics
 
    advanced/performance-tuning

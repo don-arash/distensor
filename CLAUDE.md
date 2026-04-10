@@ -82,6 +82,26 @@ python -m distensor.node.server --hub localhost:50051 --port 50052
 distensor-node-daemon --hub localhost:50051
 ```
 
+### Node App (Provider)
+```bash
+make install-node-app     # Install distensor-server + distensor-tui (editable)
+
+# Server (supervisor)
+distensor-server run      # Foreground run (used by LaunchAgent)
+distensor-server start    # Load LaunchAgent; return
+distensor-server stop     # Unload LaunchAgent; return
+distensor-server restart  # Stop then start
+distensor-server status   # One-line status, exit code = state
+distensor-server setup    # Interactive credential setup
+distensor-server logs     # Print log path, optionally tail
+
+# TUI (provider dashboard)
+distensor                 # Launch the terminal dashboard
+
+# macOS packaging
+make package-macos        # Build .pkg installer
+```
+
 ### Documentation (Sphinx)
 ```bash
 make docs-build           # Build to docs/_build/html
@@ -158,7 +178,15 @@ Production infrastructure layer (FastAPI HTTP + persistent storage):
 - **gRPC Interceptors** (`cloud.grpc`): AuthInterceptor, MeteringInterceptor
 - **Data flow**: Workers → Hub (gRPC :50051) → Redis/Postgres ← Cloud API (HTTP :8000 reads)
 
-#### 9. Distributed Optimizer - `distensor.optim`
+#### 9. Node App (Provider Surface) - `distributions/`
+Cross-platform product for compute providers, separate from the training library:
+- **Server** (`distributions/server/distensor_server`): Supervisor that runs a `NodeDaemon` in-process, serves a read-only HTTP status endpoint on `127.0.0.1:50054`, manages credentials via `keyring`, captures logs. Entry point: `distensor-server`
+- **TUI** (`distributions/tui/distensor_tui`): Textual terminal dashboard with Dashboard, Health, Logs, Settings screens plus a first-run onboarding modal. Entry point: `distensor`. Does **not** depend on `distensor` — all state comes from the status endpoint
+- **macOS** (`distributions/macos/`): LaunchAgent plist, curl-pipe installer template, uninstall script, `.pkg` builder (paused)
+- **Status Endpoint Contract**: `/status`, `/metrics`, `/health`, `/logs`, `/config` (frozen, additive-only). `POST /cloud/proxy` reserved as stub
+- **Install Router** (`distensor.cloud.api.routers.install`): Serves rendered bash installer and PEP 503 package index from the cloud API
+
+#### 10. Distributed Optimizer - `distensor.optim`
 - **DistributedOptimizer**: Wrapper around PyTorch optimizers for distributed training
 - **ZeRO-3** (`optim.zero3`): Full parameter sharding — AllGather before forward/backward, ReduceScatter gradients, optimizer steps on local shard only
 - **GradientSynchronizer**: DP gradient sync with bucketing and compression
@@ -225,6 +253,15 @@ distensor/
 │   └── algorithms/  # Pluggable optimizer, pipeline, and comm strategies
 ├── utils/         # Utilities (visualization)
 └── weights/       # Weight distribution (large model support)
+
+distributions/                      # Provider node app (separate packages)
+├── server/                         # distensor-server supervisor
+│   ├── pyproject.toml
+│   └── distensor_server/           # Supervisor, status endpoint, credentials, log capture
+├── tui/                            # distensor TUI dashboard
+│   ├── pyproject.toml
+│   └── distensor_tui/              # Textual app, screens, status client
+└── macos/                          # macOS distribution (LaunchAgent, installer, .pkg)
 
 tests/             # Mirror structure of distensor/
 sandbox/           # Docker-based testing environment (scenarios, harness)
@@ -374,6 +411,7 @@ The project supports targeted installs via extras:
 - `make install-cloud` — Cloud/hub (adds FastAPI, SQLAlchemy, Redis, Prometheus, OTel)
 - `make install-dev` — Development (adds ruff, pytest, sphinx, mypy)
 - `make install-sandbox` — Sandbox (adds docker)
+- `make install-node-app` — Provider node app (distensor-server + distensor-tui, editable)
 
 ## Production Considerations
 

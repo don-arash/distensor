@@ -3,6 +3,7 @@
 .PHONY: install install-dev install-sandbox install-trainer install-worker install-cloud
 .PHONY: cloud-up cloud-down cloud-logs cloud-db-migrate cloud-db-upgrade cloud-db-downgrade cloud-api cloud-hub
 .PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx install-worker-cuda
+.PHONY: install-node-app node-server node-tui
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
 .PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate sandbox-cloud-seed sandbox-console
@@ -91,8 +92,11 @@ help:
 	printf "$$TARGET" "sandbox-console"        "Run the console pointed at the sandbox cloud API"; \
 	printf '\n'; \
 	\
-	printf "$$SECTION" "Mac ARM packaging" "The .pkg compute providers download to start contributing compute."; \
-	printf "$$TARGET" "package-macos" "Build the macOS .pkg via pkgbuild + productbuild → dist/macos/"; \
+	printf "$$SECTION" "Node App (provider surface)" "Supervisor + TUI for compute providers.  macOS-first, cross-platform by design."; \
+	printf "$$TARGET" "install-node-app"  "Install distensor-server + distensor-tui (editable, dev mode)"; \
+	printf "$$TARGET" "node-server"       "Run the supervisor  (HUB_ENDPOINT=host:port  API_KEY=dt_p_...)"; \
+	printf "$$TARGET" "node-tui"          "Launch the provider terminal dashboard"; \
+	printf "$$TARGET" "package-macos"     "Build the macOS .pkg via pkgbuild + productbuild → dist/macos/"; \
 	printf '\n'; \
 	\
 	printf "$$SECTION" "Docs (Sphinx)" "Architecture and reference docs."; \
@@ -170,11 +174,23 @@ install-worker-mlx:
 	uv pip install -e ".[worker-mlx]"
 
 # ============================================================================
-# Mac ARM packaging
+# Node App (provider surface)
 # ============================================================================
 
+HUB_ENDPOINT ?= localhost:50051
+API_KEY ?=
+
+install-node-app:
+	uv pip install -e distributions/server -e distributions/tui
+
+node-server:
+	DISTENSOR_API_KEY=$(API_KEY) distensor-server run --hub $(HUB_ENDPOINT) --device auto
+
+node-tui:
+	distensor
+
 package-macos:
-	bash packaging/macos/build-pkg.sh
+	bash distributions/macos/build-pkg.sh
 
 install-cloud:
 	uv pip install -e ".[cloud]"
