@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Build a macOS .pkg installer for distensor-node.
+# Build a macOS .pkg installer for disTensor node.
 #
-# Output: dist/macos/distensor-node-<version>.pkg
+# Output: dist/macos/distensor-server-<version>.pkg
+#
+# Paused in v1 — the curl-pipe flow is the supported install path.
+# Resuming requires a Developer ID certificate and notarization
+# credentials (M5).
 #
 # Requires Xcode Command Line Tools (pkgbuild, productbuild).
-# The resulting .pkg drops install.sh + plist template under
-# /usr/local/share/distensor and runs install.sh as the invoking user
-# via a postinstall script.
 
 set -euo pipefail
 
@@ -25,9 +26,10 @@ mkdir -p "$OUTPUT_DIR" "$PAYLOAD_DIR/usr/local/share/distensor" "$SCRIPTS_DIR"
 # ------------------------------------------------------------------------
 # 1. Stage payload
 # ------------------------------------------------------------------------
-cp packaging/macos/install.sh "$PAYLOAD_DIR/usr/local/share/distensor/install.sh"
-cp packaging/macos/com.distensor.node.plist \
-    "$PAYLOAD_DIR/usr/local/share/distensor/com.distensor.node.plist"
+cp packages/distributions/macos/install.sh.tmpl \
+    "$PAYLOAD_DIR/usr/local/share/distensor/install.sh"
+cp packages/distributions/macos/com.distensor.server.plist \
+    "$PAYLOAD_DIR/usr/local/share/distensor/com.distensor.server.plist"
 chmod +x "$PAYLOAD_DIR/usr/local/share/distensor/install.sh"
 
 # ------------------------------------------------------------------------
@@ -35,14 +37,12 @@ chmod +x "$PAYLOAD_DIR/usr/local/share/distensor/install.sh"
 # ------------------------------------------------------------------------
 cat >"$SCRIPTS_DIR/postinstall" <<'EOF'
 #!/bin/bash
-# Run as the GUI user, NOT root, so the LaunchAgent lands in their ~/Library.
 set -euo pipefail
 
 GUI_USER="$(stat -f "%Su" /dev/console)"
 GUI_UID="$(id -u "$GUI_USER")"
 
-# Pass through env vars set by the installer GUI (or by user pre-export).
-DISTENSOR_HUB_ENDPOINT="${DISTENSOR_HUB_ENDPOINT:-hub.distensor.io:50051}"
+DISTENSOR_HUB_ENDPOINT="${DISTENSOR_HUB_ENDPOINT:-localhost:50051}"
 DISTENSOR_API_KEY="${DISTENSOR_API_KEY:-}"
 
 launchctl asuser "$GUI_UID" sudo -u "$GUI_USER" \
@@ -55,22 +55,22 @@ chmod +x "$SCRIPTS_DIR/postinstall"
 # ------------------------------------------------------------------------
 # 3. Build component package
 # ------------------------------------------------------------------------
-COMPONENT_PKG="$WORK_DIR/distensor-node-component.pkg"
+COMPONENT_PKG="$WORK_DIR/distensor-server-component.pkg"
 pkgbuild \
     --root "$PAYLOAD_DIR" \
     --scripts "$SCRIPTS_DIR" \
-    --identifier "io.distensor.node" \
+    --identifier "io.distensor.server" \
     --version "$PACKAGE_VERSION" \
     --install-location "/" \
     "$COMPONENT_PKG"
 
 # ------------------------------------------------------------------------
-# 4. Build product package (the user-facing installer)
+# 4. Build product package
 # ------------------------------------------------------------------------
-OUT_PKG="$OUTPUT_DIR/distensor-node-${PACKAGE_VERSION}.pkg"
+OUT_PKG="$OUTPUT_DIR/distensor-server-${PACKAGE_VERSION}.pkg"
 productbuild \
     --package "$COMPONENT_PKG" \
-    --identifier "io.distensor.node" \
+    --identifier "io.distensor.server" \
     --version "$PACKAGE_VERSION" \
     "$OUT_PKG"
 

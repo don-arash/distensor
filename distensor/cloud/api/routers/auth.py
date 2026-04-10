@@ -20,7 +20,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from distensor.cloud.api.deps import Config, CurrentUser, DBSession, Redis, RequireAdmin
+from distensor.cloud.api.deps import (
+    Config,
+    CurrentUser,
+    DBSession,
+    Redis,
+    RequireAdmin,
+    RequireUser,
+)
 from distensor.cloud.api.schemas import (
     RegisterProviderRequest,
     RegisterProviderResponse,
@@ -30,6 +37,28 @@ from distensor.cloud.api.schemas import (
 from distensor.cloud.services.onboarding import OnboardingService
 
 router = APIRouter()
+
+
+@router.get("/me")
+async def get_current_user(auth: RequireUser) -> dict:
+    """Return the authenticated caller's account info.
+
+    Used by the TUI onboarding flow to validate a provider API key.
+    Returns the account id, role, and scopes. 401 if the key is invalid.
+    """
+    role = "unknown"
+    account_id = None
+    if auth.provider_id:
+        role = "provider"
+        account_id = auth.provider_id
+    elif auth.user_id:
+        role = "user"
+        account_id = auth.user_id
+    return {
+        "account_id": account_id,
+        "role": role,
+        "scopes": auth.scopes or [],
+    }
 
 
 @router.post(
