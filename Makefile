@@ -274,7 +274,7 @@ sandbox-scenario:
 # Sandbox with Cloud Control Plane
 # ============================================================================
 
-sandbox-cloud-up:
+sandbox-cloud-up: docs-ui
 	docker compose -p distensor-cloud -f docker/docker-compose.yml up -d --build
 	@echo "Waiting for services to be healthy..."
 	@sleep 5
