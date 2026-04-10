@@ -10,19 +10,12 @@ Provides utilities for distributing model subgraphs to workers with:
 
 from __future__ import annotations
 
-import copy
-import hashlib
-import io
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn as nn
-
-from distensor.core.exceptions import ConfigurationError
-from distensor.nn.sharding import Replicate, Shard
-from distensor.nn.sharding.apply import shard_linear_module
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -288,107 +281,6 @@ class ShardLoader:
             next_stage_endpoint=next_endpoint,
         )
 
-    def _shard_module_for_tp_rank(
-        self,
-        module: nn.Module,
-        tp_rank: int,
-        tp_degree: int,
-    ) -> nn.Module:
-        """Create a TP-sharded copy of a module for a specific tp_rank.
-
-        Applies TensorParallelSpec to shard nn.Linear layers:
-        - Shard(dim=0) → column-parallel: split out_features, bias split if present
-        - Shard(dim=1) → row-parallel: split in_features, bias must be absent
-
-        Args:
-            module: The module to shard (typically nn.Sequential of stage layers).
-            tp_rank: This worker's TP rank (0 to tp_degree-1).
-            tp_degree: Total TP degree.
-
-        Returns:
-            A new module with sharded nn.Linear layers.
-
-        Raises:
-            ConfigurationError: If sharding constraints are violated.
-        """
-        if self._tp_spec is None or tp_degree <= 1:
-            return module
-
-        # Deep copy so we don't mutate the original
-        sharded_module = copy.deepcopy(module)
-
-        # Walk through all named modules and shard nn.Linear where TensorParallelSpec applies
-        for name, submodule in list(sharded_module.named_modules()):
-            if not isinstance(submodule, nn.Linear):
-                continue
-
-            # Try to find matching spec for this layer's weight
-            # The module name in Sequential uses underscores, but spec uses dots
-            # Try both the raw name and with dots restored
-            weight_name_underscore = f"{name}.weight" if name else "weight"
-            weight_name_dot = weight_name_underscore.replace("_", ".")
-
-            spec = self._tp_spec.get_spec_for_param(weight_name_dot)
-            if spec is None:
-                spec = self._tp_spec.get_spec_for_param(weight_name_underscore)
-            if spec is None:
-                # No sharding spec for this layer - leave as replicated
-                continue
-
-            if isinstance(spec, Replicate):
-                # Explicitly replicated - no sharding needed
-                continue
-
-            if isinstance(spec, Shard):
-                sharded_linear = shard_linear_module(
-                    submodule,
-                    shard_dim=spec.dim,
-                    tp_rank=tp_rank,
-                    tp_degree=tp_degree,
-                    param_name=weight_name_dot,
-                )
-                self._replace_submodule(sharded_module, name, sharded_linear)
-
-        return sharded_module
-
-    def _replace_submodule(
-        self,
-        root: nn.Module,
-        name: str,
-        new_module: nn.Module,
-    ) -> None:
-        """Replace a named submodule in a module tree.
-
-        For Sequential modules created by _extract_stage_module, child names are flat
-        (e.g., "layers_0") rather than nested paths. We use setattr directly on root.
-
-        Args:
-            root: Root module to modify.
-            name: Name of submodule to replace.
-            new_module: New module to insert.
-        """
-        if not name:
-            # Edge case: replacing root itself (not supported here)
-            return
-
-        # For flat naming in Sequential (our extracted stage modules), use setattr directly
-        if isinstance(root, nn.Sequential):
-            # Sequential uses flat child names like "layers_0"
-            setattr(root, name, new_module)
-            return
-
-        # For nested module trees, navigate the path
-        parts = name.split(".")
-        parent = root
-        for part in parts[:-1]:
-            parent = parent[int(part)] if part.isdigit() else getattr(parent, part)
-
-        final_name = parts[-1]
-        if final_name.isdigit():
-            parent[int(final_name)] = new_module
-        else:
-            setattr(parent, final_name, new_module)
-
     def load_shards(
         self,
         stage_mapping: dict[int, Sequence[str]],
@@ -420,188 +312,11 @@ class ShardLoader:
             >>> result.success in (True, False)
             True
         """
-        from distensor.proto import JobId, LoadShardRequest
-
-        result = ShardLoadResult()
-        tp_degree = self._topology.tp_degree
-
-        for stage_id in sorted(stage_mapping.keys()):
-            module_names = list(stage_mapping[stage_id])
-
-            # Extract base stage module (unsharded)
-            try:
-                stage_module, leaf_names = self._extract_stage_module(module_names)
-            except Exception as e:
-                result.success = False
-                result.errors.append(f"Stage {stage_id}: Failed to extract: {e}")
-                continue
-
-            # Build metadata (using unsharded module for counts)
-            param_count = sum(1 for _ in stage_module.parameters())
-            is_first = stage_id == 0
-            is_last = stage_id == (self._topology.pp_degree - 1)
-
-            # Build per-tp_rank sharded modules when TP is enabled
-            # Cache (stage_id, tp_rank) -> (blob, checksum) to avoid re-serializing
-            tp_blobs: dict[int, tuple[bytes, str]] = {}
-
-            if tp_degree > 1 and self._tp_spec is not None:
-                # Build sharded module for each tp_rank
-                # Note: We skip strict validation here because parameter names in the
-                # extracted stage module use sanitized names (underscores instead of dots).
-                # The actual sharding logic in _shard_module_for_tp_rank handles this
-                # by trying both dot and underscore variants when matching patterns.
-                for tp_rank in range(tp_degree):
-                    try:
-                        sharded = self._shard_module_for_tp_rank(stage_module, tp_rank, tp_degree)
-                        blob, checksum = self._serialize_module(sharded)
-                        tp_blobs[tp_rank] = (blob, checksum)
-                    except ConfigurationError:
-                        raise
-                    except Exception as e:
-                        result.success = False
-                        result.errors.append(
-                            f"Stage {stage_id} tp_rank {tp_rank}: Failed to shard: {e}"
-                        )
-                        break
-                if not result.success:
-                    continue
-            else:
-                # No TP sharding - all workers get the same blob
-                try:
-                    blob, checksum = self._serialize_module(stage_module)
-                    for tp_rank in range(tp_degree):
-                        tp_blobs[tp_rank] = (blob, checksum)
-                except Exception as e:
-                    result.success = False
-                    result.errors.append(f"Stage {stage_id}: Failed to serialize: {e}")
-                    continue
-
-            # Record metadata (use first blob size for metadata)
-            first_blob, first_checksum = tp_blobs[0]
-            metadata = ShardMetadata(
-                job_id=self._job_id,
-                stage_id=stage_id,
-                module_names=leaf_names,
-                param_count=param_count,
-                size_bytes=len(first_blob),
-                checksum=first_checksum,
-                is_first_stage=is_first,
-                is_last_stage=is_last,
-            )
-            result.metadata.append(metadata)
-
-            # Send to workers at this stage (each tp_rank gets its own blob)
-            for pos in self._topology.positions:
-                if pos.pp_stage != stage_id:
-                    continue
-
-                manager = self._client_managers.get(pos.node_id)
-                if manager is None:
-                    result.errors.append(f"No client for worker {pos.node_id}")
-                    continue
-
-                blob, checksum = tp_blobs[pos.tp_rank]
-
-                try:
-                    request = LoadShardRequest(
-                        job_id=JobId(uuid=self._job_id),
-                        stage_id=stage_id,
-                        layer_names=leaf_names,
-                        model_state=blob,
-                        is_first_stage=is_first,
-                        is_last_stage=is_last,
-                        dp_rank=pos.dp_rank,
-                        dp_degree=self._topology.dp_degree,
-                        tp_rank=pos.tp_rank,
-                        tp_degree=tp_degree,
-                    )
-                    if optimizer_config is not None:
-                        request.optimizer_config.CopyFrom(optimizer_config)
-
-                    # Add TP sync config if TP is enabled
-                    tp_config = self._build_tp_sync_config_for_worker(pos)
-                    if tp_config is not None:
-                        request.tp_sync_config.CopyFrom(tp_config)
-
-                    # Add DP sync config if DP is enabled
-                    dp_config = self._build_dp_sync_config_for_worker(pos)
-                    if dp_config is not None:
-                        request.dp_sync_config.CopyFrom(dp_config)
-
-                    # Add PP transfer config if PP is enabled
-                    pp_config = self._build_pp_sync_config_for_worker(pos)
-                    if pp_config is not None:
-                        request.pp_sync_config.CopyFrom(pp_config)
-
-                    manager.worker.load_model_shard(request)
-                    result.shards_loaded += 1
-                    result.total_bytes += len(blob)
-
-                    logger.debug(
-                        f"Loaded shard to {pos.node_id}: stage={stage_id}, "
-                        f"tp_rank={pos.tp_rank}, size={len(blob) / 1024:.1f}KB, "
-                        f"checksum={checksum[:8]}"
-                    )
-
-                except Exception as e:
-                    result.success = False
-                    result.errors.append(f"Worker {pos.node_id}: {e}")
-
-        if result.success and result.shards_loaded > 0:
-            tp_info = f" (TP degree={tp_degree})" if tp_degree > 1 else ""
-            logger.info(
-                f"Loaded {result.shards_loaded} shards, "
-                f"{result.total_bytes / 1024:.1f}KB total{tp_info}"
-            )
-
-        return result
-
-    def _extract_stage_module(
-        self,
-        module_names: Sequence[str],
-    ) -> tuple[nn.Module, list[str]]:
-        """Extract a stage module from the model.
-
-        Args:
-            module_names: List of module names to include in stage.
-
-        Returns:
-            Tuple of (stage_module, leaf_module_names).
-
-        Raises:
-            ConfigurationError: If module extraction fails.
-        """
-        # Filter to leaf modules only
-        leaf_names = self._filter_leaf_modules(module_names)
-
-        if not leaf_names:
-            raise ConfigurationError(
-                "No leaf modules found in stage mapping",
-                {"module_names": list(module_names)},
-            )
-
-        # Extract each module
-        modules: list[nn.Module] = []
-        for name in leaf_names:
-            module = self._get_submodule(name)
-            if module is None:
-                raise ConfigurationError(
-                    f"Module not found: {name}",
-                    {"name": name, "available": list(self._module_dict.keys())[:20]},
-                )
-            modules.append(module)
-
-        # Wrap in Sequential with original names preserved
-        # Use sanitized names (replace dots) for module registration
-        seq = nn.Sequential()
-        for name, module in zip(leaf_names, modules, strict=True):
-            # Sanitize name for nn.Module (can't contain dots)
-            safe_name = name.replace(".", "_")
-            seq.add_module(safe_name, module)
-
-        # Return original names so sync patterns can match
-        return seq, leaf_names
+        raise NotImplementedError(
+            "ShardLoader.load_shards() is being rewritten on top of StageCompiler "
+            "(see plan/rework/shard-distribution-rework.md, Step 2). The legacy "
+            "leaf-flatten + Sequential serialization path has been removed."
+        )
 
     def _get_submodule(self, name: str) -> nn.Module | None:
         """Get a submodule by dotted path name.
@@ -612,13 +327,11 @@ class ShardLoader:
         Returns:
             The submodule, or None if not found.
         """
-        # Try direct lookup first
         if name in self._module_dict:
             return self._module_dict[name]
 
-        # Try navigating the path
         parts = name.split(".")
-        current = self._model
+        current: nn.Module = self._model
         for part in parts:
             if hasattr(current, part):
                 current = getattr(current, part)
@@ -631,58 +344,6 @@ class ShardLoader:
             else:
                 return None
         return current
-
-    def _filter_leaf_modules(self, module_names: Sequence[str]) -> list[str]:
-        """Filter out container modules when their children are also in the list.
-
-        For example, if ["layers", "layers.0", "layers.1"] is provided,
-        returns ["layers.0", "layers.1"] since "layers" is a container.
-
-        Args:
-            module_names: List of module names.
-
-        Returns:
-            Filtered list with only leaf modules.
-        """
-        result = []
-        names_set = set(module_names)
-
-        for name in module_names:
-            # Check if any other name starts with name + "."
-            is_container = any(other.startswith(name + ".") for other in names_set if other != name)
-            if not is_container:
-                result.append(name)
-
-        return result
-
-    def _serialize_module(self, module: nn.Module) -> tuple[bytes, str]:
-        """Serialize a module's state dict and layer specs to bytes with checksum.
-
-        Serializes state_dict + layer_specs instead of full module to avoid
-        pickling issues with custom modules and to reduce serialized size.
-
-        Args:
-            module: Module to serialize.
-
-        Returns:
-            Tuple of (serialized bytes, SHA256 checksum).
-        """
-        layer_specs = []
-        for child_name, child in module.named_children():
-            spec: dict = {"name": child_name, "type": type(child).__name__}
-            if isinstance(child, nn.Linear):
-                spec["in_features"] = child.in_features
-                spec["out_features"] = child.out_features
-                spec["bias"] = child.bias is not None
-            elif isinstance(child, nn.Embedding):
-                spec["num_embeddings"] = child.num_embeddings
-                spec["embedding_dim"] = child.embedding_dim
-            layer_specs.append(spec)
-        buf = io.BytesIO()
-        torch.save({"state_dict": module.state_dict(), "layer_specs": layer_specs}, buf)
-        blob = buf.getvalue()
-        checksum = hashlib.sha256(blob).hexdigest()
-        return blob, checksum
 
 
 def extract_optimizer_config(optimizer: torch.optim.Optimizer) -> OptimizerConfig:

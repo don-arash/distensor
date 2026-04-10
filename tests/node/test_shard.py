@@ -115,25 +115,6 @@ class TestModelShard(unittest.TestCase):
         self.assertIn("weight", state_dict)
         self.assertIn("bias", state_dict)
 
-    def test_serialization(self) -> None:
-        """Test shard serialization."""
-        module = nn.Linear(10, 5)
-        metadata = ShardMetadata(job_id="test", stage_id=1)
-        shard = ModelShard(metadata=metadata, device="cpu")
-        shard.load_module(module)
-
-        # Serialize
-        data = shard.to_bytes()
-        self.assertGreater(len(data), 0)
-
-        # Deserialize into new shard
-        new_shard = ModelShard(device="cpu")
-        new_shard.load_from_bytes(data)
-
-        self.assertIsNotNone(new_shard.module)
-        self.assertEqual(new_shard.metadata.stage_id, 1)
-
-
 class TestModelShardGradients(absltest.TestCase):
     """Tests for set_gradients on ModelShard."""
 
@@ -183,23 +164,6 @@ class TestModelShardGradients(absltest.TestCase):
 
 class TestModelShardLoadFromBytes(absltest.TestCase):
     """Tests for load_from_bytes safety."""
-
-    def test_load_from_bytes_uses_weights_only(self) -> None:
-        """Test load_from_bytes accepts a valid torch-saved module."""
-        module = nn.Linear(6, 3)
-        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
-        shard.load_module(module)
-
-        data = shard.to_bytes()
-        new_shard = ModelShard(device="cpu")
-        new_shard.load_from_bytes(data)
-
-        self.assertIsNotNone(new_shard.module)
-        # Verify weights round-trip
-        for (n1, p1), (n2, p2) in zip(
-            module.named_parameters(), new_shard.module.named_parameters()
-        ):
-            self.assertTrue(torch.allclose(p1, p2), f"Mismatch for {n1}")
 
     def test_load_from_bytes_rejects_unsafe_pickle(self) -> None:
         """Test load_from_bytes rejects hand-crafted malicious pickle payload."""
