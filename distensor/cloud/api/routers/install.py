@@ -5,39 +5,51 @@ so every deployment (production, sandbox, local dev) serves an
 installer that points providers at the correct hub and package index.
 
 Endpoints:
-    GET /install/macos.sh   — rendered bash installer for macOS
-    GET /install/plist      — LaunchAgent plist template
-    GET /install/simple/    — PEP 503 root index
+    GET /install/            — provider node install page
+    GET /install/sdk         — trainer SDK install page
+    GET /install/macos.sh    — rendered bash installer for macOS
+    GET /install/uninstall.sh — macOS uninstall script
+    GET /install/plist       — LaunchAgent plist template
+    GET /install/simple/     — PEP 503 root index
     GET /install/simple/{package}/  — per-package index page
+    GET /install/wheels/{filename}  — wheel file download
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request, Response
+from fastapi.responses import FileResponse
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-TEMPLATE_PATH = (
-    Path(__file__).resolve().parents[4]
-    / "distributions"
-    / "macos"
-    / "install.sh.tmpl"
-)
+_ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
-PLIST_PATH = (
-    Path(__file__).resolve().parents[4]
-    / "distributions"
-    / "macos"
-    / "com.distensor.server.plist"
-)
+TEMPLATE_PATH = _ASSETS / "install.sh.tmpl"
+PLIST_PATH = _ASSETS / "com.distensor.server.plist"
+UNINSTALL_PATH = _ASSETS / "uninstall.sh"
+INSTALL_PAGE_PATH = _ASSETS / "install.html"
+INSTALL_SDK_PATH = _ASSETS / "install-sdk.html"
 
+WHEELS_DIR = _ASSETS / "wheels"
 PACKAGES = ["distensor", "distensor-server", "distensor-tui"]
+
+# Wheel filename spec: {name}-{ver}(-{build})?-{pytag}-{abitag}-{platform}.whl
+_WHEEL_RE = re.compile(
+    r"^(?P<name>[A-Za-z0-9]([A-Za-z0-9._]*[A-Za-z0-9])?)-(?P<ver>.+?)-.+\.whl$"
+)
+
+
+def _normalize(name: str) -> str:
+    """PEP 503 normalize: lowercase, runs of [-_.] become '-'."""
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def _derive_hub_endpoint(request: Request) -> str:
@@ -84,25 +96,32 @@ async def install_instructions(request: Request) -> Response:
     """Human-readable install page with the exact command to run."""
     base_url = str(request.base_url).rstrip("/")
     hub_endpoint = _derive_hub_endpoint(request)
-    html = f"""<!DOCTYPE html>
-<html><head><title>Install disTensor Node</title>
-<style>body{{font-family:monospace;max-width:700px;margin:2em auto;line-height:1.6}}
-code{{background:#f4f4f4;padding:2px 6px;border-radius:3px}}
-pre{{background:#1e1e1e;color:#d4d4d4;padding:1em;border-radius:6px;overflow-x:auto}}</style>
-</head><body>
-<h1>Install disTensor Node</h1>
-<p>Run this on an Apple Silicon Mac (macOS 13+):</p>
-<pre>DISTENSOR_API_KEY=dt_p_... curl -fsSL {base_url}/install/macos.sh | bash</pre>
-<p>This installs the node supervisor and TUI dashboard, connects to
-the hub at <code>{hub_endpoint}</code>, and starts the node as a
-LaunchAgent.</p>
-<p>After install, run <code>distensor</code> to open your dashboard.</p>
-<h2>Other options</h2>
-<ul>
-<li><a href="{base_url}/install/macos.sh">Raw installer script</a></li>
-<li><a href="{base_url}/install/simple/">Package index (PEP 503)</a></li>
-</ul>
-</body></html>"""
+
+    if not INSTALL_PAGE_PATH.exists():
+        return Response(content="Install page not found", status_code=500)
+
+    html = (
+        INSTALL_PAGE_PATH.read_text()
+        .replace("{{BASE_URL}}", base_url)
+        .replace("{{HUB_ENDPOINT}}", hub_endpoint)
+    )
+    return Response(content=html, media_type="text/html")
+
+
+@router.get("/sdk")
+async def install_sdk(request: Request) -> Response:
+    """Install page for the trainer-facing Python package."""
+    base_url = str(request.base_url).rstrip("/")
+    hub_endpoint = _derive_hub_endpoint(request)
+
+    if not INSTALL_SDK_PATH.exists():
+        return Response(content="SDK install page not found", status_code=500)
+
+    html = (
+        INSTALL_SDK_PATH.read_text()
+        .replace("{{BASE_URL}}", base_url)
+        .replace("{{HUB_ENDPOINT}}", hub_endpoint)
+    )
     return Response(content=html, media_type="text/html")
 
 
@@ -113,6 +132,19 @@ async def plist_template() -> Response:
         content = PLIST_PATH.read_text()
         return Response(content=content, media_type="application/xml")
     return Response(content="Plist template not found", status_code=404)
+
+
+@router.get("/uninstall.sh")
+async def uninstall_script() -> Response:
+    """Serve the macOS uninstall script."""
+    if UNINSTALL_PATH.exists():
+        content = UNINSTALL_PATH.read_text()
+        return Response(content=content, media_type="text/x-shellscript")
+    return Response(
+        content="echo 'ERROR: Uninstall script not found on server' >&2; exit 1",
+        media_type="text/plain",
+        status_code=500,
+    )
 
 
 @router.get("/simple/")
@@ -128,19 +160,45 @@ async def simple_index() -> Response:
 
 
 @router.get("/simple/{package}/")
-async def package_index(package: str) -> Response:
+async def package_index(package: str, request: Request) -> Response:
     """PEP 503 per-package index page.
 
-    Lists wheels from the configured storage volume. In M1c this
-    returns a placeholder — wheel hosting is wired up when the CI
-    pipeline publishes artifacts.
+    Scans the wheels directory for matching .whl files and returns
+    download links with sha256 hashes per PEP 503.
     """
-    if package not in PACKAGES:
+    normalized = _normalize(package)
+    if normalized not in [_normalize(p) for p in PACKAGES]:
         return Response(content="Package not found", status_code=404)
 
+    base_url = str(request.base_url).rstrip("/")
+    links: list[str] = []
+    if WHEELS_DIR.is_dir():
+        for whl in sorted(WHEELS_DIR.glob("*.whl")):
+            m = _WHEEL_RE.match(whl.name)
+            if not m:
+                continue
+            if _normalize(m.group("name")) != normalized:
+                continue
+            sha = hashlib.sha256(whl.read_bytes()).hexdigest()
+            href = f"{base_url}/install/wheels/{whl.name}#sha256={sha}"
+            links.append(f'<a href="{href}">{whl.name}</a>')
+
+    link_html = "\n".join(links) if links else "<!-- No wheels published yet -->"
     html = f"""<!DOCTYPE html>
 <html><head><title>Links for {package}</title></head>
 <body><h1>Links for {package}</h1>
-<!-- Wheels will be listed here once CI publishes them -->
+{link_html}
 </body></html>"""
     return Response(content=html, media_type="text/html")
+
+
+@router.get("/wheels/{filename}")
+async def download_wheel(filename: str) -> Response:
+    """Serve a wheel file from the wheels directory."""
+    path = WHEELS_DIR / filename
+    if not path.is_file() or not filename.endswith(".whl"):
+        return Response(content="Not found", status_code=404)
+    # Prevent path traversal
+    if path.resolve().parent != WHEELS_DIR.resolve():
+        return Response(content="Not found", status_code=404)
+    return FileResponse(path, media_type="application/zip", filename=filename)
