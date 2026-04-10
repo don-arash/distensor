@@ -823,7 +823,7 @@ class Trainer:
 
         # Load shards using stage mapping
         result = loader.load_shards(
-            stage_mapping=stage_mapping.stages,
+            stage_mapping=stage_mapping,
             optimizer_config=optimizer_config,
         )
 

@@ -1,28 +1,27 @@
 """Production-ready model shard distribution.
 
-Provides utilities for distributing model subgraphs to workers with:
-- State dict serialization (not full module pickling)
-- Arbitrary model subgraph support
-- TP sharding integration (real weight sharding for nn.Linear)
-- Checksum validation
-- Streaming support for large models
+Drives :class:`distensor.training.stage_compiler.StageCompiler` to compile
+each pipeline stage into per-TP-rank FX GraphModule blobs, then ships those
+blobs to the assigned workers via the existing ``LoadModelShard`` gRPC. The
+sync-config builders (TP/DP/PP peer endpoints) are unchanged — they describe
+*who talks to whom*, not model structure.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-import torch
-import torch.nn as nn
-
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    import torch
+    import torch.nn as nn
 
     from distensor.comm import ClientManager
     from distensor.hub.registry.topology import NodePosition, TopologyAssignment
     from distensor.nn.sharding import ShardingSpec
+    from distensor.nn.sharding.stage_mapping import StageMapping
     from distensor.proto import DPSyncConfig, OptimizerConfig, PPSyncConfig, TPSyncConfig
 
 logger = logging.getLogger(__name__)
@@ -104,9 +103,7 @@ class ShardLoader:
         ...     client_managers=clients,
         ...     job_id="job-123",
         ... )
-        >>> result = loader.load_shards(stage_mapping, optimizer_config)
-        >>> if not result.success:
-        ...     print(f"Errors: {result.errors}")
+        >>> result = loader.load_shards(stage_mapping, optimizer_config)  # doctest: +SKIP
     """
 
     def __init__(
@@ -124,9 +121,6 @@ class ShardLoader:
         self._job_id = job_id
         self._node_endpoints = node_endpoints
         self._tp_spec = tp_spec
-
-        # Build module name->module mapping for efficient lookup
-        self._module_dict = dict(model.named_modules())
 
     def _build_tp_sync_config_for_worker(
         self,
@@ -157,30 +151,17 @@ class ShardLoader:
                 if node_info and node_info.get("p2p"):
                     peer_endpoints[other_pos.tp_rank] = node_info["p2p"]
 
-        # Get sync point patterns from TP spec
-        sync_patterns: list[str] = []
-        allgather_patterns: list[str] = []
-        if self._tp_spec:
-            from distensor.sync.tp_sync import (
-                detect_tp_allgather_points,
-                detect_tp_sync_points,
-            )
-
-            sync_points = detect_tp_sync_points(self._tp_spec)
-            # Sanitize patterns to match module names (dots replaced with underscores)
-            sync_patterns = [sp.layer_name.replace(".", "_") for sp in sync_points]
-
-            allgather_points = detect_tp_allgather_points(self._tp_spec)
-            allgather_patterns = [ap.layer_name.replace(".", "_") for ap in allgather_points]
-
+        # sync_point_patterns / allgather_point_patterns are intentionally left
+        # empty: TP sync ops are baked into the FX graph as tp_allreduce /
+        # tp_allgather call_function nodes, so the worker no longer needs to
+        # pattern-match layer names at runtime. The proto fields are kept for
+        # one release and removed in Step 4 of the rework.
         return TPSyncConfig(
             enabled=True,
             tp_rank=pos.tp_rank,
             tp_degree=self._topology.tp_degree,
             dp_rank=pos.dp_rank,
             pp_stage=pos.pp_stage,
-            sync_point_patterns=sync_patterns,
-            allgather_point_patterns=allgather_patterns,
             peer_endpoints=peer_endpoints,
         )
 
@@ -283,67 +264,117 @@ class ShardLoader:
 
     def load_shards(
         self,
-        stage_mapping: dict[int, Sequence[str]],
+        stage_mapping: StageMapping,
         optimizer_config: OptimizerConfig | None = None,
     ) -> ShardLoadResult:
-        """Load model shards onto workers.
-
-        When tp_degree > 1 and a TensorParallelSpec is provided, each TP rank
-        receives a different sharded version of nn.Linear layers according to
-        the spec.
+        """Compile each stage with :class:`StageCompiler` and ship to workers.
 
         Args:
-            stage_mapping: Dict mapping stage_id to list of module names.
+            stage_mapping: Pipeline stage assignments.
             optimizer_config: Optional optimizer configuration for workers.
 
         Returns:
             ShardLoadResult with load statistics.
-
-        Example:
-            >>> from distensor.training.shard_loader import ShardLoader
-            >>> loader = ShardLoader(
-            ...     model=model,
-            ...     topology=topology,
-            ...     client_managers=clients,
-            ...     job_id="job-123",
-            ...     node_endpoints=node_endpoints,
-            ... )
-            >>> result = loader.load_shards({0: ["layer1"]})
-            >>> result.success in (True, False)
-            True
         """
-        raise NotImplementedError(
-            "ShardLoader.load_shards() is being rewritten on top of StageCompiler "
-            "(see plan/rework/shard-distribution-rework.md, Step 2). The legacy "
-            "leaf-flatten + Sequential serialization path has been removed."
+        from distensor.proto import JobId, LoadShardRequest
+        from distensor.training.stage_compiler import StageCompiler
+
+        result = ShardLoadResult()
+        tp_degree = self._topology.tp_degree
+        pp_degree = self._topology.pp_degree
+
+        compiler = StageCompiler(
+            model=self._model,
+            stage_mapping=stage_mapping,
+            tp_spec=self._tp_spec,
+            tp_degree=tp_degree,
         )
 
-    def _get_submodule(self, name: str) -> nn.Module | None:
-        """Get a submodule by dotted path name.
+        for stage_id in sorted(stage_mapping.stages.keys()):
+            try:
+                compiled = compiler.compile_stage(stage_id)
+            except Exception as e:
+                result.success = False
+                result.errors.append(f"Stage {stage_id}: failed to compile: {e}")
+                continue
 
-        Args:
-            name: Dotted path like "layers.0" or "embed".
+            module_names = list(stage_mapping.get_modules_for_stage(stage_id))
+            is_first = stage_id == 0
+            is_last = stage_id == (pp_degree - 1)
 
-        Returns:
-            The submodule, or None if not found.
-        """
-        if name in self._module_dict:
-            return self._module_dict[name]
+            rank0 = compiled[0]
+            metadata = ShardMetadata(
+                job_id=self._job_id,
+                stage_id=stage_id,
+                module_names=module_names,
+                param_count=rank0.param_count,
+                size_bytes=len(rank0.blob),
+                checksum=hashlib.sha256(rank0.blob).hexdigest(),
+                is_first_stage=is_first,
+                is_last_stage=is_last,
+            )
+            result.metadata.append(metadata)
 
-        parts = name.split(".")
-        current: nn.Module = self._model
-        for part in parts:
-            if hasattr(current, part):
-                current = getattr(current, part)
-            elif part.isdigit() and isinstance(current, (nn.Sequential, nn.ModuleList)):
-                idx = int(part)
-                if idx < len(current):
-                    current = current[idx]
-                else:
-                    return None
-            else:
-                return None
-        return current
+            for pos in self._topology.positions:
+                if pos.pp_stage != stage_id:
+                    continue
+
+                manager = self._client_managers.get(pos.node_id)
+                if manager is None:
+                    result.success = False
+                    result.errors.append(f"No client for worker {pos.node_id}")
+                    continue
+
+                blob = compiled[pos.tp_rank].blob
+
+                try:
+                    request = LoadShardRequest(
+                        job_id=JobId(uuid=self._job_id),
+                        stage_id=stage_id,
+                        layer_names=module_names,
+                        model_state=blob,
+                        is_first_stage=is_first,
+                        is_last_stage=is_last,
+                        dp_rank=pos.dp_rank,
+                        dp_degree=self._topology.dp_degree,
+                        tp_rank=pos.tp_rank,
+                        tp_degree=tp_degree,
+                    )
+                    if optimizer_config is not None:
+                        request.optimizer_config.CopyFrom(optimizer_config)
+
+                    tp_config = self._build_tp_sync_config_for_worker(pos)
+                    if tp_config is not None:
+                        request.tp_sync_config.CopyFrom(tp_config)
+
+                    dp_config = self._build_dp_sync_config_for_worker(pos)
+                    if dp_config is not None:
+                        request.dp_sync_config.CopyFrom(dp_config)
+
+                    pp_config = self._build_pp_sync_config_for_worker(pos)
+                    if pp_config is not None:
+                        request.pp_sync_config.CopyFrom(pp_config)
+
+                    manager.worker.load_model_shard(request)
+                    result.shards_loaded += 1
+                    result.total_bytes += len(blob)
+
+                    logger.debug(
+                        f"Loaded shard to {pos.node_id}: stage={stage_id}, "
+                        f"tp_rank={pos.tp_rank}, size={len(blob) / 1024:.1f}KB"
+                    )
+                except Exception as e:
+                    result.success = False
+                    result.errors.append(f"Worker {pos.node_id}: {e}")
+
+        if result.success and result.shards_loaded > 0:
+            tp_info = f" (TP degree={tp_degree})" if tp_degree > 1 else ""
+            logger.info(
+                f"Loaded {result.shards_loaded} shards, "
+                f"{result.total_bytes / 1024:.1f}KB total{tp_info}"
+            )
+
+        return result
 
 
 def extract_optimizer_config(optimizer: torch.optim.Optimizer) -> OptimizerConfig:

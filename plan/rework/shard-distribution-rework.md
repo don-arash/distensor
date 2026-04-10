@@ -497,7 +497,29 @@ Use `__` as separator instead of `_` to distinguish `blocks.0.q_proj` (→ `bloc
 
 ---
 
-## Step 3: Integrate into ShardLoader
+## Step 3: Integrate into ShardLoader  ✅ DONE (2026-04-10)
+
+**Status:** `ShardLoader.load_shards()` rewritten on top of `StageCompiler`. The
+trainer now passes the `StageMapping` object directly (not `.stages`), and the
+loader compiles each stage once, then ships the per-tp-rank blob to every
+worker assigned to that `(pp_stage, tp_rank)`. `tp_sync_config.sync_point_patterns`
+and `allgather_point_patterns` are no longer populated by the producer (the
+proto fields are kept until Step 4g for the wire-compat overlap). All sync
+config builders (TP/DP/PP peer endpoints) are unchanged.
+
+**Tests:** `tests/training/test_shard_loader.py` covers the PP-only fan-out,
+TP=2 per-rank distinct blobs, and missing-module error reporting (3 new tests,
+all green; full suite 1616 passed / 22 skipped).
+
+**Notes for later steps:**
+- Step 4 still needs to teach the worker to call `wire_tp_executor()` on the
+  deserialized graph and to drop the `sync_point_patterns` plumbing in
+  `ModelShard.__init__`. The producer side is now ready.
+- The sandbox `tp_only` / `dp_tp_pp` scenarios are the natural functional
+  test for Step 3+4 together — they'll exercise the new compile path
+  end-to-end once Step 4 lands.
+
+### Original plan text
 
 ### 3a. Rewrite `ShardLoader.load_shards()`
 
