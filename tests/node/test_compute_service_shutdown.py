@@ -59,7 +59,6 @@ class TestComputeServiceShutdown(unittest.TestCase):
                 dp_rank=0,
                 pp_stage=0,
                 peer_endpoints={1: "localhost:50100"},
-                sync_point_patterns=["layer0"],
             ),
         )
         resp = svc.LoadModelShard(req, context=None)  # type: ignore[arg-type]

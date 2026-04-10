@@ -215,9 +215,9 @@ message TPSyncConfig {
   int32 tp_degree = 3;                       // Total TP group size
   int32 dp_rank = 4;                         // Data parallel rank
   int32 pp_stage = 5;                        // Pipeline parallel stage
-  repeated string sync_point_patterns = 6;  // Layer patterns requiring AllReduce (row-parallel)
+  reserved 6, 8;
+  reserved "sync_point_patterns", "allgather_point_patterns";
   map<int32, string> peer_endpoints = 7;    // TP peer rank -> endpoint
-  repeated string allgather_point_patterns = 8;  // Layer patterns requiring AllGather (column-parallel)
   string allreduce_algorithm = 9;            // Algorithm for TP AllReduce: "ring", "tree", etc.
 }
 

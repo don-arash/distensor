@@ -490,18 +490,6 @@ class Node:
         """
         return self._tp_executors.get(job_id)
 
-    def get_tp_sync_patterns(self, job_id: str) -> list[str]:
-        """Get TP sync point patterns for a job.
-
-        Args:
-            job_id: The training job ID.
-
-        Returns:
-            List of layer name patterns requiring TP sync.
-        """
-        config = self._tp_sync_configs.get(job_id)
-        return config.sync_point_patterns if config else []
-
     def start(self) -> None:
         """Start the node."""
         # Log startup banner

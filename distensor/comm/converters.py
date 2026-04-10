@@ -902,7 +902,6 @@ def tp_sync_config_to_proto(config: Any) -> "worker_pb2.TPSyncConfig":
         tp_degree=config.tp_degree,
         dp_rank=config.dp_rank,
         pp_stage=config.pp_stage,
-        sync_point_patterns=config.sync_point_patterns,
         peer_endpoints=config.peer_endpoints,
     )
 
@@ -924,6 +923,5 @@ def tp_sync_config_from_proto(pb: "worker_pb2.TPSyncConfig") -> Any:
         tp_degree=pb.tp_degree,
         dp_rank=pb.dp_rank,
         pp_stage=pb.pp_stage,
-        sync_point_patterns=list(pb.sync_point_patterns),
         peer_endpoints=dict(pb.peer_endpoints),
     )

@@ -94,10 +94,9 @@ class LoadShardsTest(absltest.TestCase):
         # so we only require both blobs are non-empty and well-formed.
         self.assertGreater(len(rank0_req.model_state), 0)
         self.assertGreater(len(rank1_req.model_state), 0)
-        # TPSyncConfig populated, with no legacy pattern fields.
+        # TPSyncConfig populated; the legacy sync_point_patterns /
+        # allgather_point_patterns fields were removed from the proto in Step 4.
         self.assertTrue(rank0_req.tp_sync_config.enabled)
-        self.assertEqual(list(rank0_req.tp_sync_config.sync_point_patterns), [])
-        self.assertEqual(list(rank0_req.tp_sync_config.allgather_point_patterns), [])
 
     def test_missing_module_in_mapping_records_error(self) -> None:
         loader, _managers = _make_loader(tp_degree=1, pp_degree=1)

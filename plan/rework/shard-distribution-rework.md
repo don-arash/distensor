@@ -576,7 +576,35 @@ All the methods identified in Step 0a are deleted. `ShardLoader` becomes a thin 
 
 ---
 
-## Step 4: Worker Handoff — Reception, Executor Wiring, Execution
+## Step 4: Worker Handoff — Reception, Executor Wiring, Execution  ✅ DONE (2026-04-10)
+
+**Status:** Worker-side wiring is complete. `ModelShard.forward()` now calls
+`wire_tp_executor()` once per micro-batch when a TP executor is set and the
+loaded module is an `fx.GraphModule`. The vestigial `sync_point_patterns` /
+`allgather_point_patterns` plumbing is gone from `ModelShard.__init__`,
+`ComputeService.LoadModelShard`, and `distensor.node.config.TPSyncConfig`. The
+proto fields were marked `reserved` in `worker.proto` (a hard removal — kept
+the field numbers reserved so old clients still parse). The legacy
+`Sequential`/`layer_names` validation in the compute service is also dropped
+(the FX graph payload no longer guarantees `Sequential` shape).
+
+**Tests:** New `TestModelShardTPWiring.test_forward_wires_tp_executor_into_fx_graph`
+in `tests/node/test_shard.py` builds a tiny FX GraphModule with a `tp_allreduce`
+marker, hands it to a `ModelShard` with a mock executor, and asserts
+`executor.allreduce` is called with the expected `sync_id` (`tp_mb7_ar0`).
+Updated `tests/sandbox/test_tp_sync_integration.py`,
+`tests/node/test_compute_service_shutdown.py`, and `tests/training/test_shard_loader.py`
+to match the new `TPSyncConfig` shape. Full suite: 1617 passed / 22 skipped.
+
+**Notes for Step 5:**
+- The producer + worker pipeline is now end-to-end FX. The next step is to
+  drive a real LLaMA-like model through the sandbox `tp_only` and `dp_tp_pp`
+  scenarios and confirm correctness against a single-rank reference.
+- `detect_tp_sync_points` / `detect_tp_allgather_points` are still exported
+  from `distensor.sync.tp_sync` because they're consumed by visualization
+  helpers; they're no longer on the runtime path.
+
+### Original plan text
 
 The worker-side flow has three components that interact with the new shard format:
 1. **ComputeService.LoadModelShard** — receives gRPC request, creates executors, hands off to ModelShard

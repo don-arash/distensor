@@ -175,6 +175,48 @@ class TestModelShardLoadFromBytes(absltest.TestCase):
             shard.load_from_bytes(malicious)
 
 
+class TestModelShardTPWiring(absltest.TestCase):
+    """Verify forward() rewires FX TP markers to a live executor."""
+
+    def test_forward_wires_tp_executor_into_fx_graph(self) -> None:
+        from unittest.mock import MagicMock
+
+        from distensor.graph.tp_ops import tp_allreduce
+        from distensor.graph.tracer import trace_model
+
+        class _Wrapper(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.fc = nn.Linear(4, 4)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.fc(x)
+
+        gm = trace_model(_Wrapper())
+        linear_node = next(n for n in gm.graph.nodes if n.op == "call_module")
+        with gm.graph.inserting_after(linear_node):
+            ar = gm.graph.call_function(tp_allreduce, args=(linear_node,))
+        linear_node.replace_all_uses_with(ar)
+        ar.args = (linear_node,)
+        gm.graph.lint()
+        gm.recompile()
+
+        executor = MagicMock()
+        executor.allreduce.side_effect = lambda t, **_kwargs: t
+
+        shard = ModelShard(
+            metadata=ShardMetadata(stage_id=0),
+            device="cpu",
+            tp_executor=executor,
+        )
+        shard.load_module(gm)
+
+        shard.forward(torch.randn(2, 4), micro_batch_id=7)
+
+        executor.allreduce.assert_called_once()
+        self.assertEqual(executor.allreduce.call_args.kwargs["sync_id"], "tp_mb7_ar0")
+
+
 class TestModelShardClearActivations(absltest.TestCase):
     """Tests for activation memory management."""
 

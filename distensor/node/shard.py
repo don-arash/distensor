@@ -99,8 +99,6 @@ class ModelShard:
         device: str = "cpu",
         tp_executor: TPSyncExecutor | None = None,
         pp_executor: PPTransferExecutor | None = None,
-        sync_point_patterns: list[str] | None = None,
-        allgather_point_patterns: list[str] | None = None,
         optimizer_spec: OptimizerSpec | None = None,
         dp_sync_config: DPSyncConfig | None = None,
     ) -> None:
@@ -110,9 +108,10 @@ class ModelShard:
             metadata: Shard metadata.
             device: Device to place the shard on.
             tp_executor: Optional TPSyncExecutor for TP AllReduce/AllGather during forward.
+                When set, ``forward()`` calls ``wire_tp_executor`` once per
+                micro-batch to bind the FX graph's marker call_function nodes
+                to live executor closures.
             pp_executor: Optional PPTransferExecutor for P2P activation/gradient transfers.
-            sync_point_patterns: Layer name patterns requiring TP AllReduce.
-            allgather_point_patterns: Layer name patterns requiring TP AllGather.
             optimizer_spec: Optimizer configuration for local updates.
             dp_sync_config: DP sync configuration for gradient averaging.
         """
@@ -131,8 +130,6 @@ class ModelShard:
 
         # TP sync configuration
         self._tp_executor = tp_executor
-        self._sync_patterns = sync_point_patterns or []
-        self._allgather_patterns = allgather_point_patterns or []
 
         # PP transfer executor (activations/gradients between stages)
         self._pp_executor = pp_executor
@@ -582,6 +579,16 @@ class ModelShard:
         """
         if self._module is None:
             raise RuntimeError("No module loaded")
+
+        # Bind TP marker call_function nodes (tp_allreduce / tp_allgather) in
+        # the FX graph to closures over the live TPSyncExecutor and the
+        # current micro_batch_id. Cheap relative to the actual compute; can
+        # be hoisted out of the per-microbatch path later if profiling
+        # justifies it.
+        if self._tp_executor is not None and isinstance(self._module, torch.fx.GraphModule):
+            from distensor.graph.tp_ops import wire_tp_executor
+
+            wire_tp_executor(self._module, self._tp_executor, micro_batch_id)
 
         # Handle dict vs tensor input
         is_dict_input = isinstance(input_tensor, dict)
