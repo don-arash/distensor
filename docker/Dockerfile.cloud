@@ -35,7 +35,10 @@ RUN pip install --no-cache-dir uv
 #    install from that file. This layer ONLY invalidates when pyproject.toml
 #    changes — code edits under distensor/ leave it cached.
 COPY pyproject.toml README.md ./
-RUN uv pip compile pyproject.toml --extra cloud -o /tmp/requirements.cloud.txt && \
+RUN uv pip compile pyproject.toml --extra cloud \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --extra-index-url https://pypi.org/simple \
+        -o /tmp/requirements.cloud.txt && \
     uv pip install --system --no-cache -r /tmp/requirements.cloud.txt && \
     rm /tmp/requirements.cloud.txt
 

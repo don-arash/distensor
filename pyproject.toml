@@ -52,6 +52,11 @@ worker = [
     "psutil>=5.9",  # System telemetry
 ]
 
+# CUDA worker (install with: uv pip install -e ".[worker-cuda]" --index-url https://download.pytorch.org/whl/cu124)
+worker-cuda = [
+    "psutil>=5.9",
+]
+
 # Apple Silicon (M-series) worker with MLX-accelerated compute backend
 worker-mlx = [
     "psutil>=5.9",
@@ -174,6 +179,18 @@ dev = [
     "myst-parser>=2.0",
     "sphinxcontrib-mermaid>=0.9",
 ]
+
+# --------------------------------------------------------------------------
+# uv — default to CPU-only PyTorch (saves ~2GB vs CUDA bundle)
+# CUDA workers override via: uv pip install --index-url https://download.pytorch.org/whl/cu124
+# --------------------------------------------------------------------------
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 # --------------------------------------------------------------------------
 # Commitizen — version bumping & changelog generation

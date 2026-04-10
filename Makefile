@@ -2,7 +2,7 @@
 .PHONY: proto test lint format clean dev
 .PHONY: install install-dev install-sandbox install-trainer install-worker install-cloud
 .PHONY: cloud-up cloud-down cloud-logs cloud-db-migrate cloud-db-upgrade cloud-db-downgrade cloud-api cloud-hub
-.PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx
+.PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx install-worker-cuda
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
 .PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate sandbox-cloud-seed sandbox-console
@@ -51,8 +51,9 @@ help:
 	printf "$$TARGET" "install-dev"        "+ ruff / pytest / mypy / sphinx  (contributors)"; \
 	printf "$$TARGET" "install-sandbox"    "+ docker SDK  (needed for the sandbox targets)"; \
 	printf "$$TARGET" "install-trainer"    "+ trainer SDK  (submit jobs from your own process)"; \
-	printf "$$TARGET" "install-worker"     "+ psutil  (CUDA / ROCm / CPU compute nodes)"; \
-	printf "$$TARGET" "install-worker-mlx" "+ Apple MLX  (Apple Silicon Macs — BF16 + unified memory)"; \
+	printf "$$TARGET" "install-worker"      "+ psutil  (CPU compute nodes)"; \
+	printf "$$TARGET" "install-worker-cuda" "+ psutil + CUDA torch  (NVIDIA GPU compute nodes)"; \
+	printf "$$TARGET" "install-worker-mlx"  "+ Apple MLX  (Apple Silicon Macs — BF16 + unified memory)"; \
 	printf "$$TARGET" "install-cloud"      "+ FastAPI / SQLAlchemy / asyncpg / redis / prometheus  (hub + API)"; \
 	printf '\n'; \
 	\
@@ -162,6 +163,9 @@ install-trainer:
 install-worker:
 	uv pip install -e ".[worker]"
 
+install-worker-cuda:
+	uv pip install -e ".[worker-cuda]" --index-url https://download.pytorch.org/whl/cu124
+
 install-worker-mlx:
 	uv pip install -e ".[worker-mlx]"
 
@@ -185,13 +189,12 @@ export
 MSG ?= auto
 
 cloud-up:
-	docker compose -f docker/docker-compose.infra.yml up -d postgres redis minio minio-setup prometheus
+	docker compose -f docker/docker-compose.infra.yml up -d postgres redis prometheus
 	@echo "Waiting for services to be healthy..."
 	@sleep 3
 	@echo "Cloud infrastructure is up!"
-	@echo "  Postgres: localhost:5432"
-	@echo "  Redis:    localhost:6379"
-	@echo "  MinIO:    localhost:9000 (console: localhost:9001)"
+	@echo "  Postgres:   localhost:5432"
+	@echo "  Redis:      localhost:6379"
 	@echo "  Prometheus: localhost:9090"
 
 cloud-down:
