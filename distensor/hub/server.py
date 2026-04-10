@@ -379,9 +379,7 @@ class Hub:
             >>> hub = Hub(HubConfig(port=50051))
             >>> hub.start()
             >>> # Register nodes...
-            >>> trainer = hub.get_trainer_with_planner(
-            ...     model, optimizer, target_global_batch=256
-            ... )
+            >>> trainer = hub.get_trainer_with_planner(model, optimizer, target_global_batch=256)
             >>> trainer.run(data_loader, epochs=10)
         """
         from distensor.core.exceptions import ConfigurationError
@@ -464,8 +462,7 @@ class Hub:
         logger.info(format_dp_replicas(topology))
 
         node_endpoints = {
-            n.node_id: {"compute": n.endpoint, "p2p": getattr(n, "p2p_endpoint", "")}
-            for n in nodes
+            n.node_id: {"compute": n.endpoint, "p2p": getattr(n, "p2p_endpoint", "")} for n in nodes
         }
 
         # Create and return trainer
@@ -522,6 +519,17 @@ class Hub:
 
     def start(self) -> None:
         """Start the hub server."""
+        try:
+            from distensor.cloud.observability.tracing import (
+                init_telemetry,
+                instrument_grpc_server,
+            )
+
+            init_telemetry()
+            instrument_grpc_server(self._server)
+        except ImportError:
+            pass
+
         self._server.start()
         logger.info(f"Hub started on {self._config.host}:{self._config.port}")
 
@@ -558,6 +566,13 @@ class Hub:
         if self._db_engine is not None:
             self._db_engine.dispose()
             logger.debug("Disposed database engine")
+
+        try:
+            from distensor.cloud.observability.tracing import shutdown_telemetry
+
+            shutdown_telemetry()
+        except ImportError:
+            pass
 
         logger.info("Hub stopped")
 

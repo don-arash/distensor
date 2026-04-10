@@ -29,12 +29,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
     config = getattr(app.state, "config", CloudConfig())
     init_dependencies(config)
+
+    from distensor.cloud.observability.tracing import (
+        init_telemetry,
+        instrument_fastapi,
+        shutdown_telemetry,
+    )
+
+    init_telemetry()
+    instrument_fastapi(app)
     logger.info(f"disTensor Cloud API started ({config.environment})")
 
     yield
 
     # Shutdown
     shutdown_dependencies()
+    shutdown_telemetry()
     logger.info("disTensor Cloud API stopped")
 
 
