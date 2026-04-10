@@ -11,12 +11,33 @@ Requirements
 - Apple Silicon (M1, M2, M3, M4)
 - A provider API key (starts with ``dt_p_``)
 
-Quick Install (curl-pipe)
--------------------------
+Install via pip
+---------------
 
-One command, no prerequisites::
+The simplest path — one install, everything included::
 
-    DISTENSOR_API_KEY=dt_p_... curl -fsSL https://<your-api-server>/install/macos.sh | bash
+    pip install "distensor[node]"
+
+This pulls in the core training library, ``distensor-server`` (the
+node supervisor), and ``distensor-tui`` (the terminal dashboard).
+
+Then configure and run::
+
+    distensor-server setup                    # Store your provider API key
+    distensor-server run --hub <hub>:50051    # Start the node (foreground)
+    distensor                                 # Open the dashboard
+
+Install via curl-pipe
+---------------------
+
+If your cloud API is running, the server hosts a one-liner installer
+that sets up a venv, LaunchAgent, and config file automatically::
+
+    DISTENSOR_API_KEY=dt_p_... curl -fsSL http://<api-server>:8000/install/macos.sh | bash
+
+The ``<api-server>`` is whatever host is running ``make cloud-api`` or
+``make sandbox-cloud-up``. The installer derives the hub endpoint from
+that same server — no hardcoded hostnames.
 
 The installer:
 
@@ -32,22 +53,13 @@ The installer:
 
 After install, run ``distensor`` to open the provider dashboard.
 
-Developer Install (pip)
------------------------
+Install from the repo (development)
+------------------------------------
 
-For providers who manage their own Python environment::
-
-    pip install --extra-index-url https://<your-api-server>/install/simple \
-        distensor-server distensor-tui
-
-    distensor-server setup          # Interactive credential entry
-    distensor-server start          # Or: distensor-server run (foreground)
-    distensor                       # Open the dashboard
-
-From the repo (editable, for development)::
+::
 
     make install-node-app
-    distensor-server run --hub localhost:50051 --device auto
+    make node-server HUB_ENDPOINT=localhost:50051 API_KEY=dt_p_...
 
 What Gets Installed
 -------------------

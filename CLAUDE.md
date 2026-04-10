@@ -84,7 +84,9 @@ distensor-node-daemon --hub localhost:50051
 
 ### Node App (Provider)
 ```bash
-make install-node-app     # Install distensor-server + distensor-tui (editable)
+pip install "distensor[node]"   # Install everything (library + server + TUI)
+# OR from the repo:
+make install-node-app           # Editable install of server + TUI
 
 # Server (supervisor)
 distensor-server run      # Foreground run (used by LaunchAgent)
