@@ -17,6 +17,7 @@ extensions = [
     "sphinx.ext.viewcode",
     "myst_parser",
     "sphinxcontrib.mermaid",
+    "sphinx_design",
 ]
 
 # MyST configuration for Markdown support
