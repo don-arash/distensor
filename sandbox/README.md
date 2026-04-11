@@ -402,47 +402,62 @@ make sandbox-scenario SCENARIO=dp_tp_pp
 
 **Correctness scenario**, not a perf scenario. Runs **one** seeded training
 step through the real distributed stack (Docker workers, gRPC, real
-TP/PP/DP sync executors, real `Trainer`, real `DistributedOptimizer`) and
-asserts the post-step parameters match what a single-process `torch.optim.SGD`
-step would produce from the same seeded init on the same batch.
+TP/PP/DP sync executors, real `Trainer`, real `DistributedOptimizer`)
+and asserts the post-step parameters match what a single-process
+`torch.optim` step would produce from the same seeded init on the same
+batch.
+
+The default `run()` entry point sweeps every `(optimizer, dtype)` cross
+product:
+
+- **Optimizers:** `sgd`, `adam`, `adamw` (all at `lr=1e-2`, no momentum/decay)
+- **Dtypes:** `float32`, `bfloat16` (subprocess-probed at startup; bf16 is
+  skipped with a warning if the local PyTorch wheel's bf16 `nn.Linear`
+  kernel `SIGILL`s, which is common on Docker/ARM64 on Apple Silicon)
 
 ```bash
 make sandbox-scenario SCENARIO=grad_correctness
 ```
 
 **Config:** `ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1)`,
-SGD `lr=1e-2, momentum=0, weight_decay=0`, 1 step, batch size 8.
+each sweep runs 1 step at batch size 8. Tolerances resolve per dtype
+(`fp32: 1e-4`, `bf16: 5e-2`).
 
 **What it validates** (that other scenarios don't):
 - Collective math (ring AllReduce accumulation order, DP sync scaling,
-  TP gather/reduce placement) at single-step precision.
+  TP gather/reduce placement) at single-step precision across every
+  supported optimizer.
 - `Trainer.save_checkpoint()` actually performs distributed checkpointing
   — it routes through `DistributedCheckpointer.save_distributed`, each
   worker dumps its post-step shard via `SaveCheckpointShard`, and the
   manifest tags every shard with `(pp_stage, dp_rank, tp_rank)` from the
-  topology.
+  topology. The `tp_rank` field lands on the `ShardLocation` proto so
+  the worker self-reports its coordinate directly on the wire.
 - `sandbox/state_gather.py::reconstruct_state_dict` correctly merges TP
   slices (concat on the declared shard dim), verifies DP replicas are
   bit-identical (a divergence here means DP AllReduce is broken), and
   unions PP stages by un-sanitizing FX-serde parameter names back to
   source names.
+- `distensor.nn.module_registry` preserves parameter dtype end-to-end
+  through `extract_layer_spec` → `reconstruct_layer`, so bf16/fp16 models
+  actually round-trip at the intended precision instead of being
+  silently upcast to fp32 on the worker side.
 
 **Scope boundaries** (by design):
 - One step only. Multi-step drift is numerics, not a correctness bug.
-- SGD only in the first iteration (no optimizer state to reconstruct).
-  Adam / ZeRO-3 follow-ups plug into `_make_reference_optimizer` and
-  `_make_distributed_base_optimizer` in the scenario file.
-- Tolerance defaults to `atol=rtol=1e-4` to absorb ring-AllReduce
-  reduction-order noise at fp32.
+- Weights-only comparison — the scenario does not reconstruct distributed
+  optimizer state across ZeRO shards. ZeRO-1/2/3 is a follow-up.
+- Dtype sweeps auto-skip when the local PyTorch build can't execute
+  `nn.Linear` at the target dtype. The fp32 sweeps always run.
 
 **When it fails:**
 The scenario prints the first ten divergent parameters with their
 `max|Δ|` and raises `AssertionError`, so sandbox CI fails fast on the
 specific weight that diverged. Check in order: (a) did `save_distributed`
 tag the manifest correctly (look at `{checkpoint_dir}/gather_*/manifest.json`),
-(b) is every worker's `model_dp*_tp*_pp*.pt` present on the shared volume,
-(c) did the reference and distributed runs get the same initial weights
-(SeedError would surface here).
+(b) is every worker's `model_worker_*.pt` present under the per-coord
+subdir on the shared volume, (c) did the reference and distributed runs
+get the same initial weights (seed drift would surface here).
 
 ---
 

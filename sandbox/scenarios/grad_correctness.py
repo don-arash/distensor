@@ -137,6 +137,14 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     actually exercised at bf16 (not silently upcast to fp32). Fails
     fast on the first sweep that diverges.
 
+    Non-fp32 dtypes are gated behind a runtime probe: some Linux/ARM64
+    PyTorch wheels (notably the one used in the Docker sandbox on
+    Apple Silicon hosts) SIGILL on ``nn.Linear`` bf16/fp16 forward.
+    ``SIGILL`` can't be caught with try/except, so we run a tiny
+    forward in a subprocess before committing the main scenario
+    process to that dtype. If the probe dies, we skip the sweeps for
+    that dtype with a warning; the fp32 sweeps still run.
+
     Users who want the full DP x TP x PP matrix or a specific optimizer
     can call :func:`run_config` directly with a richer
     ``GradCorrectnessConfig``.
@@ -145,8 +153,27 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     parallel = ParallelConfig(
         data_parallel=2, tensor_parallel=1, pipeline_parallel=1
     )
-    total = 0
+
+    usable_dtypes: list[str] = []
     for dtype_name in _SUPPORTED_DTYPES:
+        if dtype_name == "float32":
+            usable_dtypes.append(dtype_name)
+            continue
+        if _probe_dtype_supported(dtype_name):
+            usable_dtypes.append(dtype_name)
+        else:
+            logger.warning(
+                "grad_correctness: skipping dtype=%s — Linear forward probe "
+                "crashed on this platform (likely SIGILL in the PyTorch wheel's "
+                "linear kernel). The dtype wiring is still tested at fp32; "
+                "re-run on a host whose PyTorch build supports %s to exercise "
+                "the round-trip end-to-end.",
+                dtype_name,
+                dtype_name,
+            )
+
+    total = 0
+    for dtype_name in usable_dtypes:
         dtype = getattr(torch, dtype_name)
         for optimizer_kind in _SUPPORTED_OPTIMIZERS:
             logger.info(
@@ -162,7 +189,54 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
                 ),
             )
             total += 1
-    logger.info("All %d optimizer x dtype sweeps passed", total)
+    logger.info(
+        "All %d optimizer x dtype sweeps passed (dtypes: %s)",
+        total,
+        usable_dtypes,
+    )
+
+
+def _probe_dtype_supported(dtype_name: str) -> bool:
+    """Return True if ``torch.nn.Linear`` forward works for this dtype.
+
+    Runs the probe in a fresh subprocess so a ``SIGILL`` in the native
+    kernel does not kill the main scenario process. The probe
+    constructs a tiny Linear at the given dtype and runs one forward
+    pass — the same op path that crashes on incompatible platforms.
+    """
+    import subprocess
+    import sys
+
+    code = (
+        "import torch, torch.nn as nn; "
+        f"m = nn.Linear(8, 8).to(torch.{dtype_name}); "
+        "x = torch.zeros(2, 8).to(m.weight.dtype); "
+        "y = m(x); "
+        f"assert y.dtype == torch.{dtype_name}"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except Exception as exc:
+        logger.warning(
+            "grad_correctness: dtype probe for %s failed to launch: %s",
+            dtype_name,
+            exc,
+        )
+        return False
+    if result.returncode != 0:
+        logger.info(
+            "grad_correctness: dtype probe for %s returned %d (stderr: %s)",
+            dtype_name,
+            result.returncode,
+            result.stderr.decode("utf-8", errors="replace")[:200],
+        )
+        return False
+    return True
 
 
 def run_config(

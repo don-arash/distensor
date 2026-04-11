@@ -164,9 +164,42 @@ Scope boundaries (by design)
   single-process math for ToyTransformer, the same guarantees hold
   for any FX-traceable model.
 
-- **Fixed tolerance**. The default ``atol=rtol=1e-4`` is tuned for
-  fp32 + ring AllReduce on small workloads. Bf16 and fp16 paths will
-  need looser defaults when those dtype branches are added.
+- **Dtype-aware tolerances**. The scenario resolves ``atol``/``rtol``
+  from the configured ``dtype`` via ``_DTYPE_TOLERANCES``:
+  fp64 = 1e-7, fp32 = 1e-4, fp16 = 1e-3, bf16 = 5e-2. Explicit
+  ``atol``/``rtol`` in ``GradCorrectnessConfig`` still override the
+  default when you need to tighten or loosen for a specific run.
+
+Dtype sweep and platform gating
+-------------------------------
+
+The default ``run()`` sweeps every ``(optimizer, dtype)`` cross
+product in ``_SUPPORTED_OPTIMIZERS × _SUPPORTED_DTYPES``
+(currently ``{sgd, adam, adamw} × {float32, bfloat16}`` = 6 sweeps).
+Each sweep casts ``ToyTransformer`` to the target dtype **before**
+compile so the FX serde round trip is actually exercised at that
+precision — this is made possible by the dtype preservation in
+:mod:`distensor.nn.module_registry`, where every extractor records
+``"dtype": _param_dtype(m)`` and every builder calls ``_apply_dtype``
+post-construction.
+
+Non-fp32 dtypes are gated behind a subprocess probe. Some Linux/ARM64
+PyTorch wheels (notably the one used in the Docker sandbox on Apple
+Silicon hosts) ``SIGILL`` inside ``nn.Linear``'s bf16 CPU kernel.
+``SIGILL`` can't be caught with ``try``/``except``, so ``run()``
+spawns a throwaway subprocess that constructs a tiny Linear at the
+target dtype and runs one forward. If the subprocess exits non-zero,
+the scenario logs a warning and skips every sweep for that dtype
+while still running the fp32 sweeps. On a supported host, all six
+sweeps run end-to-end.
+
+The dtype round trip is additionally covered by
+``tests/nn/test_module_registry_dtype.py`` — unit tests that
+construct each stateful layer type (Linear, Embedding, LayerNorm,
+BatchNorm*, GroupNorm, RMSNorm, Conv*) at fp32/fp64/bf16, round-trip
+through ``extract_layer_spec`` + ``reconstruct_layer``, and assert
+the rebuilt module preserves the parameter dtype. bf16 cases skip
+when the host PyTorch build cannot execute bf16 Linear.
 
 Interpreting failures
 ---------------------
