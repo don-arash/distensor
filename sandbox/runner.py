@@ -18,7 +18,14 @@ import logging
 import os
 import sys
 
-from sandbox.scenarios import dp_only, dp_tp_pp, planner_auto, tp_only, zero3_dp
+from sandbox.scenarios import (
+    dp_only,
+    dp_tp_pp,
+    grad_correctness,
+    planner_auto,
+    tp_only,
+    zero3_dp,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,6 +55,9 @@ Examples:
 
     # Run planner-based auto scenario (uses all available workers)
     python -m sandbox.runner --scenario planner_auto
+
+    # Run gradient-correctness scenario (distributed step vs torch reference)
+    python -m sandbox.runner --scenario grad_correctness
         """,
     )
     parser.add_argument(
@@ -66,7 +76,14 @@ Examples:
         "--scenario",
         type=str,
         required=True,
-        choices=["dp_only", "tp_only", "dp_tp_pp", "zero3_dp", "planner_auto"],
+        choices=[
+            "dp_only",
+            "tp_only",
+            "dp_tp_pp",
+            "zero3_dp",
+            "planner_auto",
+            "grad_correctness",
+        ],
         help="Training scenario to run",
     )
     args = parser.parse_args()
@@ -86,6 +103,8 @@ Examples:
             zero3_dp.run(args.hub, args.checkpoint_dir)
         elif args.scenario == "planner_auto":
             planner_auto.run(args.hub, args.checkpoint_dir)
+        elif args.scenario == "grad_correctness":
+            grad_correctness.run(args.hub, args.checkpoint_dir)
 
         logger.info(f"Scenario {args.scenario} completed successfully")
         return 0

@@ -295,22 +295,40 @@ Use :func:`distensor.training.register_loss` for custom losses:
 Training Callbacks
 ------------------
 
-Add callbacks for logging, checkpointing, and early stopping:
+Add callbacks for logging, checkpointing, and early stopping. The
+built-in callbacks are ``LoggingCallback`` and ``EarlyStoppingCallback``
+— distributed checkpointing is done via a user-supplied callback
+because the save must fire *inside* ``trainer.run()`` (while the
+worker connections are still live) to reach the distributed path.
+See :ref:`distributed-checkpoint-callback` for the ready-to-use
+template.
 
 .. code-block:: python
 
    from distensor.training import (
-       CheckpointCallback,
        EarlyStoppingCallback,
        LoggingCallback,
        Trainer,
+       TrainingCallback,
    )
+   from distensor.training.hooks import TrainingState
+
+
+   class PeriodicCheckpoint(TrainingCallback):
+       def __init__(self, path_template: str, every_n_steps: int) -> None:
+           self._template = path_template
+           self._every = every_n_steps
+
+       def on_step_end(self, trainer, state: TrainingState, result) -> None:
+           if state.step > 0 and state.step % self._every == 0:
+               trainer.save_checkpoint(self._template.format(step=state.step))
+
 
    callbacks = [
        LoggingCallback(log_every_n_steps=10),
-       CheckpointCallback(
-           save_every_n_steps=1000,
-           checkpoint_dir="s3://my-bucket/checkpoints",
+       PeriodicCheckpoint(
+           path_template="s3://my-bucket/checkpoints/step_{step:06d}",
+           every_n_steps=1000,
        ),
        EarlyStoppingCallback(patience=100, min_delta=0.001),
    ]

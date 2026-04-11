@@ -201,11 +201,11 @@ Error Reference
    * - ``CollectiveError``
      - AllReduce failure, rank mismatch
    * - ``CheckpointError``
-     - Save/load failure, storage access denied
-   * - ``WorkerFailedError``
-     - Worker crashed or timed out
+     - Save/load failure, storage access denied, or per-worker shard
+       write failed inside ``DistributedCheckpointer.save_distributed``
    * - ``TrainingError``
-     - General training failure
+     - Training-step-level failure (worker crash, timeout, loss NaN).
+       The offending worker's id is included in ``details`` when known.
 
 See Also
 --------

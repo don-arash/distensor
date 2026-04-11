@@ -101,7 +101,8 @@ Execute backward pass:
 CheckpointService
 -----------------
 
-Coordinates distributed checkpointing.
+Worker-side RPCs that the driver uses to gather per-worker shards
+during a distributed checkpoint save/load.
 
 **Port**: 50060 (shared with ComputeService)
 
@@ -112,14 +113,33 @@ Coordinates distributed checkpointing.
 
    * - Method
      - Description
-   * - ``PrepareCheckpoint``
-     - Acknowledge readiness for checkpoint
    * - ``SaveCheckpointShard``
-     - Save this worker's shard to storage
-   * - ``FinalizeCheckpoint``
-     - Commit or rollback checkpoint
+     - Save this worker's model and/or optimizer shard to the
+       destination path and return a ``ShardLocation`` with
+       ``(stage_id, dp_rank, tp_rank)`` resolved from the shard
+       metadata. **This is the only checkpoint RPC the current
+       distributed save path invokes** — see
+       ``distensor.checkpoint.distributed.DistributedCheckpointer.save_distributed``.
    * - ``LoadCheckpointShard``
-     - Restore shard from storage
+     - Restore a single shard from a ``ShardLocation`` into this
+       worker's model/optimizer. Called by the coordinator during
+       resume-from-checkpoint.
+   * - ``PrepareCheckpoint``
+     - Reserved. Defined in ``services.proto`` for a future
+       two-phase-commit variant of distributed save. Not invoked by
+       the current save path.
+   * - ``FinalizeCheckpoint``
+     - Reserved. Paired with ``PrepareCheckpoint`` for the future
+       two-phase-commit variant. Not invoked by the current save path.
+
+.. note::
+
+   The current ``save_distributed`` implementation issues one
+   ``SaveCheckpointShard`` per worker sequentially and writes the
+   manifest only if every worker succeeded. There is no multi-phase
+   commit protocol on the critical path today. See
+   :doc:`/architecture/supporting-systems/checkpoint` for the
+   full sequence diagram.
 
 P2PService
 ----------

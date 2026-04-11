@@ -14,76 +14,183 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import torch
 import torch.nn as nn
 
 logger = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# dtype helpers
+# ---------------------------------------------------------------------------
+#
+# Stateful modules (Linear, Embedding, *Norm, Conv*) carry parameters whose
+# dtype must survive the round trip through ``extract_layer_spec`` →
+# ``torch.save`` → ``reconstruct_layer``. Previously the extractors dropped
+# the dtype and the builders called the module constructor with its default
+# dtype (fp32), which meant loading a bf16 checkpoint silently cast weights
+# back up to fp32.
+#
+# Fix: every extractor for a stateful module records the first-parameter
+# dtype as a short string key (e.g. ``"bfloat16"``), and every builder for
+# the same module type calls ``_apply_dtype`` post-construction to cast the
+# fresh module to the recorded dtype. Specs from older checkpoints that
+# lack the ``"dtype"`` key fall through to the module's default dtype, so
+# the change is fully backwards-compatible.
+
+
+def _dtype_to_str(dt: torch.dtype) -> str:
+    """Serialize a torch dtype as the short attribute name (e.g. ``bfloat16``)."""
+    return str(dt).removeprefix("torch.")
+
+
+def _param_dtype(module: nn.Module) -> str | None:
+    """Return the dtype of the first parameter as a short string, or None.
+
+    ``None`` means the module has no parameters, which is the case for
+    activations and regularization layers — those don't need dtype
+    preservation.
+    """
+    for p in module.parameters(recurse=False):
+        return _dtype_to_str(p.dtype)
+    return None
+
+
+def _apply_dtype(module: nn.Module, dtype_str: str | None) -> nn.Module:
+    """Cast ``module`` to the dtype recorded in ``dtype_str`` if any.
+
+    Unknown or missing dtype strings are no-ops so old specs still work.
+    """
+    if dtype_str is None:
+        return module
+    dtype = getattr(torch, dtype_str, None)
+    if not isinstance(dtype, torch.dtype):
+        logger.warning(
+            "module_registry: unknown dtype %r in spec; leaving module at default dtype",
+            dtype_str,
+        )
+        return module
+    return module.to(dtype=dtype)
+
+
 def _extract_linear(m: nn.Linear) -> dict[str, Any]:
-    return {"in_features": m.in_features, "out_features": m.out_features, "bias": m.bias is not None}
+    return {
+        "in_features": m.in_features,
+        "out_features": m.out_features,
+        "bias": m.bias is not None,
+        "dtype": _param_dtype(m),
+    }
 
 
 def _build_linear(s: dict[str, Any]) -> nn.Module:
-    return nn.Linear(s["in_features"], s["out_features"], bias=s.get("bias", True))
+    m = nn.Linear(s["in_features"], s["out_features"], bias=s.get("bias", True))
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_embedding(m: nn.Embedding) -> dict[str, Any]:
-    return {"num_embeddings": m.num_embeddings, "embedding_dim": m.embedding_dim}
+    return {
+        "num_embeddings": m.num_embeddings,
+        "embedding_dim": m.embedding_dim,
+        "dtype": _param_dtype(m),
+    }
 
 
 def _build_embedding(s: dict[str, Any]) -> nn.Module:
-    return nn.Embedding(s["num_embeddings"], s["embedding_dim"])
+    m = nn.Embedding(s["num_embeddings"], s["embedding_dim"])
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_layernorm(m: nn.LayerNorm) -> dict[str, Any]:
     ns = list(m.normalized_shape) if isinstance(m.normalized_shape, tuple) else m.normalized_shape
-    return {"normalized_shape": ns, "eps": m.eps, "elementwise_affine": m.elementwise_affine}
+    return {
+        "normalized_shape": ns,
+        "eps": m.eps,
+        "elementwise_affine": m.elementwise_affine,
+        "dtype": _param_dtype(m),
+    }
 
 
 def _build_layernorm(s: dict[str, Any]) -> nn.Module:
-    return nn.LayerNorm(s["normalized_shape"], eps=s.get("eps", 1e-5),
-                        elementwise_affine=s.get("elementwise_affine", True))
+    m = nn.LayerNorm(
+        s["normalized_shape"],
+        eps=s.get("eps", 1e-5),
+        elementwise_affine=s.get("elementwise_affine", True),
+    )
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_batchnorm1d(m: nn.BatchNorm1d) -> dict[str, Any]:
-    return {"num_features": m.num_features, "eps": m.eps, "momentum": m.momentum,
-            "affine": m.affine, "track_running_stats": m.track_running_stats}
+    return {
+        "num_features": m.num_features,
+        "eps": m.eps,
+        "momentum": m.momentum,
+        "affine": m.affine,
+        "track_running_stats": m.track_running_stats,
+        "dtype": _param_dtype(m),
+    }
 
 
 def _build_batchnorm1d(s: dict[str, Any]) -> nn.Module:
-    return nn.BatchNorm1d(s["num_features"], eps=s.get("eps", 1e-5),
-                          momentum=s.get("momentum", 0.1), affine=s.get("affine", True),
-                          track_running_stats=s.get("track_running_stats", True))
+    m = nn.BatchNorm1d(
+        s["num_features"],
+        eps=s.get("eps", 1e-5),
+        momentum=s.get("momentum", 0.1),
+        affine=s.get("affine", True),
+        track_running_stats=s.get("track_running_stats", True),
+    )
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_batchnorm2d(m: nn.BatchNorm2d) -> dict[str, Any]:
-    return {"num_features": m.num_features, "eps": m.eps, "momentum": m.momentum,
-            "affine": m.affine, "track_running_stats": m.track_running_stats}
+    return {
+        "num_features": m.num_features,
+        "eps": m.eps,
+        "momentum": m.momentum,
+        "affine": m.affine,
+        "track_running_stats": m.track_running_stats,
+        "dtype": _param_dtype(m),
+    }
 
 
 def _build_batchnorm2d(s: dict[str, Any]) -> nn.Module:
-    return nn.BatchNorm2d(s["num_features"], eps=s.get("eps", 1e-5),
-                          momentum=s.get("momentum", 0.1), affine=s.get("affine", True),
-                          track_running_stats=s.get("track_running_stats", True))
+    m = nn.BatchNorm2d(
+        s["num_features"],
+        eps=s.get("eps", 1e-5),
+        momentum=s.get("momentum", 0.1),
+        affine=s.get("affine", True),
+        track_running_stats=s.get("track_running_stats", True),
+    )
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_groupnorm(m: nn.GroupNorm) -> dict[str, Any]:
-    return {"num_groups": m.num_groups, "num_channels": m.num_channels,
-            "eps": m.eps, "affine": m.affine}
+    return {
+        "num_groups": m.num_groups,
+        "num_channels": m.num_channels,
+        "eps": m.eps,
+        "affine": m.affine,
+        "dtype": _param_dtype(m),
+    }
 
 
 def _build_groupnorm(s: dict[str, Any]) -> nn.Module:
-    return nn.GroupNorm(s["num_groups"], s["num_channels"],
-                        eps=s.get("eps", 1e-5), affine=s.get("affine", True))
+    m = nn.GroupNorm(
+        s["num_groups"],
+        s["num_channels"],
+        eps=s.get("eps", 1e-5),
+        affine=s.get("affine", True),
+    )
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_rmsnorm(m: nn.Module) -> dict[str, Any]:
     ns = list(m.normalized_shape) if isinstance(m.normalized_shape, tuple) else m.normalized_shape
-    return {"normalized_shape": ns, "eps": m.eps}
+    return {"normalized_shape": ns, "eps": m.eps, "dtype": _param_dtype(m)}
 
 
 def _build_rmsnorm(s: dict[str, Any]) -> nn.Module:
-    return nn.RMSNorm(s["normalized_shape"], eps=s.get("eps", 1e-6))
+    m = nn.RMSNorm(s["normalized_shape"], eps=s.get("eps", 1e-6))
+    return _apply_dtype(m, s.get("dtype"))
 
 
 def _extract_relu(m: nn.ReLU) -> dict[str, Any]:

@@ -1210,8 +1210,6 @@ class Trainer:
             >>> trainer = Trainer(model, optimizer, hub_endpoint="localhost:50051")
             >>> manifest = trainer.save_checkpoint("/tmp/checkpoint")
         """
-        from distensor.checkpoint import save_checkpoint
-
         metadata = {
             "current_step": str(self._current_step),
             "current_epoch": str(self._current_epoch),
@@ -1221,18 +1219,80 @@ class Trainer:
         if extra_metadata:
             metadata.update(extra_metadata)
 
-        manifest = save_checkpoint(
-            model=self._model,
-            optimizer=self._optimizer,
-            path=path,
-            extra=metadata,
-        )
+        # Distributed path: when we have live workers, route through
+        # DistributedCheckpointer.save_distributed so each worker dumps its
+        # own post-step shard. The legacy save_local path snapshots the
+        # driver's *initial* weights for a DistributedModel, which is
+        # meaningless once training has started.
+        if self._client_managers and self._topology is not None:
+            manifest = self._save_distributed_checkpoint(path, metadata)
+        else:
+            from distensor.checkpoint import save_checkpoint
+
+            manifest = save_checkpoint(
+                model=self._model,
+                optimizer=self._optimizer,
+                path=path,
+                extra=metadata,
+            )
 
         state = self._get_training_state()
         self._invoke_callbacks("on_checkpoint_save", self, state, path)
 
         logger.info(f"Saved checkpoint to {path} at step {self._current_step}")
         return manifest
+
+    def _save_distributed_checkpoint(
+        self, path: str, metadata: dict[str, str]
+    ) -> CheckpointManifest:
+        """Route through DistributedCheckpointer.save_distributed.
+
+        Each worker writes its own shard to the shared checkpoint volume
+        via ``SaveCheckpointShard``. The manifest is tagged with every
+        shard's ``(pp_stage, dp_rank, tp_rank)`` using ``self._topology``.
+        """
+        from pathlib import Path
+
+        from distensor.checkpoint.distributed import DistributedCheckpointer
+        from distensor.checkpoint.storage import CompressionType, LocalStorage
+        from distensor.core.exceptions import CheckpointError
+
+        assert self._topology is not None  # guarded by caller
+
+        path_obj = Path(path).absolute()
+        path_obj.mkdir(parents=True, exist_ok=True)
+
+        worker_clients = {
+            worker_id: manager.worker
+            for worker_id, manager in self._client_managers.items()
+        }
+
+        # Root the storage at ``/`` so ``checkpoint_dir`` passes through
+        # as an absolute path unchanged. LocalStorage._resolve strips the
+        # leading ``/`` and joins with the root, so root=/ + absolute
+        # checkpoint_dir avoids a double-rooted manifest path like
+        # ``/checkpoints/checkpoints/.../manifest.json``.
+        storage = LocalStorage(Path("/"))
+        checkpointer = DistributedCheckpointer(
+            storage=storage,
+            compression=CompressionType.NONE,
+        )
+        result = checkpointer.save_distributed(
+            worker_clients=worker_clients,
+            checkpoint_dir=str(path_obj),
+            step=self._current_step,
+            job_id=getattr(self, "_job_id", None) or "default",
+            save_optimizer=True,
+            extra=metadata,
+            topology=self._topology,
+        )
+        if not result.success:
+            raise CheckpointError(
+                f"Distributed checkpoint save failed: "
+                f"{len(result.failed_shards)} shard(s) failed",
+                {"failed_shards": result.failed_shards},
+            )
+        return result.manifest
 
     def load_checkpoint(
         self,

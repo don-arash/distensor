@@ -988,13 +988,18 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 self._write_checkpoint_file(model_path, model_bytes)
 
                 checksum = hashlib.sha256(model_bytes).hexdigest()
+                # Report the real (dp_rank, tp_rank, stage_id) from the
+                # shard metadata so the coordinator's manifest carries
+                # the coordinate without having to cross-reference the
+                # topology by worker_id.
                 model_shard_loc = ShardLocation(
                     shard_id=shard.metadata.stage_id,
                     path=model_path,
                     size_bytes=len(model_bytes),
                     checksum=f"sha256:{checksum}",
                     stage_id=shard.metadata.stage_id,
-                    dp_rank=0,
+                    dp_rank=shard.metadata.dp_rank,
+                    tp_rank=shard.metadata.tp_rank,
                 )
                 logger.info(f"Saved model shard: {model_path} ({len(model_bytes)} bytes)")
 
@@ -1016,7 +1021,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                         size_bytes=len(opt_bytes),
                         checksum=f"sha256:{checksum}",
                         stage_id=shard.metadata.stage_id,
-                        dp_rank=0,
+                        dp_rank=shard.metadata.dp_rank,
+                        tp_rank=shard.metadata.tp_rank,
                     )
                     logger.info(f"Saved optimizer shard: {opt_path} ({len(opt_bytes)} bytes)")
 
