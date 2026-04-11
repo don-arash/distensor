@@ -74,6 +74,7 @@ def _compile_and_load(
     *,
     is_first_stage: bool,
     is_last_stage: bool,
+    device: str = "cpu",
 ) -> ModelShard:
     compiler = StageCompiler(
         model=model, stage_mapping=stage_mapping, tp_spec=None, tp_degree=1
@@ -86,10 +87,14 @@ def _compile_and_load(
             is_first_stage=is_first_stage,
             is_last_stage=is_last_stage,
         ),
-        device="cpu",
+        device=device,
     )
     shard.load_from_bytes(compiled.blob)
     return shard
+
+
+def _mps_available() -> bool:
+    return torch.backends.mps.is_available() and torch.backends.mps.is_built()
 
 
 def _source_name(compiled_name: str) -> str:
@@ -112,9 +117,14 @@ def _full_backward_grads(model: nn.Module, x: torch.Tensor) -> dict[str, torch.T
 
 
 def _shard_grads(shard: ModelShard) -> dict[str, torch.Tensor]:
-    """Return shard param grads keyed by source (un-sanitized) name."""
+    """Return shard param grads keyed by source (un-sanitized) name.
+
+    Grads are moved to CPU so that comparisons against the full-model
+    reference (always computed on CPU) don't silently fail on a device
+    mismatch when the shard is on MPS/CUDA.
+    """
     return {
-        _source_name(n): p.grad.detach().clone()
+        _source_name(n): p.grad.detach().cpu().clone()
         for n, p in shard.module.named_parameters()
         if p.grad is not None
     }
@@ -157,7 +167,7 @@ class SingleStageE2ETest(absltest.TestCase):
             msg=f"max diff = {(result.output - expected).abs().max().item()}",
         )
 
-    def test_compile_serialize_load_backward_matches_source(self) -> None:
+    def _run_single_stage_backward(self, device: str) -> None:
         torch.manual_seed(0)
         model = _LlamaLike(dim=16)
         x = torch.randn(2, 4, 16)
@@ -165,14 +175,24 @@ class SingleStageE2ETest(absltest.TestCase):
 
         mapping = StageMapping.from_dict({0: ["block_0", "block_1", "norm", "head"]})
         shard = _compile_and_load(
-            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=True
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=True,
+            device=device,
         )
 
         result = shard.forward(x.clone(), micro_batch_id=0)
         # loss = sum(out**2) → d(loss)/d(out) = 2*out
         shard.backward(grad_output=2 * result.output, micro_batch_id=0)
 
-        _assert_grads_match(self, _shard_grads(shard), expected, "LlamaLike single stage")
+        _assert_grads_match(
+            self, _shard_grads(shard), expected, f"LlamaLike single stage on {device}"
+        )
+
+    def test_compile_serialize_load_backward_matches_source(self) -> None:
+        self._run_single_stage_backward("cpu")
+
+    @absltest.skipUnless(_mps_available(), "MPS not available on this machine")
+    def test_compile_serialize_load_backward_matches_source_mps(self) -> None:
+        self._run_single_stage_backward("mps")
 
 
 class TwoStagePipelineE2ETest(absltest.TestCase):
@@ -202,7 +222,7 @@ class TwoStagePipelineE2ETest(absltest.TestCase):
             msg=f"max diff = {(out - expected).abs().max().item()}",
         )
 
-    def test_two_stages_backward_matches_source(self) -> None:
+    def _run_two_stages_backward(self, device: str) -> None:
         torch.manual_seed(0)
         model = _LlamaLike(dim=16)
         x = torch.randn(2, 4, 16)
@@ -210,10 +230,12 @@ class TwoStagePipelineE2ETest(absltest.TestCase):
 
         mapping = StageMapping.from_dict({0: ["block_0"], 1: ["block_1", "norm", "head"]})
         stage0 = _compile_and_load(
-            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=False
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=False,
+            device=device,
         )
         stage1 = _compile_and_load(
-            model, mapping, stage_id=1, is_first_stage=False, is_last_stage=True
+            model, mapping, stage_id=1, is_first_stage=False, is_last_stage=True,
+            device=device,
         )
 
         h = stage0.forward(x.clone(), micro_batch_id=0).output
@@ -224,7 +246,14 @@ class TwoStagePipelineE2ETest(absltest.TestCase):
         stage0.backward(grad_output=bwd1.grad_input, micro_batch_id=0)
 
         merged = {**_shard_grads(stage0), **_shard_grads(stage1)}
-        _assert_grads_match(self, merged, expected, "LlamaLike two stages")
+        _assert_grads_match(self, merged, expected, f"LlamaLike two stages on {device}")
+
+    def test_two_stages_backward_matches_source(self) -> None:
+        self._run_two_stages_backward("cpu")
+
+    @absltest.skipUnless(_mps_available(), "MPS not available on this machine")
+    def test_two_stages_backward_matches_source_mps(self) -> None:
+        self._run_two_stages_backward("mps")
 
 
 class _FlatTransformer(nn.Module):
