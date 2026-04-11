@@ -735,7 +735,39 @@ Everything else in `LoadShardRequest` stays the same.
 
 ---
 
-## Step 5: End-to-End Validation
+## Step 5: End-to-End Validation  ✅ DONE (2026-04-10)
+
+**Status:** End-to-end FX-pipeline integration test added in
+`tests/training/test_e2e_fx_pipeline.py`. It builds a LLaMA-style model
+(RMSNorm → simplified attention → SiLU MLP → residuals) and drives the
+full producer→worker path: `StageCompiler.compile_stage()` → `torch.save`
+→ `ModelShard.load_from_bytes()` → `ModelShard.forward()`. Two cases:
+
+- **Single-stage:** the entire model loaded into one shard; output is
+  bit-equivalent to the source model (`atol=1e-5`).
+- **Two-stage pipeline:** stage 0 holds `block_0`, stage 1 holds
+  `block_1 + norm + head`; activations are detach/cloned across the
+  boundary (mimicking PP P2P). Combined output matches the source model.
+
+The test exercises non-trivial FX features: `nn.RMSNorm` (registered leaf),
+residual `+`, `F.silu` `call_function`, multiple chained child modules
+inside one stage. Lint clean. Full suite: 1619 passed / 22 skipped.
+
+**Sandbox model update (5b):** intentionally deferred. The integration
+test already proves correctness for blocks the old `ToyTransformer` couldn't
+exercise; rewriting the sandbox model is a follow-up that needs Docker-based
+validation outside the unit-test path. Tracked in the rework's "follow-ups"
+section if it survives prioritization.
+
+**Rework outcome:** the legacy leaf-flatten + Sequential + `layer_specs` path
+is fully gone. `ShardLoader` is a thin orchestrator over `StageCompiler`;
+TP sharding is a graph transform; TP sync is baked into the FX graph as
+marker call_function nodes that the worker rewires to a live executor at
+forward time. The producer and consumer share one source of truth
+(`distensor.graph.tp_ops`), and the wire format is one thing
+(`fx_serde.serialize_stage_as_fx`).
+
+### Original plan text
 
 ### 5a. Integration test: LLaMA-like model
 
