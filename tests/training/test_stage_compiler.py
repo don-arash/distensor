@@ -16,7 +16,6 @@ from distensor.training.stage_compiler import (
     CompiledStage,
     StageCompiler,
     _flatten_graph_module,
-    _StageModule,
 )
 
 
@@ -108,12 +107,21 @@ class StageCompilerTest(absltest.TestCase):
             actual = gm1(gm0(x))
         self.assertTrue(torch.allclose(expected, actual, atol=1e-5))
 
-    def test_stage_with_single_block(self) -> None:
-        """Stage containing a custom block (not in module registry) round-trips
-        because the flattening pass exposes only the registered leaves."""
+    def test_stage_with_custom_block_round_trips(self) -> None:
+        """A stage that owns a custom (unregistered) block round-trips because
+        the flatten pass exposes only the registered leaves."""
         torch.manual_seed(0)
-        model = TinyModel()
-        mapping = StageMapping.from_dict({0: ["blocks.0"]})
+
+        class _BlockOnly(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.block = TinyMLP(8)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.block(x)
+
+        model = _BlockOnly()
+        mapping = StageMapping.from_dict({0: ["block"]})
         compiler = StageCompiler(
             model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
         )
@@ -122,16 +130,15 @@ class StageCompilerTest(absltest.TestCase):
 
         x = torch.randn(3, 8)
         with torch.no_grad():
-            self.assertTrue(torch.allclose(model.blocks[0](x), gm(x), atol=1e-5))
+            self.assertTrue(torch.allclose(model(x), gm(x), atol=1e-5))
 
     def test_missing_module_raises(self) -> None:
         model = TinyModel()
         mapping = StageMapping.from_dict({0: ["embed", "does_not_exist"]})
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
-        )
         with self.assertRaises(ValueError) as ctx:
-            compiler.compile_stage(0)
+            StageCompiler(
+                model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
+            )
         self.assertIn("does_not_exist", str(ctx.exception))
 
     def test_tp_degree_zero_rejected(self) -> None:
@@ -143,7 +150,7 @@ class StageCompilerTest(absltest.TestCase):
             )
 
     def test_non_traceable_model_raises(self) -> None:
-        class Dynamic(nn.Module):
+        class _DynamicWrapper(nn.Module):
             def __init__(self) -> None:
                 super().__init__()
                 self.fc = nn.Linear(4, 4)
@@ -153,14 +160,14 @@ class StageCompilerTest(absltest.TestCase):
                     return self.fc(x)
                 return self.fc(-x)
 
-        model = nn.Module()
-        model.add_module("dyn", Dynamic())
-        mapping = StageMapping.from_dict({0: ["dyn"]})
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
-        )
+        mapping = StageMapping.from_dict({0: ["fc"]})
         with self.assertRaises(TraceabilityError):
-            compiler.compile_stage(0)
+            StageCompiler(
+                model=_DynamicWrapper(),
+                stage_mapping=mapping,
+                tp_spec=None,
+                tp_degree=1,
+            )
 
 
 class StageCompilerTPTest(absltest.TestCase):
@@ -223,12 +230,21 @@ class StageCompilerTPTest(absltest.TestCase):
         self.assertEqual(tuple(model.proj.weight.shape), original_shape)
 
 
+class _NestedWrapper(nn.Module):
+    """Tiny wrapper exposing a nested child for flatten tests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.block = TinyMLP(8)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.block(x)
+
+
 class FlattenGraphModuleTest(absltest.TestCase):
     def test_flatten_preserves_forward(self) -> None:
         torch.manual_seed(0)
-        block = TinyMLP(8)
-        wrapper = _StageModule([block])
-        gm = trace_model(wrapper)
+        gm = trace_model(_NestedWrapper())
         flat = _flatten_graph_module(gm)
 
         x = torch.randn(2, 8)
@@ -236,9 +252,7 @@ class FlattenGraphModuleTest(absltest.TestCase):
             self.assertTrue(torch.allclose(gm(x), flat(x), atol=1e-6))
 
     def test_flatten_only_top_level_children(self) -> None:
-        block = TinyMLP(8)
-        wrapper = _StageModule([block])
-        gm = trace_model(wrapper)
+        gm = trace_model(_NestedWrapper())
         flat = _flatten_graph_module(gm)
 
         for name, _ in flat.named_children():

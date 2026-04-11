@@ -158,42 +158,9 @@ def _shard_module_inplace(
             )
 
 
-def make_stage_target_to_param_name(
-    module_names: tuple[str, ...] | list[str],
-    *,
-    wrapper_attr: str = "stage_children",
-) -> Callable[[str], str]:
-    """Return a translator from ``_StageModule`` targets to user paths.
-
-    The :class:`distensor.training.stage_compiler._StageModule` exposes its
-    children via ``self.stage_children: nn.ModuleList``. After tracing, FX
-    targets look like ``stage_children.{i}.X.Y``. This translator rewrites
-    them back to ``{module_names[i]}.X.Y`` so :class:`ShardingSpec` patterns
-    written against the source model's parameter names match.
-    """
-    prefix = f"{wrapper_attr}."
-
-    def translate(target: str) -> str:
-        if not target.startswith(prefix):
-            return target
-        rest = target[len(prefix):]
-        head, _, tail = rest.partition(".")
-        try:
-            idx = int(head)
-        except ValueError:
-            return target
-        if idx < 0 or idx >= len(module_names):
-            return target
-        original = module_names[idx]
-        return f"{original}.{tail}" if tail else original
-
-    return translate
-
-
 # Re-exports so callers can ``from distensor.graph.tp_transform import …``
 __all__ = [
     "apply_tp_sharding",
-    "make_stage_target_to_param_name",
     "tp_allgather",
     "tp_allreduce",
 ]

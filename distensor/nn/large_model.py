@@ -76,7 +76,12 @@ def get_model_structure(model: nn.Module) -> dict[str, tuple[int, ...]]:
 
 
 def get_module_names(model: nn.Module) -> list[str]:
-    """Get all module names from a model.
+    """Get all *callable* module names from a model.
+
+    Container modules (``nn.ModuleList`` / ``nn.ModuleDict`` / ``nn.Sequential``)
+    are skipped: they're not independently runnable, and the new
+    ``StageCompiler`` walks them implicitly when their leaf children are
+    listed in the stage mapping.
 
     Args:
         model: PyTorch model
@@ -85,9 +90,13 @@ def get_module_names(model: nn.Module) -> list[str]:
         List of module names in definition order
     """
     names = []
-    for name, _module in model.named_modules():
-        if name:  # Skip root module (empty string)
-            names.append(name)
+    for name, module in model.named_modules():
+        if not name:
+            continue  # skip root
+        if isinstance(module, (nn.ModuleList, nn.ModuleDict)):
+            continue
+        # nn.Sequential is callable, so leave it in.
+        names.append(name)
     return names
 
 

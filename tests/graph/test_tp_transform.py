@@ -6,17 +6,30 @@ import torch
 import torch.nn as nn
 from absl.testing import absltest
 
-from distensor.graph.tp_transform import (
-    apply_tp_sharding,
-    make_stage_target_to_param_name,
-)
+from distensor.graph.tp_transform import apply_tp_sharding
 from distensor.graph.tracer import trace_model
 from distensor.nn.sharding.spec import Replicate, Shard, ShardingSpec
-from distensor.training.stage_compiler import _StageModule
+
+
+class _LinearWrapper(nn.Module):
+    """Tiny wrapper so the FX trace produces a ``call_module`` node for the
+    inner Linear (tracing a bare ``nn.Linear`` inlines it as
+    ``get_attr`` + ``F.linear``)."""
+
+    def __init__(self, linear: nn.Linear) -> None:
+        super().__init__()
+        self.layer = linear
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.layer(x)
 
 
 def _build_traced(linear: nn.Linear) -> torch.fx.GraphModule:
-    return trace_model(_StageModule([linear]))
+    return trace_model(_LinearWrapper(linear))
+
+
+def _identity(target: str) -> str:
+    return target
 
 
 class ColumnParallelTest(absltest.TestCase):
@@ -28,10 +41,9 @@ class ColumnParallelTest(absltest.TestCase):
         gm = _build_traced(linear)
 
         spec = ShardingSpec({"layer.weight": Shard(dim=0)})
-        translate = make_stage_target_to_param_name(("layer",))
-        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=2, target_to_param_name=translate)
+        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=2, target_to_param_name=_identity)
 
-        sharded = gm.get_submodule("stage_children.0")
+        sharded = gm.get_submodule("layer")
         self.assertEqual(sharded.weight.shape, (8, 8))  # out=16/2=8
         self.assertEqual(sharded.bias.shape, (8,))
 
@@ -45,12 +57,10 @@ class ColumnParallelTest(absltest.TestCase):
         """Markers are no-ops, so concatenating both ranks reproduces full output."""
         torch.manual_seed(0)
         linear = nn.Linear(8, 16)
-        original_out = linear(torch.randn(2, 8))
         x = torch.randn(2, 8)
         expected = linear(x)
 
         spec = ShardingSpec({"layer.weight": Shard(dim=0)})
-        translate = make_stage_target_to_param_name(("layer",))
 
         rank_outputs = []
         for tp_rank in range(2):
@@ -58,14 +68,12 @@ class ColumnParallelTest(absltest.TestCase):
             rank_linear.load_state_dict(linear.state_dict())
             gm = _build_traced(rank_linear)
             apply_tp_sharding(
-                gm, spec, tp_rank=tp_rank, tp_degree=2, target_to_param_name=translate
+                gm, spec, tp_rank=tp_rank, tp_degree=2, target_to_param_name=_identity
             )
             rank_outputs.append(gm(x))
 
         combined = torch.cat(rank_outputs, dim=-1)
         self.assertTrue(torch.allclose(combined, expected, atol=1e-5))
-        # Sanity: the original_out reference computation matched the linear.
-        self.assertEqual(original_out.shape, (2, 16))
 
 
 class RowParallelTest(absltest.TestCase):
@@ -77,10 +85,9 @@ class RowParallelTest(absltest.TestCase):
         gm = _build_traced(linear)
 
         spec = ShardingSpec({"layer.weight": Shard(dim=1)})
-        translate = make_stage_target_to_param_name(("layer",))
-        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=2, target_to_param_name=translate)
+        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=2, target_to_param_name=_identity)
 
-        sharded = gm.get_submodule("stage_children.0")
+        sharded = gm.get_submodule("layer")
         self.assertEqual(sharded.weight.shape, (16, 4))  # in=8/2=4
         self.assertEqual(sharded.bias.shape, (16,))
 
@@ -106,7 +113,6 @@ class RowParallelTest(absltest.TestCase):
         x_chunks = x.chunk(2, dim=-1)
 
         spec = ShardingSpec({"layer.weight": Shard(dim=1)})
-        translate = make_stage_target_to_param_name(("layer",))
 
         rank_outputs = []
         for tp_rank in range(2):
@@ -114,7 +120,7 @@ class RowParallelTest(absltest.TestCase):
             rank_linear.load_state_dict(linear.state_dict())
             gm = _build_traced(rank_linear)
             apply_tp_sharding(
-                gm, spec, tp_rank=tp_rank, tp_degree=2, target_to_param_name=translate
+                gm, spec, tp_rank=tp_rank, tp_degree=2, target_to_param_name=_identity
             )
             rank_outputs.append(gm(x_chunks[tp_rank]))
 
@@ -127,10 +133,9 @@ class ReplicateAndNoOpTest(absltest.TestCase):
         linear = nn.Linear(8, 16)
         gm = _build_traced(linear)
         spec = ShardingSpec({"layer.weight": Replicate()})
-        translate = make_stage_target_to_param_name(("layer",))
-        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=2, target_to_param_name=translate)
+        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=2, target_to_param_name=_identity)
 
-        sharded = gm.get_submodule("stage_children.0")
+        sharded = gm.get_submodule("layer")
         self.assertEqual(sharded.weight.shape, (16, 8))  # unchanged
         call_fn_names = [n.target for n in gm.graph.nodes if n.op == "call_function"]
         self.assertEqual(call_fn_names, [])
@@ -139,27 +144,10 @@ class ReplicateAndNoOpTest(absltest.TestCase):
         linear = nn.Linear(8, 16)
         gm = _build_traced(linear)
         spec = ShardingSpec({"layer.weight": Shard(dim=0)})
-        translate = make_stage_target_to_param_name(("layer",))
-        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=1, target_to_param_name=translate)
+        apply_tp_sharding(gm, spec, tp_rank=0, tp_degree=1, target_to_param_name=_identity)
 
-        sharded = gm.get_submodule("stage_children.0")
+        sharded = gm.get_submodule("layer")
         self.assertEqual(sharded.weight.shape, (16, 8))  # unchanged
-
-
-class TargetToParamNameTest(absltest.TestCase):
-    def test_translates_indexed_children(self) -> None:
-        translate = make_stage_target_to_param_name(("blocks.0", "blocks.1"))
-        self.assertEqual(
-            translate("stage_children.0.attn.q_proj"), "blocks.0.attn.q_proj"
-        )
-        self.assertEqual(
-            translate("stage_children.1.mlp.down_proj"), "blocks.1.mlp.down_proj"
-        )
-
-    def test_passes_through_non_stage_targets(self) -> None:
-        translate = make_stage_target_to_param_name(("blocks.0",))
-        self.assertEqual(translate("other.path"), "other.path")
-        self.assertEqual(translate("stage_children.99.x"), "stage_children.99.x")
 
 
 if __name__ == "__main__":

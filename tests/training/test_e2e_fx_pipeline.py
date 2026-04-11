@@ -134,5 +134,84 @@ class TwoStagePipelineE2ETest(absltest.TestCase):
         )
 
 
+class _FlatTransformer(nn.Module):
+    """Transformer-style model where the activation function lives in the
+    *parent* forward, not inside child modules.
+
+    This is the realistic shape that ``sandbox.models.ToyTransformer`` has,
+    and it's the case that exposes the bug where ``StageCompiler`` drops
+    parent-level ``call_function`` nodes (like ``F.relu``) when wrapping
+    children in a synthetic stage module instead of partitioning the full
+    traced graph.
+    """
+
+    def __init__(self, dim: int = 16, num_layers: int = 4) -> None:
+        super().__init__()
+        self.embed = nn.Linear(dim, dim)
+        self.layers = nn.ModuleList(nn.Linear(dim, dim) for _ in range(num_layers))
+        self.head = nn.Linear(dim, dim)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.embed(x)
+        for layer in self.layers:
+            x = F.relu(layer(x))
+        return self.head(x)
+
+
+class ParentLevelOpsE2ETest(absltest.TestCase):
+    """Models with parent-level ``F.relu`` between child calls.
+
+    These tests fail with the synthetic ``_StageModule`` chaining shortcut
+    because parent-level ops disappear; they only pass once StageCompiler
+    partitions the full traced graph.
+    """
+
+    def test_single_stage_preserves_parent_level_relu(self) -> None:
+        torch.manual_seed(0)
+        model = _FlatTransformer(dim=16, num_layers=4)
+        x = torch.randn(2, 4, 16)
+        expected = model(x)
+
+        mapping = StageMapping.from_dict(
+            {0: ["embed", "layers.0", "layers.1", "layers.2", "layers.3", "head"]}
+        )
+        shard = _compile_and_load(
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=True
+        )
+
+        out = shard.forward(x.clone(), micro_batch_id=0).output
+        self.assertTrue(
+            torch.allclose(out, expected, atol=1e-5),
+            msg=f"max|Δ| = {(out - expected).abs().max().item():.3e}",
+        )
+
+    def test_two_stages_preserve_parent_level_relu(self) -> None:
+        torch.manual_seed(0)
+        model = _FlatTransformer(dim=16, num_layers=4)
+        x = torch.randn(2, 4, 16)
+        expected = model(x)
+
+        mapping = StageMapping.from_dict(
+            {
+                0: ["embed", "layers.0", "layers.1"],
+                1: ["layers.2", "layers.3", "head"],
+            }
+        )
+        stage0 = _compile_and_load(
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=False
+        )
+        stage1 = _compile_and_load(
+            model, mapping, stage_id=1, is_first_stage=False, is_last_stage=True
+        )
+
+        h = stage0.forward(x.clone(), micro_batch_id=0).output
+        out = stage1.forward(h.detach().clone(), micro_batch_id=0).output
+
+        self.assertTrue(
+            torch.allclose(out, expected, atol=1e-5),
+            msg=f"max|Δ| = {(out - expected).abs().max().item():.3e}",
+        )
+
+
 if __name__ == "__main__":
     absltest.main()

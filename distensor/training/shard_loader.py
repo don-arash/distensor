@@ -283,12 +283,17 @@ class ShardLoader:
         tp_degree = self._topology.tp_degree
         pp_degree = self._topology.pp_degree
 
-        compiler = StageCompiler(
-            model=self._model,
-            stage_mapping=stage_mapping,
-            tp_spec=self._tp_spec,
-            tp_degree=tp_degree,
-        )
+        try:
+            compiler = StageCompiler(
+                model=self._model,
+                stage_mapping=stage_mapping,
+                tp_spec=self._tp_spec,
+                tp_degree=tp_degree,
+            )
+        except Exception as e:
+            result.success = False
+            result.errors.append(f"StageCompiler init failed: {e}")
+            return result
 
         for stage_id in sorted(stage_mapping.stages.keys()):
             try:
@@ -355,7 +360,15 @@ class ShardLoader:
                     if pp_config is not None:
                         request.pp_sync_config.CopyFrom(pp_config)
 
-                    manager.worker.load_model_shard(request)
+                    response = manager.worker.load_model_shard(request)
+                    if not response.success:
+                        result.success = False
+                        result.errors.append(
+                            f"Worker {pos.node_id} rejected shard "
+                            f"(stage={stage_id}, tp_rank={pos.tp_rank}): "
+                            f"{response.error_message or 'unknown error'}"
+                        )
+                        continue
                     result.shards_loaded += 1
                     result.total_bytes += len(blob)
 

@@ -132,15 +132,16 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
     num_layers = model.num_layers
 
     if pp_degree == 1:
-        # All modules in single stage (include 'layers' container)
-        all_modules = ["embed", "layers"] + [f"layers.{i}" for i in range(num_layers)] + ["head"]
+        # All modules in a single stage. The bare "layers" ModuleList
+        # container is intentionally not listed: StageCompiler addresses
+        # individual leaves and treats containers as non-callable.
+        all_modules = ["embed"] + [f"layers.{i}" for i in range(num_layers)] + ["head"]
         return StageMapping.from_dict({0: all_modules})
 
     if pp_degree == 2:
-        # Stage 0: embed + layers container + first half of layers
-        # Stage 1: second half of layers + head
+        # Stage 0: embed + first half of layers; Stage 1: second half + head.
         mid = num_layers // 2
-        stage0 = ["embed", "layers"] + [f"layers.{i}" for i in range(mid)]
+        stage0 = ["embed"] + [f"layers.{i}" for i in range(mid)]
         stage1 = [f"layers.{i}" for i in range(mid, num_layers)] + ["head"]
         return StageMapping.from_dict({0: stage0, 1: stage1})
 
@@ -155,9 +156,10 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
     for stage_id in range(pp_degree):
         stage_modules: list[str] = []
 
-        # First stage gets embed and layers container
+        # First stage owns the embedding (the bare "layers" ModuleList
+        # container is intentionally omitted — StageCompiler addresses leaves).
         if stage_id == 0:
-            stage_modules.extend(["embed", "layers"])
+            stage_modules.append("embed")
 
         # Distribute layers
         n_layers = layers_per_stage + (1 if stage_id < remainder else 0)
@@ -198,26 +200,19 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
         # No sharding needed
         return ShardingSpec.from_dict({})
 
-    # For ToyTransformer, use alternating column-parallel and row-parallel
-    # This exercises both AllGather (after column-parallel) and AllReduce (after row-parallel)
+    # For ToyTransformer, every layer is column-parallel: shard the output
+    # dim and AllGather after, so each downstream layer sees a full-size
+    # activation. This is the safe pattern when col→row fusion isn't applied
+    # (StageCompiler.apply_tp_sharding inserts AllGather after every
+    # column-parallel layer; chaining col→row directly would skip the gather
+    # and feed a sharded activation into a row-parallel input, which doesn't
+    # match the row-parallel input shape).
     if isinstance(model, ToyTransformer):
         specs: dict[str, Shard | Replicate] = {}
         for i in range(model.num_layers):
+            specs[f"layers.{i}.weight"] = Shard(dim=0)
             if i % 2 == 0:
-                # Column-parallel: shard on output dimension (dim=0)
-                # Weight: [out_features, in_features] -> [out_features/tp, in_features]
-                # Output: [batch, seq, out_features] -> [batch, seq, out_features/tp]
-                # Requires AllGather to reconstruct full output
-                specs[f"layers.{i}.weight"] = Shard(dim=0)
                 specs[f"layers.{i}.bias"] = Shard(dim=0)
-            else:
-                # Row-parallel: shard on input dimension (dim=1)
-                # Weight: [out_features, in_features] -> [out_features, in_features/tp]
-                # Each rank computes partial sum; AllReduce to get full output
-                # Note: row-parallel layers have no bias (see ToyTransformer.__init__)
-                specs[f"layers.{i}.weight"] = Shard(dim=1)
-        # Head: column-parallel (takes replicated input from previous AllReduce)
-        # AllGather at end produces replicated logits for identical loss across TP ranks
         specs["head.weight"] = Shard(dim=0)
         return ShardingSpec.from_dict(specs)
 

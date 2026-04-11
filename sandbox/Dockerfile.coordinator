@@ -10,11 +10,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies
 COPY pyproject.toml .
-RUN pip install --no-cache-dir grpcio grpcio-tools protobuf numpy packaging safetensors "torch>=2.0" --extra-index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir grpcio grpcio-tools mypy-protobuf protobuf numpy packaging safetensors "torch>=2.0" --extra-index-url https://download.pytorch.org/whl/cpu
 
-# Copy the distensor package and sandbox
+# Copy the distensor package, sandbox, and proto generation script
 COPY distensor/ distensor/
 COPY sandbox/ sandbox/
+COPY scripts/ scripts/
+
+# Generate proto stubs (the *_pb2.py files are .dockerignored)
+RUN python scripts/gen_proto.py
 
 # Ensure sandbox is in Python path
 ENV PYTHONPATH=/app
