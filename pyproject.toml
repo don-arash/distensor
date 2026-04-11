@@ -35,9 +35,7 @@ classifiers = [
 ]
 dependencies = [
     "grpcio>=1.60",
-    "grpcio-tools>=1.60",
     "numpy>=1.24",
-    "packaging>=21.0",
     "protobuf>=4.25",
     "safetensors>=0.4",
     "torch>=2.0",
@@ -57,11 +55,14 @@ worker-cuda = [
     "psutil>=5.9",
 ]
 
-# Apple Silicon (M-series) worker with MLX-accelerated compute backend
+# Apple Silicon (M-series) worker with MLX-accelerated compute backend.
+# Only ``mlx.core`` is imported by ``distensor.node.compute.mlx_backend``; the
+# higher-level ``mlx-lm`` package is NOT used, so it is intentionally absent
+# from this extra. If a future runtime component needs it, add a separate
+# ``worker-mlx-lm`` extra rather than bloating the default worker install.
 worker-mlx = [
     "psutil>=5.9",
     "mlx>=0.16; platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "mlx-lm>=0.15; platform_machine == 'arm64' and sys_platform == 'darwin'",
 ]
 
 # Dependencies for production hub/cloud services (DB, HTTP API, metrics, tracing)
@@ -172,6 +173,7 @@ dev = [
     "absl-py>=2.0",
     "commitizen>=4.1",
     "docker>=7.0",
+    "grpcio-tools>=1.60",  # proto codegen via scripts/gen_proto.py; NOT a runtime dep
     "mypy>=1.8",
     "mypy-protobuf>=3.0",
     "pre-commit>=4.0",
