@@ -4,28 +4,33 @@ Decentralized distributed training with explicit 4D parallelism control.
 
 ## Installation
 
-```bash
-# Base install
-pip install distensor
+The package is served from the disTensor cloud API, not PyPI.
 
-# With role-specific extras
-pip install distensor[trainer]   # SDK for trainers (minimal)
-pip install distensor[worker]    # Node daemon dependencies
-pip install distensor[cloud]     # Hub/cloud service dependencies
-pip install distensor[dev]       # Development dependencies
+```bash
+# Trainer SDK (submit and monitor training jobs)
+pip install distensor --extra-index-url https://api.distensor.dev/install/simple/
+
+# Compute provider — macOS Apple Silicon (one-liner)
+DISTENSOR_API_KEY=dt_p_... curl -fsSL https://api.distensor.dev/install/macos.sh | bash
+
+# Development (editable, from source)
+make dev
 ```
 
 ## Quick Start
 
 ```python
-import distensor
+import distensor as ds
 
-# Initialize session
-distensor.init(hub_endpoint="localhost:50051")
+# Local mode — no hub, no GPUs, simulated mesh
+ds.init(mode="local")
 
-# Check mesh availability
-mesh = distensor.query_mesh()
+mesh = ds.query_mesh()
 print(f"Available workers: {mesh.available_workers}")
+
+# Production — requires API key (dt_u_...) and DISTENSOR_HUB_ENDPOINT
+ds.reset()
+ds.init(mode="production", api_key="dt_u_...")
 ```
 
 ## Architecture

@@ -123,9 +123,9 @@
   <div class="step">
     <div class="step-label">Configure</div>
     <div class="cmd-box">
-      <code><span class="placeholder">DISTENSOR_API_KEY</span>=dt_u_... <span class="placeholder">DISTENSOR_HUB</span>={{HUB_ENDPOINT}}</code>
+      <code><span class="placeholder">DISTENSOR_API_KEY</span>=dt_u_... <span class="placeholder">DISTENSOR_HUB_ENDPOINT</span>={{HUB_ENDPOINT}}</code>
       <button class="copy-btn"
-        onclick="copyText('DISTENSOR_API_KEY=dt_u_... DISTENSOR_HUB={{HUB_ENDPOINT}}',this)">copy</button>
+        onclick="copyText('DISTENSOR_API_KEY=dt_u_... DISTENSOR_HUB_ENDPOINT={{HUB_ENDPOINT}}',this)">copy</button>
     </div>
     <p style="margin-top:.5rem">Set these in your environment or pass them to <code style="color:var(--text);background:var(--code-bg);padding:2px 5px;border-radius:3px;font-size:.85rem">ds.init()</code>.</p>
   </div>
@@ -147,7 +147,7 @@
 <span class="kw">from</span> distensor.core <span class="kw">import</span> ParallelConfig
 <span class="kw">from</span> distensor.nn <span class="kw">import</span> DistributedModel, StageMapping
 
-ds.<span class="fn">init</span>(mode=<span class="str">"production"</span>, hub_url=<span class="str">"{{HUB_ENDPOINT}}"</span>)
+ds.<span class="fn">init</span>(mode=<span class="str">"production"</span>, api_key=<span class="str">"dt_u_..."</span>)
 
 config = <span class="fn">ParallelConfig</span>(data_parallel=<span class="str">4</span>, tensor_parallel=<span class="str">2</span>)
 model  = <span class="fn">DistributedModel</span>(my_model, stage_mapping=stages)

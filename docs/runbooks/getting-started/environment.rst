@@ -10,15 +10,14 @@ For cloud deployments, configure these environment variables:
 
 .. code-block:: bash
 
-   # Required for Cloud API
-   export DISTENSOR_API_ENDPOINT=http://localhost:8000
-   export DISTENSOR_API_KEY=dst_your_api_key
+   # Required — trainer API key (dt_u_...) or provider API key (dt_p_...).
+   # Legacy dst_live_/dst_test_/dst_dev_ keys are still accepted during
+   # the transition to the v2 key format.
+   export DISTENSOR_API_KEY=dt_u_your_api_key
 
-   # Required for Hub connectivity
-   export DISTENSOR_HUB_ENDPOINT=localhost:50051
-
-   # Optional: Run ID for job tracking
-   export DISTENSOR_RUN_ID=run_abc123
+   # Optional — overrides the default hub endpoint. Production defaults
+   # to api.distensor.dev:443; sandbox defaults to localhost:50051.
+   export DISTENSOR_HUB_ENDPOINT=api.distensor.dev:443
 
 Local Development
 -----------------
@@ -27,14 +26,14 @@ For local development and testing:
 
 .. code-block:: bash
 
-   # Install with trainer extras
-   pip install distensor[trainer]
+   # Full dev setup (editable install + proto generation)
+   make dev
 
    # Start local sandbox
    make sandbox-up
 
    # Run with local mode (no network)
-   python -c "import distensor; distensor.init(mode='local')"
+   python -c "import distensor as ds; ds.init(mode='local')"
 
 Cloud Sandbox
 -------------
@@ -48,12 +47,11 @@ For end-to-end testing with cloud infrastructure:
    make sandbox-cloud-migrate
 
    # Seed a development user
-   python scripts/seed_dev_user.py
+   make sandbox-cloud-seed
 
    # Configure environment
    export DISTENSOR_HUB_ENDPOINT=localhost:50051
-   export DISTENSOR_API_ENDPOINT=http://localhost:8000
-   export DISTENSOR_API_KEY=dst_dev_key
+   export DISTENSOR_API_KEY=dt_u_dev_key
 
 Production
 ----------
@@ -67,11 +65,11 @@ For production deployments:
    export DISTENSOR_TLS_KEY=/path/to/key.pem
 
    # Authentication
-   export DISTENSOR_API_KEY=dst_prod_key
+   export DISTENSOR_API_KEY=dt_u_your_prod_key
 
-   # Endpoints
-   export DISTENSOR_HUB_ENDPOINT=hub.distensor.io:50051
-   export DISTENSOR_API_ENDPOINT=https://api.distensor.io
+   # Endpoints — production default is api.distensor.dev:443, override
+   # only if you need to point at a self-hosted hub.
+   export DISTENSOR_HUB_ENDPOINT=api.distensor.dev:443
 
 See Also
 --------

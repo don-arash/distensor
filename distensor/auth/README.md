@@ -45,21 +45,49 @@ The `RateLimitError` and protocol messages (`auth.proto`) define the interface f
 
 ## API Key Format
 
-disTensor uses prefixed API keys with three types:
+disTensor accepts two key formats. New keys are issued in the **v2**
+format by the cloud auth service; the **legacy** format is kept
+working so existing credential files and docs don't break during the
+transition.
 
-| Prefix | Type | Description |
-|--------|------|-------------|
-| `dst_live_` | Live | Production API key |
-| `dst_test_` | Test | Test/sandbox key (limited permissions) |
-| `dst_dev_` | Dev | Development key (local mode only) |
+### v2 format (current)
 
-**Format:** `dst_<type>_<32 alphanumeric chars>`
+| Prefix | Owner type | Description |
+|--------|------------|-------------|
+| `dt_u_` | user       | Trainer key — submit and monitor training jobs |
+| `dt_p_` | provider   | Provider key — contribute compute to the mesh |
+
+**Format:** `dt_<owner>_<32 base64url chars>`
+
+```
+dt_u_ABC-def_ghi-JKL_mno-PQR_stu-VWX_yz01
+└───┘ └──────────────────────────────────┘
+prefix      32-char base64url body
+```
+
+Parsed keys expose `format == "v2"`, `key_type ∈ {"user", "provider"}`,
+`owner_type`, and the `is_user` / `is_provider` predicates.
+
+### Legacy format (still accepted)
+
+| Prefix | Environment | Description |
+|--------|-------------|-------------|
+| `dst_live_` | live | Production API key |
+| `dst_test_` | test | Test/sandbox key |
+| `dst_dev_`  | dev  | Development key (local mode only) |
+
+**Format:** `dst_<env>_<32 alphanumeric chars>`
 
 ```
 dst_live_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6
-└──────┘ └────────────────────────────────┘
- prefix          32-char base62 body
+└──────┘ └──────────────────────────────┘
+ prefix       32-char base62 body
 ```
+
+Parsed legacy keys expose `format == "legacy"`, `key_type ∈ {"live",
+"test", "dev"}`, and the `is_live` / `is_test` / `is_dev` predicates.
+`owner_type` is `None` because legacy keys don't encode the owner
+type.
 
 ## Modules
 
@@ -92,11 +120,20 @@ if key:
 key = require_api_key()
 print(f"Using {key.key_type} key")
 
-# Parse explicit key
-key = APIKey.parse("dst_live_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6")
-print(f"Type: {key.key_type}")  # "live"
-print(f"Is live: {key.is_live}")  # True
-print(f"Masked: {key.masked}")  # "dst_live_a1b...o5p6"
+# Parse a v2 key (current format — issued by the cloud auth service)
+key = APIKey.parse("dt_u_abcdefghijklmnopqrstuvwxyz012345")
+print(f"Format: {key.format}")          # "v2"
+print(f"Type: {key.key_type}")           # "user"
+print(f"Owner type: {key.owner_type}")   # "user"
+print(f"Is user key: {key.is_user}")     # True
+print(f"Masked: {key.masked}")           # "dt_u_abcdefgh...2345"
+
+# Parse a legacy key (still accepted during the v1 -> v2 transition)
+legacy = APIKey.parse("dst_live_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6")
+print(f"Format: {legacy.format}")       # "legacy"
+print(f"Type: {legacy.key_type}")        # "live"
+print(f"Is live: {legacy.is_live}")      # True
+print(f"Is user: {legacy.is_user}")      # False — legacy keys have no owner type
 ```
 
 ### Managing Credentials
