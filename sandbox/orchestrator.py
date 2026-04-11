@@ -472,7 +472,9 @@ class SandboxOrchestrator:
 
             logger.info(f"[PLANNER] Found {len(nodes)} registered workers")
             for n in nodes:
-                logger.info(f"  - {n.node_id}: {n.gpu_type} {n.gpu_memory_gb:.0f}GB ({n.compute_backend})")
+                logger.info(
+                    f"  - {n.node_id}: {n.gpu_type} {n.gpu_memory_gb:.0f}GB ({n.compute_backend})"
+                )
 
         finally:
             manager.close()

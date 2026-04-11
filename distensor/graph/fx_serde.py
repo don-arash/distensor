@@ -60,36 +60,102 @@ def _register_safe(module: Any, names: list[str]) -> None:
 
 
 # torch.nn.functional
-_register_safe(F, [
-    "relu", "gelu", "silu", "sigmoid", "tanh", "softmax", "log_softmax",
-    "leaky_relu", "elu", "selu", "mish",
-    "dropout", "layer_norm", "batch_norm", "group_norm",
-    "linear", "conv1d", "conv2d",
-    "embedding", "cross_entropy", "mse_loss",
-    "scaled_dot_product_attention",
-])
+_register_safe(
+    F,
+    [
+        "relu",
+        "gelu",
+        "silu",
+        "sigmoid",
+        "tanh",
+        "softmax",
+        "log_softmax",
+        "leaky_relu",
+        "elu",
+        "selu",
+        "mish",
+        "dropout",
+        "layer_norm",
+        "batch_norm",
+        "group_norm",
+        "linear",
+        "conv1d",
+        "conv2d",
+        "embedding",
+        "cross_entropy",
+        "mse_loss",
+        "scaled_dot_product_attention",
+    ],
+)
 
 # torch top-level
-_register_safe(torch, [
-    "matmul", "bmm", "mm", "addmm",
-    "cat", "stack", "split", "chunk",
-    "reshape", "transpose", "permute", "contiguous",
-    "flatten", "unflatten", "squeeze", "unsqueeze",
-    "zeros", "ones", "full", "empty", "arange",
-    "abs", "neg", "exp", "log", "sqrt", "rsqrt", "pow",
-    "sum", "mean", "max", "min", "clamp",
-    "where", "masked_fill",
-    "einsum",
-    "triu", "tril",
-])
+_register_safe(
+    torch,
+    [
+        "matmul",
+        "bmm",
+        "mm",
+        "addmm",
+        "cat",
+        "stack",
+        "split",
+        "chunk",
+        "reshape",
+        "transpose",
+        "permute",
+        "contiguous",
+        "flatten",
+        "unflatten",
+        "squeeze",
+        "unsqueeze",
+        "zeros",
+        "ones",
+        "full",
+        "empty",
+        "arange",
+        "abs",
+        "neg",
+        "exp",
+        "log",
+        "sqrt",
+        "rsqrt",
+        "pow",
+        "sum",
+        "mean",
+        "max",
+        "min",
+        "clamp",
+        "where",
+        "masked_fill",
+        "einsum",
+        "triu",
+        "tril",
+    ],
+)
 
 # operator module
-_register_safe(operator, [
-    "add", "sub", "mul", "truediv", "floordiv", "mod",
-    "eq", "ne", "lt", "le", "gt", "ge",
-    "and_", "or_", "not_", "neg",
-    "getitem",
-])
+_register_safe(
+    operator,
+    [
+        "add",
+        "sub",
+        "mul",
+        "truediv",
+        "floordiv",
+        "mod",
+        "eq",
+        "ne",
+        "lt",
+        "le",
+        "gt",
+        "ge",
+        "and_",
+        "or_",
+        "not_",
+        "neg",
+        "getitem",
+    ],
+)
 
 # builtins
 _register_safe(builtins, ["getattr"])
@@ -120,6 +186,7 @@ def _resolve_target(qname: str) -> Any:
 # ---------------------------------------------------------------------------
 # Serialization helpers
 # ---------------------------------------------------------------------------
+
 
 def _serialize_arg(arg: Any) -> Any:
     """Recursively serialize a node argument."""
@@ -159,6 +226,7 @@ def _deserialize_arg(arg: Any, node_map: dict[str, fx.Node]) -> Any:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def serialize_stage_as_fx(stage_module: fx.GraphModule) -> dict[str, Any]:
     """Serialize a traced FX GraphModule to a portable dict.

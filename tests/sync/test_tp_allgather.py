@@ -138,7 +138,6 @@ class TPAllGatherTest(absltest.TestCase):
                 timeout_seconds=0.1,
             )
 
-
     def test_concurrent_sync_ids_no_cross_contamination(self) -> None:
         """Test that concurrent allgather ops with different sync_ids don't interfere."""
         world_size = 2

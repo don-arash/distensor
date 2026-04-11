@@ -42,9 +42,7 @@ WHEELS_DIR = _ASSETS / "wheels"
 PACKAGES = ["distensor", "distensor-server", "distensor-tui"]
 
 # Wheel filename spec: {name}-{ver}(-{build})?-{pytag}-{abitag}-{platform}.whl
-_WHEEL_RE = re.compile(
-    r"^(?P<name>[A-Za-z0-9]([A-Za-z0-9._]*[A-Za-z0-9])?)-(?P<ver>.+?)-.+\.whl$"
-)
+_WHEEL_RE = re.compile(r"^(?P<name>[A-Za-z0-9]([A-Za-z0-9._]*[A-Za-z0-9])?)-(?P<ver>.+?)-.+\.whl$")
 
 
 def _normalize(name: str) -> str:

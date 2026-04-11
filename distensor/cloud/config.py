@@ -53,14 +53,15 @@ class CloudConfig:
     api_key_hash_rounds: int = 12
 
 
-
 @dataclass
 class CloudConfigBuilder:
     """Builder for CloudConfig with environment variable support.
 
     Example:
         >>> from distensor.cloud.config import CloudConfigBuilder
-        >>> builder = CloudConfigBuilder().database_url("postgresql://user:pass@localhost:5432/distensor")
+        >>> builder = CloudConfigBuilder().database_url(
+        ...     "postgresql://user:pass@localhost:5432/distensor"
+        ... )
         >>> config = builder.redis_url("redis://localhost:6379/0").build()
         >>> config.redis_url
         'redis://localhost:6379/0'
@@ -73,7 +74,9 @@ class CloudConfigBuilder:
 
         Example:
             >>> from distensor.cloud.config import CloudConfigBuilder
-            >>> builder = CloudConfigBuilder().database_url("postgresql://user:pass@localhost:5432/distensor")
+            >>> builder = CloudConfigBuilder().database_url(
+            ...     "postgresql://user:pass@localhost:5432/distensor"
+            ... )
             >>> builder.build().database_url
             'postgresql://user:pass@localhost:5432/distensor'
         """

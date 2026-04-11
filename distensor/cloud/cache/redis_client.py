@@ -445,8 +445,7 @@ class RedisClient:
 
         # Filter to alive node_ids
         alive_ids = [
-            node_id for node_id, is_alive in zip(idle_ids, alive_results, strict=True)
-            if is_alive
+            node_id for node_id, is_alive in zip(idle_ids, alive_results, strict=True) if is_alive
         ]
 
         if not alive_ids:
@@ -497,21 +496,23 @@ class RedisClient:
         workers = []
         for node_id, data, is_alive in zip(node_ids, hash_results, alive_results, strict=True):
             if data:
-                workers.append({
-                    "node_id": data.get("node_id", node_id),
-                    "endpoint": data.get("endpoint", ""),
-                    "p2p_endpoint": data.get("p2p_endpoint", ""),
-                    "status": data.get("status", "unknown"),
-                    "region": data.get("region", "unknown"),
-                    "compute_backend": data.get("compute_backend", "cpu"),
-                    "gpu_type": data.get("gpu_type", "unknown"),
-                    "gpu_memory_gb": float(data.get("gpu_memory_gb", 0)),
-                    "distensor_version": data.get("distensor_version", ""),
-                    "protocol_version": int(data.get("protocol_version", 0)),
-                    "last_heartbeat": float(data.get("last_heartbeat", 0)),
-                    "registered_at": float(data.get("registered_at", 0)),
-                    "is_alive": bool(is_alive),
-                })
+                workers.append(
+                    {
+                        "node_id": data.get("node_id", node_id),
+                        "endpoint": data.get("endpoint", ""),
+                        "p2p_endpoint": data.get("p2p_endpoint", ""),
+                        "status": data.get("status", "unknown"),
+                        "region": data.get("region", "unknown"),
+                        "compute_backend": data.get("compute_backend", "cpu"),
+                        "gpu_type": data.get("gpu_type", "unknown"),
+                        "gpu_memory_gb": float(data.get("gpu_memory_gb", 0)),
+                        "distensor_version": data.get("distensor_version", ""),
+                        "protocol_version": int(data.get("protocol_version", 0)),
+                        "last_heartbeat": float(data.get("last_heartbeat", 0)),
+                        "registered_at": float(data.get("registered_at", 0)),
+                        "is_alive": bool(is_alive),
+                    }
+                )
         return workers
 
     # =========================================================================

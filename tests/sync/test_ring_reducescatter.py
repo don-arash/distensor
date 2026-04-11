@@ -79,7 +79,9 @@ class RingReduceScatterTest(absltest.TestCase):
         """4 ranks, each with a known tensor. Verify exact reduced shards."""
         world_size = 4
         # Each rank contributes a tensor of 8 elements: rank 0 -> [1,1,...], rank 1 -> [2,2,...], etc.
-        tensors = [torch.full((8,), float(rank + 1), dtype=torch.float32) for rank in range(world_size)]
+        tensors = [
+            torch.full((8,), float(rank + 1), dtype=torch.float32) for rank in range(world_size)
+        ]
 
         results = self._run_reducescatter(tensors, reduce_op=ReduceOp.SUM)
 
@@ -120,7 +122,9 @@ class RingReduceScatterTest(absltest.TestCase):
     def test_avg_reduce_op(self) -> None:
         """Verify AVG reduces correctly."""
         world_size = 4
-        tensors = [torch.full((4,), float(rank + 1), dtype=torch.float32) for rank in range(world_size)]
+        tensors = [
+            torch.full((4,), float(rank + 1), dtype=torch.float32) for rank in range(world_size)
+        ]
 
         results = self._run_reducescatter(tensors, reduce_op=ReduceOp.AVG)
 

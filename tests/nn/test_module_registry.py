@@ -15,10 +15,27 @@ class TestRegisteredTypes(absltest.TestCase):
     """Verify all expected types are registered."""
 
     def test_core_types_registered(self) -> None:
-        for t in ["Linear", "Embedding", "LayerNorm", "ReLU", "GELU",
-                   "SiLU", "Dropout", "Conv1d", "Conv2d", "Identity",
-                   "BatchNorm1d", "BatchNorm2d", "GroupNorm", "Flatten",
-                   "Tanh", "Sigmoid", "LeakyReLU", "ELU", "Softmax"]:
+        for t in [
+            "Linear",
+            "Embedding",
+            "LayerNorm",
+            "ReLU",
+            "GELU",
+            "SiLU",
+            "Dropout",
+            "Conv1d",
+            "Conv2d",
+            "Identity",
+            "BatchNorm1d",
+            "BatchNorm2d",
+            "GroupNorm",
+            "Flatten",
+            "Tanh",
+            "Sigmoid",
+            "LeakyReLU",
+            "ELU",
+            "Softmax",
+        ]:
             self.assertTrue(is_registered(t), f"{t} should be registered")
 
     def test_rmsnorm_registered_if_available(self) -> None:

@@ -139,9 +139,7 @@ def _require_topology(trainer: Trainer) -> TopologyAssignment:
             "topology from the hub."
         )
     if not topology.positions:
-        raise ConfigurationError(
-            "gather_post_step_state: topology has zero worker positions."
-        )
+        raise ConfigurationError("gather_post_step_state: topology has zero worker positions.")
     return topology
 
 
@@ -174,18 +172,14 @@ def _load_manifest_shards(
             "trainer.save_checkpoint fall through to the save_local path?"
         )
 
-    expected_coords = {
-        (p.dp_rank, p.tp_rank, p.pp_stage) for p in topology.positions
-    }
+    expected_coords = {(p.dp_rank, p.tp_rank, p.pp_stage) for p in topology.positions}
     seen_coords: set[tuple[int, int, int]] = set()
 
     worker_states: WorkerStateMap = {}
     for shard in manifest.shard_files:
         coord = (shard.dp_rank, shard.tp_rank, shard.stage_id)
         if coord in seen_coords:
-            raise ConfigurationError(
-                f"gather_post_step_state: duplicate manifest coord {coord}"
-            )
+            raise ConfigurationError(f"gather_post_step_state: duplicate manifest coord {coord}")
         seen_coords.add(coord)
 
         shard_path = checkpoint_dir / shard.filename
@@ -253,9 +247,7 @@ def reconstruct_state_dict(
 
     for source_name, _ in source_model.named_parameters():
         sanitized = _sanitize(source_name)
-        owning_stage = _find_owning_stage(
-            worker_states, sanitized, pp_degree=pp_degree
-        )
+        owning_stage = _find_owning_stage(worker_states, sanitized, pp_degree=pp_degree)
         if owning_stage is None:
             raise ConfigurationError(
                 f"reconstruct_state_dict: source param {source_name!r} "

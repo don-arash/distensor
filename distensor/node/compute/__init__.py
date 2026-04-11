@@ -247,10 +247,22 @@ def _simplify_apple_chip_name(chip_name: str) -> str:
     if "Apple" not in chip_name:
         return chip_name
     for chip in [
-        "M4 Ultra", "M4 Max", "M4 Pro", "M4",
-        "M3 Ultra", "M3 Max", "M3 Pro", "M3",
-        "M2 Ultra", "M2 Max", "M2 Pro", "M2",
-        "M1 Ultra", "M1 Max", "M1 Pro", "M1",
+        "M4 Ultra",
+        "M4 Max",
+        "M4 Pro",
+        "M4",
+        "M3 Ultra",
+        "M3 Max",
+        "M3 Pro",
+        "M3",
+        "M2 Ultra",
+        "M2 Max",
+        "M2 Pro",
+        "M2",
+        "M1 Ultra",
+        "M1 Max",
+        "M1 Pro",
+        "M1",
     ]:
         if chip in chip_name:
             return chip

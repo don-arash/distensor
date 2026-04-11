@@ -56,12 +56,8 @@ class StageCompilerTest(absltest.TestCase):
     def test_single_stage_round_trip_matches_original(self) -> None:
         torch.manual_seed(0)
         model = TinyModel()
-        mapping = StageMapping.from_dict(
-            {0: ["embed", "blocks.0", "blocks.1", "head"]}
-        )
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
-        )
+        mapping = StageMapping.from_dict({0: ["embed", "blocks.0", "blocks.1", "head"]})
+        compiler = StageCompiler(model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1)
         compiled = compiler.compile_stage(0)
 
         self.assertEqual(set(compiled.keys()), {0})
@@ -69,9 +65,7 @@ class StageCompilerTest(absltest.TestCase):
         self.assertEqual(compiled[0].stage_id, 0)
         self.assertEqual(compiled[0].tp_rank, 0)
         self.assertGreater(compiled[0].param_count, 0)
-        self.assertEqual(
-            compiled[0].module_names, ("embed", "blocks.0", "blocks.1", "head")
-        )
+        self.assertEqual(compiled[0].module_names, ("embed", "blocks.0", "blocks.1", "head"))
 
         gm = _round_trip(compiled[0].blob)
         x = torch.randn(2, 4)
@@ -92,9 +86,7 @@ class StageCompilerTest(absltest.TestCase):
                 1: ["blocks.1", "head"],
             }
         )
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
-        )
+        compiler = StageCompiler(model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1)
 
         s0 = compiler.compile_stage(0)
         s1 = compiler.compile_stage(1)
@@ -122,9 +114,7 @@ class StageCompilerTest(absltest.TestCase):
 
         model = _BlockOnly()
         mapping = StageMapping.from_dict({0: ["block"]})
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
-        )
+        compiler = StageCompiler(model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1)
         compiled = compiler.compile_stage(0)
         gm = _round_trip(compiled[0].blob)
 
@@ -136,18 +126,14 @@ class StageCompilerTest(absltest.TestCase):
         model = TinyModel()
         mapping = StageMapping.from_dict({0: ["embed", "does_not_exist"]})
         with self.assertRaises(ValueError) as ctx:
-            StageCompiler(
-                model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1
-            )
+            StageCompiler(model=model, stage_mapping=mapping, tp_spec=None, tp_degree=1)
         self.assertIn("does_not_exist", str(ctx.exception))
 
     def test_tp_degree_zero_rejected(self) -> None:
         model = TinyModel()
         mapping = StageMapping.from_dict({0: ["embed"]})
         with self.assertRaises(ValueError):
-            StageCompiler(
-                model=model, stage_mapping=mapping, tp_spec=None, tp_degree=0
-            )
+            StageCompiler(model=model, stage_mapping=mapping, tp_spec=None, tp_degree=0)
 
     def test_non_traceable_model_raises(self) -> None:
         class _DynamicWrapper(nn.Module):
@@ -187,9 +173,7 @@ class StageCompilerTPTest(absltest.TestCase):
         model = SingleLinear()
         mapping = StageMapping.from_dict({0: ["proj"]})
         spec = ShardingSpec({"proj.weight": Shard(dim=0)})
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2
-        )
+        compiler = StageCompiler(model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2)
         compiled = compiler.compile_stage(0)
         self.assertEqual(set(compiled.keys()), {0, 1})
 
@@ -222,9 +206,7 @@ class StageCompilerTPTest(absltest.TestCase):
         original_shape = tuple(model.proj.weight.shape)
         mapping = StageMapping.from_dict({0: ["proj"]})
         spec = ShardingSpec({"proj.weight": Shard(dim=0)})
-        compiler = StageCompiler(
-            model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2
-        )
+        compiler = StageCompiler(model=model, stage_mapping=mapping, tp_spec=spec, tp_degree=2)
         compiler.compile_stage(0)
 
         self.assertEqual(tuple(model.proj.weight.shape), original_shape)

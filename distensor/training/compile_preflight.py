@@ -142,9 +142,7 @@ def validate_compilation(
     if dp_degree < 1:
         raise ConfigurationError(f"dp_degree must be >= 1, got {dp_degree}")
     if tp_degree > 1 and tp_spec is None:
-        raise ConfigurationError(
-            "compile_preflight: tp_spec is required when tp_degree > 1."
-        )
+        raise ConfigurationError("compile_preflight: tp_spec is required when tp_degree > 1.")
 
     dtype = _infer_param_dtype(model)
     resolved_atol, resolved_rtol = _resolve_tolerances(dtype, atol, rtol)
@@ -234,10 +232,7 @@ def _run_backward_preflight(
     device: str,
 ) -> CompilePreflightReport:
     """Chain stages in one autograd graph and compare forward + grads."""
-    loaded = [
-        _load_stage(compiled_blobs[sid][0], sid, stage_ids, device)
-        for sid in stage_ids
-    ]
+    loaded = [_load_stage(compiled_blobs[sid][0], sid, stage_ids, device) for sid in stage_ids]
 
     h: torch.Tensor | dict[str, torch.Tensor] = sample
     for idx, mod in enumerate(loaded):

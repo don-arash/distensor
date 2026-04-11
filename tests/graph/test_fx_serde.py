@@ -58,7 +58,7 @@ class TestFXSerdeRoundTrip(absltest.TestCase):
             actual = rebuilt(input_tensor)
         self.assertTrue(
             torch.allclose(expected, actual, atol=1e-6),
-            f"Output mismatch: max diff = {(expected - actual).abs().max().item()}"
+            f"Output mismatch: max diff = {(expected - actual).abs().max().item()}",
         )
 
     def test_simple_sequential(self) -> None:
@@ -138,10 +138,20 @@ class TestFXSerdeDisallowedFunction(absltest.TestCase):
             "module_specs": {},
             "graph_nodes": [
                 {"op": "placeholder", "name": "x", "target": "x", "args": [], "kwargs": {}},
-                {"op": "call_function", "name": "evil", "target": "os.system",
-                 "args": [{"__node__": "x"}], "kwargs": {}},
-                {"op": "output", "name": "out", "target": "output",
-                 "args": [{"__node__": "evil"}], "kwargs": {}},
+                {
+                    "op": "call_function",
+                    "name": "evil",
+                    "target": "os.system",
+                    "args": [{"__node__": "x"}],
+                    "kwargs": {},
+                },
+                {
+                    "op": "output",
+                    "name": "out",
+                    "target": "output",
+                    "args": [{"__node__": "evil"}],
+                    "kwargs": {},
+                },
             ],
         }
         with self.assertRaises(ValueError) as ctx:
@@ -164,9 +174,7 @@ class TestFXShardIntegration(absltest.TestCase):
         torch.save(payload, buf)
         data = buf.getvalue()
 
-        shard = ModelShard(
-            metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu"
-        )
+        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
         shard.load_from_bytes(data)
 
         self.assertIsNotNone(shard.module)
@@ -222,9 +230,7 @@ class CallFunctionMarkerRoundTripTest(absltest.TestCase):
         loaded = torch.load(io.BytesIO(buf.getvalue()), weights_only=True)
         gm2 = deserialize_fx_stage(loaded, "cpu")
 
-        call_fn_targets = [
-            n.target.__name__ for n in gm2.graph.nodes if n.op == "call_function"
-        ]
+        call_fn_targets = [n.target.__name__ for n in gm2.graph.nodes if n.op == "call_function"]
         self.assertIn("tp_allreduce", call_fn_targets)
         self.assertIn("tp_allgather", call_fn_targets)
 

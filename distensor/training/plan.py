@@ -143,7 +143,9 @@ class ExecutionPlan:
         >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
         >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
         >>> topology = WorkerTopology(
-        ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+        ...     parallel_config=ParallelConfig(
+        ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=1
+        ...     ),
         ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
         ... )
         >>> plan = ExecutionPlan(
@@ -180,9 +182,15 @@ class ExecutionPlan:
         Example:
             >>> from distensor.core.config import ParallelConfig
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
-            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> from distensor.training.plan import (
+            ...     AlgorithmSelection,
+            ...     ExecutionPlan,
+            ...     PlanInvariants,
+            ... )
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=2, tensor_parallel=1, pipeline_parallel=1
+            ...     ),
             ...     positions=(
             ...         WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),
             ...         WorkerPosition(worker_id="w2", dp_rank=1, tp_rank=0, pp_stage=0),
@@ -208,9 +216,15 @@ class ExecutionPlan:
         Example:
             >>> from distensor.core.config import ParallelConfig
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
-            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> from distensor.training.plan import (
+            ...     AlgorithmSelection,
+            ...     ExecutionPlan,
+            ...     PlanInvariants,
+            ... )
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=2, pipeline_parallel=1
+            ...     ),
             ...     positions=(
             ...         WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),
             ...         WorkerPosition(worker_id="w2", dp_rank=0, tp_rank=1, pp_stage=0),
@@ -236,9 +250,15 @@ class ExecutionPlan:
         Example:
             >>> from distensor.core.config import ParallelConfig
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
-            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> from distensor.training.plan import (
+            ...     AlgorithmSelection,
+            ...     ExecutionPlan,
+            ...     PlanInvariants,
+            ... )
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=2),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=2
+            ...     ),
             ...     positions=(
             ...         WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),
             ...         WorkerPosition(worker_id="w2", dp_rank=0, tp_rank=0, pp_stage=1),
@@ -264,9 +284,15 @@ class ExecutionPlan:
         Example:
             >>> from distensor.core.config import ParallelConfig
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
-            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> from distensor.training.plan import (
+            ...     AlgorithmSelection,
+            ...     ExecutionPlan,
+            ...     PlanInvariants,
+            ... )
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=1
+            ...     ),
             ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
             ... )
             >>> plan = ExecutionPlan(
@@ -288,9 +314,15 @@ class ExecutionPlan:
         Example:
             >>> from distensor.core.config import ParallelConfig
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
-            >>> from distensor.training.plan import AlgorithmSelection, ExecutionPlan, PlanInvariants
+            >>> from distensor.training.plan import (
+            ...     AlgorithmSelection,
+            ...     ExecutionPlan,
+            ...     PlanInvariants,
+            ... )
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=1
+            ...     ),
             ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
             ... )
             >>> plan = ExecutionPlan(

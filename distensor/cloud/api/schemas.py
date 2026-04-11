@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 # ============================================================================
 # Common
@@ -39,7 +42,9 @@ class StorageConfig(BaseModel):
     Credentials are stored encrypted in run_config and never logged.
     """
 
-    endpoint_url: str = Field(..., description="S3-compatible endpoint (e.g. https://acct.r2.cloudflarestorage.com)")
+    endpoint_url: str = Field(
+        ..., description="S3-compatible endpoint (e.g. https://acct.r2.cloudflarestorage.com)"
+    )
     access_key_id: str
     secret_access_key: str
     bucket: str

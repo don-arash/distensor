@@ -45,18 +45,14 @@ class LockstepTPSimulator:
         self._cond = threading.Condition()
         self._buffers: dict[str, dict[int, torch.Tensor]] = {}
 
-    def _submit(
-        self, sync_id: str, rank: int, tensor: torch.Tensor
-    ) -> dict[int, torch.Tensor]:
+    def _submit(self, sync_id: str, rank: int, tensor: torch.Tensor) -> dict[int, torch.Tensor]:
         """Deposit ``tensor`` for ``rank`` at ``sync_id``; block until every
         rank has arrived and return the complete slot."""
         with self._cond:
             slot = self._buffers.setdefault(sync_id, {})
             slot[rank] = tensor
             self._cond.notify_all()
-            if not self._cond.wait_for(
-                lambda: len(slot) >= self.num_ranks, timeout=self._timeout
-            ):
+            if not self._cond.wait_for(lambda: len(slot) >= self.num_ranks, timeout=self._timeout):
                 raise TimeoutError(
                     f"LockstepTPSimulator: timed out waiting for all ranks at "
                     f"sync_id={sync_id!r} (have {sorted(slot)}, need {self.num_ranks})"

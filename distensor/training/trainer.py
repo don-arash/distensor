@@ -525,7 +525,9 @@ class Trainer:
 
         Example:
             >>> from distensor.training import Trainer
-            >>> mermaid = Trainer(model, optimizer, hub_endpoint="localhost:50051").visualize_comm_pattern()
+            >>> mermaid = Trainer(
+            ...     model, optimizer, hub_endpoint="localhost:50051"
+            ... ).visualize_comm_pattern()
             >>> mermaid.startswith("```mermaid")
             True
         """
@@ -1263,8 +1265,7 @@ class Trainer:
         path_obj.mkdir(parents=True, exist_ok=True)
 
         worker_clients = {
-            worker_id: manager.worker
-            for worker_id, manager in self._client_managers.items()
+            worker_id: manager.worker for worker_id, manager in self._client_managers.items()
         }
 
         # Root the storage at ``/`` so ``checkpoint_dir`` passes through
@@ -1288,8 +1289,7 @@ class Trainer:
         )
         if not result.success:
             raise CheckpointError(
-                f"Distributed checkpoint save failed: "
-                f"{len(result.failed_shards)} shard(s) failed",
+                f"Distributed checkpoint save failed: {len(result.failed_shards)} shard(s) failed",
                 {"failed_shards": result.failed_shards},
             )
         return result.manifest

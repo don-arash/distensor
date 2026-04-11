@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from distensor.core.config import ParallelConfig, Requirements
+from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import MeshError, SessionError
 from distensor.core.modes import Mode
 from distensor.core.session import get_session, is_initialized
@@ -15,7 +15,7 @@ from distensor.mesh.cache import TTLCache, get_mesh_cache
 from distensor.mesh.types import Availability, AvailabilityWindow, MeshInfo
 
 if TYPE_CHECKING:
-    from distensor.core.config import ParallelConfig
+    from distensor.core.config import ParallelConfig, Requirements
     from distensor.hub.planner import BatchRecommendation, ModelSpecs, PlannerResult
 
 # Cache key for mesh info
@@ -506,8 +506,10 @@ def request_allocation(
                 compute_backend="cuda",
                 region="local",
                 dp_rank=i // (constraints.tp_degree * constraints.pp_degree),
-                tp_rank=(i % (constraints.tp_degree * constraints.pp_degree)) % constraints.tp_degree,
-                pp_rank=(i % (constraints.tp_degree * constraints.pp_degree)) // constraints.tp_degree,
+                tp_rank=(i % (constraints.tp_degree * constraints.pp_degree))
+                % constraints.tp_degree,
+                pp_rank=(i % (constraints.tp_degree * constraints.pp_degree))
+                // constraints.tp_degree,
                 lease_expires_at=datetime.now().timestamp() + constraints.lease_duration_seconds,
             )
             for i in range(constraints.worker_count)

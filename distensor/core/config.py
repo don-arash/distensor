@@ -210,7 +210,9 @@ class ParallelConfig:
         try:
             object.__setattr__(self, "allreduce_op", AllReduceOp(self.allreduce_op))
             object.__setattr__(self, "pipeline_schedule", PipelineSchedule(self.pipeline_schedule))
-            object.__setattr__(self, "optimizer_strategy", OptimizerStrategy(self.optimizer_strategy))
+            object.__setattr__(
+                self, "optimizer_strategy", OptimizerStrategy(self.optimizer_strategy)
+            )
         except ValueError as e:
             raise ConfigurationError(
                 str(e),

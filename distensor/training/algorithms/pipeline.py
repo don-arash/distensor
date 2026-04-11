@@ -90,7 +90,9 @@ class PipelineScheduleCompiler(ABC):
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
             >>> from distensor.training.algorithms.pipeline import GPipeCompiler
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=1
+            ...     ),
             ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
             ... )
             >>> ops = GPipeCompiler().compile(topology, num_microbatches=2, dp_rank=0)
@@ -128,7 +130,9 @@ class GPipeCompiler(PipelineScheduleCompiler):
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
             >>> from distensor.training.algorithms.pipeline import GPipeCompiler
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=1
+            ...     ),
             ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
             ... )
             >>> ops = GPipeCompiler().compile(topology, num_microbatches=1)
@@ -194,7 +198,9 @@ class OneFOneBCompiler(PipelineScheduleCompiler):
             >>> from distensor.sync.groups import WorkerPosition, WorkerTopology
             >>> from distensor.training.algorithms.pipeline import OneFOneBCompiler
             >>> topology = WorkerTopology(
-            ...     parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1),
+            ...     parallel_config=ParallelConfig(
+            ...         data_parallel=1, tensor_parallel=1, pipeline_parallel=1
+            ...     ),
             ...     positions=(WorkerPosition(worker_id="w1", dp_rank=0, tp_rank=0, pp_stage=0),),
             ... )
             >>> ops = OneFOneBCompiler().compile(topology, num_microbatches=1)
@@ -309,7 +315,10 @@ def register_pipeline_schedule(name: str, compiler: PipelineScheduleCompiler) ->
         compiler: Compiler instance.
 
     Example:
-        >>> from distensor.training.algorithms.pipeline import GPipeCompiler, register_pipeline_schedule
+        >>> from distensor.training.algorithms.pipeline import (
+        ...     GPipeCompiler,
+        ...     register_pipeline_schedule,
+        ... )
         >>> register_pipeline_schedule("gpipe_custom", GPipeCompiler())
     """
     _PIPELINE_REGISTRY[name] = compiler

@@ -47,9 +47,7 @@ class ColumnParallelTest(absltest.TestCase):
         self.assertEqual(sharded.weight.shape, (8, 8))  # out=16/2=8
         self.assertEqual(sharded.bias.shape, (8,))
 
-        call_fn_names = [
-            n.target.__name__ for n in gm.graph.nodes if n.op == "call_function"
-        ]
+        call_fn_names = [n.target.__name__ for n in gm.graph.nodes if n.op == "call_function"]
         self.assertIn("tp_allgather", call_fn_names)
         self.assertNotIn("tp_allreduce", call_fn_names)
 
@@ -91,9 +89,7 @@ class RowParallelTest(absltest.TestCase):
         self.assertEqual(sharded.weight.shape, (16, 4))  # in=8/2=4
         self.assertEqual(sharded.bias.shape, (16,))
 
-        call_fn_names = [
-            n.target.__name__ for n in gm.graph.nodes if n.op == "call_function"
-        ]
+        call_fn_names = [n.target.__name__ for n in gm.graph.nodes if n.op == "call_function"]
         self.assertIn("tp_allreduce", call_fn_names)
         self.assertNotIn("tp_allgather", call_fn_names)
 

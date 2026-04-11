@@ -1,4 +1,4 @@
-"""DP × TP × PP matrix: each dissected configuration matches the full model.
+"""DP x TP x PP matrix: each dissected configuration matches the full model.
 
 Compiles the sandbox ``ToyTransformer`` through :class:`StageCompiler`,
 deserializes each stage blob with :func:`deserialize_fx_stage`, and asserts
@@ -90,10 +90,12 @@ def _dp_slices(
 ) -> list[tuple[torch.Tensor, torch.Tensor]]:
     xs = list(x.chunk(num_dp, dim=0))
     es = list(expected.chunk(num_dp, dim=0))
-    return list(zip(xs, es))
+    return list(zip(xs, es, strict=False))
 
 
-def _assert_close(test: absltest.TestCase, actual: torch.Tensor, expected: torch.Tensor, label: str) -> None:
+def _assert_close(
+    test: absltest.TestCase, actual: torch.Tensor, expected: torch.Tensor, label: str
+) -> None:
     test.assertEqual(actual.shape, expected.shape, msg=label)
     test.assertTrue(
         torch.allclose(actual, expected, atol=1e-5),
@@ -111,9 +113,9 @@ def _source_name(compiled_name: str) -> str:
     return prefix.replace("__", ".") + "." + suffix
 
 
-def _full_model_grad_fixture() -> (
-    tuple[ToyTransformer, torch.Tensor, dict[str, torch.Size], dict[str, torch.Tensor]]
-):
+def _full_model_grad_fixture() -> tuple[
+    ToyTransformer, torch.Tensor, dict[str, torch.Size], dict[str, torch.Tensor]
+]:
     """Build a deterministic model + input and return its full-model grads.
 
     Runs ``model(x).pow(2).sum().backward()`` once up-front so every test
@@ -202,7 +204,7 @@ def _assert_grads_match(
 
 
 class DissectedMatrixTest(absltest.TestCase):
-    """Single-replica (DP=1) configurations across the PP × TP matrix."""
+    """Single-replica (DP=1) configurations across the PP x TP matrix."""
 
     def test_pp1_tp1(self) -> None:
         model, x, expected = _make_fixture()

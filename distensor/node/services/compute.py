@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import logging
@@ -135,26 +136,20 @@ class ComputeServiceImpl(WorkerServiceServicer):
         """Close all cached ClientManager connections."""
         for managers in self._dp_peer_managers.values():
             for mgr in managers.values():
-                try:
+                with contextlib.suppress(Exception):
                     mgr.close()
-                except Exception:
-                    pass
         self._dp_peer_managers.clear()
 
         for managers in self._tp_peer_managers.values():
             for mgr in managers.values():
-                try:
+                with contextlib.suppress(Exception):
                     mgr.close()
-                except Exception:
-                    pass
         self._tp_peer_managers.clear()
 
         for managers in self._pp_peer_managers.values():
             for mgr in managers.values():
-                try:
+                with contextlib.suppress(Exception):
                     mgr.close()
-                except Exception:
-                    pass
         self._pp_peer_managers.clear()
 
     def LoadModelShard(

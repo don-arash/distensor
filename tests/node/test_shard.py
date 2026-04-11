@@ -115,6 +115,7 @@ class TestModelShard(unittest.TestCase):
         self.assertIn("weight", state_dict)
         self.assertIn("bias", state_dict)
 
+
 class TestModelShardGradients(absltest.TestCase):
     """Tests for set_gradients on ModelShard."""
 
@@ -136,7 +137,7 @@ class TestModelShardGradients(absltest.TestCase):
         shard.set_gradients(grads)
 
         # Verify gradients were set with correct values
-        for name, param in module.named_parameters():
+        for _name, param in module.named_parameters():
             self.assertIsNotNone(param.grad)
             self.assertTrue(torch.allclose(param.grad, torch.ones_like(param) * 2.0))
 
@@ -158,7 +159,7 @@ class TestModelShardGradients(absltest.TestCase):
 
         shard.set_gradients(grads)
 
-        for name, param in module.named_parameters():
+        for _name, param in module.named_parameters():
             self.assertTrue(torch.allclose(param.grad, torch.full_like(param, 3.14)))
 
 
@@ -171,7 +172,7 @@ class TestModelShardLoadFromBytes(absltest.TestCase):
         malicious = pickle.dumps({"evil": "payload"})
 
         shard = ModelShard(device="cpu")
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception):  # noqa: B017 — blanket catch is intentional, we just want to reject
             shard.load_from_bytes(malicious)
 
 
@@ -296,9 +297,7 @@ class TestBackwardDoneConcurrency(absltest.TestCase):
         self.assertEqual(len(errors), 0, f"Errors: {errors}")
 
 
-def run_micro_batch_bwd(
-    shard: ModelShard, mb_id: int, errors: list[Exception]
-) -> None:
+def run_micro_batch_bwd(shard: ModelShard, mb_id: int, errors: list[Exception]) -> None:
     """Run backward for a micro-batch, collecting errors."""
     try:
         shard.backward(torch.randn(2, 4), micro_batch_id=mb_id)

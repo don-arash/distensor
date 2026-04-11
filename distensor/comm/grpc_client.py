@@ -385,9 +385,7 @@ class MeshClient:
 
         return retry_call(call, self._manager._retry_config(), idempotent=False)
 
-    def RequestAllocation(
-        self, request: RequestAllocationRequest
-    ) -> RequestAllocationResponse:
+    def RequestAllocation(self, request: RequestAllocationRequest) -> RequestAllocationResponse:
         """Request worker allocation from the mesh."""
         request.version.CopyFrom(make_version_header())
 
@@ -400,9 +398,7 @@ class MeshClient:
 
         return retry_call(call, self._manager._retry_config(), idempotent=False)
 
-    def ReleaseAllocation(
-        self, request: ReleaseAllocationRequest
-    ) -> ReleaseAllocationResponse:
+    def ReleaseAllocation(self, request: ReleaseAllocationRequest) -> ReleaseAllocationResponse:
         """Release worker allocation."""
         request.version.CopyFrom(make_version_header())
 

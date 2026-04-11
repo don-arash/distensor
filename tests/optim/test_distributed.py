@@ -869,9 +869,7 @@ class DistributedOptimizerGradientSyncNumericalTest(absltest.TestCase):
             p.grad = torch.full_like(p, float(i + 1))
 
         # Single-worker context: sync should be a no-op
-        ctx = CollectiveContext(
-            participants=[Participant(worker_id="w0", rank=0)]
-        )
+        ctx = CollectiveContext(participants=[Participant(worker_id="w0", rank=0)])
         stats = syncer.sync_gradients(model.parameters(), ctx)
 
         self.assertEqual(stats.num_params, len(list(model.parameters())))
@@ -949,9 +947,7 @@ class DistributedOptimizerGradientSyncNumericalTest(absltest.TestCase):
         for p in model.parameters():
             p.grad = torch.ones_like(p) * 7.0
 
-        ctx = CollectiveContext(
-            participants=[Participant(worker_id="w0", rank=0)]
-        )
+        ctx = CollectiveContext(participants=[Participant(worker_id="w0", rank=0)])
         stats = syncer.sync_gradients(model.parameters(), ctx)
 
         # Single worker: gradients unchanged

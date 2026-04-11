@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
-from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     AdminWorkerListResponse,
     AdminWorkerResponse,
@@ -18,12 +18,15 @@ from distensor.cloud.api.schemas import (
 )
 from distensor.cloud.db.models import Provider, Worker
 
+if TYPE_CHECKING:
+    from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
+
 router = APIRouter()
 
 
 @router.get("/providers", response_model=ProviderListResponse)
 async def list_providers(
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     db: DBSession,
     active_only: bool = Query(default=True),
     limit: int = Query(default=100, ge=1, le=1000),
@@ -64,7 +67,7 @@ async def list_providers(
 
 @router.get("/workers", response_model=AdminWorkerListResponse)
 async def list_all_workers(
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     db: DBSession,
     active_only: bool = Query(default=True),
     compute_backend: str | None = Query(default=None),
@@ -113,7 +116,7 @@ async def list_all_workers(
 
 @router.get("/capacity", response_model=CapacityResponse)
 async def get_capacity(
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     db: DBSession,
 ) -> CapacityResponse:
     """Aggregate global compute capacity across all active workers.
@@ -185,7 +188,7 @@ async def get_capacity(
 @router.post("/workers/{node_id}/revoke")
 async def revoke_worker(
     node_id: str,
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     worker_svc: WorkerRegistrySvc,
 ) -> dict:
     """Revoke a worker identity (admin only)."""
@@ -201,7 +204,7 @@ async def revoke_worker(
 @router.post("/providers/{provider_id}/suspend")
 async def suspend_provider(
     provider_id: str,
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     db: DBSession,
 ) -> dict:
     """Suspend a provider (admin only)."""
@@ -211,7 +214,7 @@ async def suspend_provider(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid provider ID",
-        )
+        ) from None
 
     provider = db.execute(select(Provider).where(Provider.id == provider_uuid)).scalar_one_or_none()
 
@@ -241,7 +244,7 @@ async def suspend_provider(
 @router.post("/providers/{provider_id}/activate")
 async def activate_provider(
     provider_id: str,
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     db: DBSession,
 ) -> dict:
     """Activate a provider (admin only)."""
@@ -251,7 +254,7 @@ async def activate_provider(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid provider ID",
-        )
+        ) from None
 
     provider = db.execute(select(Provider).where(Provider.id == provider_uuid)).scalar_one_or_none()
 
@@ -270,7 +273,7 @@ async def activate_provider(
 @router.get("/runs/{run_id}/audit")
 async def export_audit_trail(
     run_id: str,
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     accounting_svc: AccountingSvc,
 ) -> dict:
     """Export complete audit trail for a run (admin only)."""
@@ -286,7 +289,7 @@ async def export_audit_trail(
 async def update_trust_score(
     node_id: str,
     delta: float,
-    auth: RequireAdmin,
+    _auth: RequireAdmin,
     worker_svc: WorkerRegistrySvc,
 ) -> dict:
     """Update worker trust score (admin only)."""

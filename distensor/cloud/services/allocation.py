@@ -140,7 +140,10 @@ class AllocationService:
         Example:
             >>> from sqlalchemy import create_engine
             >>> from sqlalchemy.orm import sessionmaker
-            >>> from distensor.cloud.services.allocation import AllocationConstraints, AllocationService
+            >>> from distensor.cloud.services.allocation import (
+            ...     AllocationConstraints,
+            ...     AllocationService,
+            ... )
             >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
             >>> Session = sessionmaker(bind=engine)
             >>> service = AllocationService(Session())

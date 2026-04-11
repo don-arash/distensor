@@ -76,9 +76,7 @@ def _compile_and_load(
     is_last_stage: bool,
     device: str = "cpu",
 ) -> ModelShard:
-    compiler = StageCompiler(
-        model=model, stage_mapping=stage_mapping, tp_spec=None, tp_degree=1
-    )
+    compiler = StageCompiler(model=model, stage_mapping=stage_mapping, tp_spec=None, tp_degree=1)
     compiled = compiler.compile_stage(stage_id)[0]
     shard = ModelShard(
         metadata=ShardMetadata(
@@ -175,7 +173,11 @@ class SingleStageE2ETest(absltest.TestCase):
 
         mapping = StageMapping.from_dict({0: ["block_0", "block_1", "norm", "head"]})
         shard = _compile_and_load(
-            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=True,
+            model,
+            mapping,
+            stage_id=0,
+            is_first_stage=True,
+            is_last_stage=True,
             device=device,
         )
 
@@ -230,11 +232,19 @@ class TwoStagePipelineE2ETest(absltest.TestCase):
 
         mapping = StageMapping.from_dict({0: ["block_0"], 1: ["block_1", "norm", "head"]})
         stage0 = _compile_and_load(
-            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=False,
+            model,
+            mapping,
+            stage_id=0,
+            is_first_stage=True,
+            is_last_stage=False,
             device=device,
         )
         stage1 = _compile_and_load(
-            model, mapping, stage_id=1, is_first_stage=False, is_last_stage=True,
+            model,
+            mapping,
+            stage_id=1,
+            is_first_stage=False,
+            is_last_stage=True,
             device=device,
         )
 
@@ -323,9 +333,7 @@ class ParentLevelOpsE2ETest(absltest.TestCase):
         result = shard.forward(x.clone(), micro_batch_id=0)
         shard.backward(grad_output=2 * result.output, micro_batch_id=0)
 
-        _assert_grads_match(
-            self, _shard_grads(shard), expected, "FlatTransformer single stage"
-        )
+        _assert_grads_match(self, _shard_grads(shard), expected, "FlatTransformer single stage")
 
     def test_two_stages_preserve_parent_level_relu(self) -> None:
         torch.manual_seed(0)

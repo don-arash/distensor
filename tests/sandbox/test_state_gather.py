@@ -69,9 +69,7 @@ class ReconstructPPUnionTest(absltest.TestCase):
         full = {name: p.detach().clone() for name, p in model.named_parameters()}
 
         stage0_params = {k: v for k, v in full.items() if k.startswith("embed")}
-        stage1_params = {
-            k: v for k, v in full.items() if not k.startswith("embed")
-        }
+        stage1_params = {k: v for k, v in full.items() if not k.startswith("embed")}
 
         worker_states = {
             (0, 0, 0): _coord_state(stage0_params),
@@ -266,7 +264,6 @@ class ReconstructFull3DTest(absltest.TestCase):
 
 
 class ReconstructFailureModesTest(absltest.TestCase):
-
     def test_missing_stage_raises(self) -> None:
         model = _Tiny()
         worker_states = {

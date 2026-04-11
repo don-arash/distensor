@@ -88,8 +88,7 @@ def apply_tp_sharding(
             continue
         if not isinstance(shard_spec, Shard):
             raise ConfigurationError(
-                f"Unsupported sharding spec type for {param_name}: "
-                f"{type(shard_spec).__name__}",
+                f"Unsupported sharding spec type for {param_name}: {type(shard_spec).__name__}",
                 {"param": param_name, "spec_type": type(shard_spec).__name__},
             )
         matches.append((node, shard_spec))
@@ -146,9 +145,7 @@ def _shard_module_inplace(
             sharded_bias = shard_tensor_for_tp_rank(
                 module.bias.data, shard_dim=0, tp_rank=tp_rank, tp_degree=tp_degree
             )
-            module.bias = nn.Parameter(
-                sharded_bias, requires_grad=module.bias.requires_grad
-            )
+            module.bias = nn.Parameter(sharded_bias, requires_grad=module.bias.requires_grad)
         else:
             # Row-parallel: each rank holds bias / tp_degree so the
             # post-AllReduce sum equals the original bias exactly once.
@@ -164,5 +161,3 @@ __all__ = [
     "tp_allgather",
     "tp_allreduce",
 ]
-
-

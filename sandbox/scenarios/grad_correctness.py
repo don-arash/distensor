@@ -60,7 +60,7 @@ _VOCAB_SIZE = 64
 _HIDDEN_SIZE = 32
 _NUM_LAYERS = 2
 _SEQ_LEN = 8
-_GLOBAL_BATCH = 8          # must be divisible by dp_degree
+_GLOBAL_BATCH = 8  # must be divisible by dp_degree
 
 # Hyperparameters pinned to the exact same values on both paths so the
 # comparison is apples-to-apples. Changing any of these here must be
@@ -150,9 +150,7 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     ``GradCorrectnessConfig``.
     """
     logger.info("=== Gradient Correctness Scenario ===")
-    parallel = ParallelConfig(
-        data_parallel=2, tensor_parallel=1, pipeline_parallel=1
-    )
+    parallel = ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1)
 
     usable_dtypes: list[str] = []
     for dtype_name in _SUPPORTED_DTYPES:
@@ -176,9 +174,7 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     for dtype_name in usable_dtypes:
         dtype = getattr(torch, dtype_name)
         for optimizer_kind in _SUPPORTED_OPTIMIZERS:
-            logger.info(
-                "--- Sweep: optimizer=%s dtype=%s ---", optimizer_kind, dtype_name
-            )
+            logger.info("--- Sweep: optimizer=%s dtype=%s ---", optimizer_kind, dtype_name)
             run_config(
                 hub_endpoint=hub_endpoint,
                 checkpoint_dir=checkpoint_dir,
@@ -345,8 +341,7 @@ def run_config(
         rtol=rtol,
     )
     logger.info(
-        "Gradient correctness PASSED: %d parameters match reference within "
-        "atol=%.1e rtol=%.1e",
+        "Gradient correctness PASSED: %d parameters match reference within atol=%.1e rtol=%.1e",
         len(ref_state),
         atol,
         rtol,
@@ -404,9 +399,7 @@ def _run_reference_step(
     return {name: p.detach().clone() for name, p in model.state_dict().items()}
 
 
-def _make_reference_optimizer(
-    model: nn.Module, optimizer_kind: str
-) -> torch.optim.Optimizer:
+def _make_reference_optimizer(model: nn.Module, optimizer_kind: str) -> torch.optim.Optimizer:
     """Build the reference-path optimizer.
 
     Hyperparameters are pinned to the module-level constants so the
@@ -436,9 +429,7 @@ def _make_reference_optimizer(
             eps=_ADAM_EPS,
             weight_decay=0.0,
         )
-    raise ConfigurationError(
-        f"grad_correctness: unsupported optimizer_kind {optimizer_kind!r}"
-    )
+    raise ConfigurationError(f"grad_correctness: unsupported optimizer_kind {optimizer_kind!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -554,9 +545,7 @@ def _make_distributed_base_optimizer(
             eps=_ADAM_EPS,
             weight_decay=0.0,
         )
-    raise ConfigurationError(
-        f"grad_correctness: unsupported optimizer_kind {optimizer_kind!r}"
-    )
+    raise ConfigurationError(f"grad_correctness: unsupported optimizer_kind {optimizer_kind!r}")
 
 
 def _build_single_batch_loader(*, dp_degree: int) -> DataLoader:

@@ -177,19 +177,13 @@ class StageCompiler:
             elif node.op == "output":
                 node_stage[node] = max_stage
             else:  # call_function, call_method
-                stages = [
-                    node_stage[i]
-                    for i in node.all_input_nodes
-                    if i in node_stage
-                ]
+                stages = [node_stage[i] for i in node.all_input_nodes if i in node_stage]
                 node_stage[node] = max(stages) if stages else 0
 
         # Second pass: get_attr inherits from its consumers (min so it lands
         # in the earliest stage that needs it).
         for node in deferred_get_attrs:
-            user_stages = [
-                node_stage[u] for u in node.users if u in node_stage
-            ]
+            user_stages = [node_stage[u] for u in node.users if u in node_stage]
             node_stage[node] = min(user_stages) if user_stages else 0
 
         return node_stage
@@ -264,9 +258,7 @@ class StageCompiler:
             raise ValueError(f"Unknown stage_id {stage_id}")
 
         max_stage = max(self._stage_mapping.stages.keys())
-        stage_nodes = [
-            n for n in self._traced.graph.nodes if self._node_stage.get(n) == stage_id
-        ]
+        stage_nodes = [n for n in self._traced.graph.nodes if self._node_stage.get(n) == stage_id]
 
         new_graph = fx.Graph()
         node_map: dict[fx.Node, fx.Node] = {}
@@ -293,11 +285,7 @@ class StageCompiler:
             for sn in stage_nodes:
                 for inp in sn.all_input_nodes:
                     inp_stage = self._node_stage.get(inp)
-                    if (
-                        inp_stage is not None
-                        and inp_stage < stage_id
-                        and id(inp) not in seen
-                    ):
+                    if inp_stage is not None and inp_stage < stage_id and id(inp) not in seen:
                         external_inputs.append(inp)
                         seen.add(id(inp))
             for inp in external_inputs:
@@ -330,9 +318,7 @@ class StageCompiler:
 
         # 3. Outputs
         if stage_id == max_stage:
-            orig_output = next(
-                n for n in self._traced.graph.nodes if n.op == "output"
-            )
+            orig_output = next(n for n in self._traced.graph.nodes if n.op == "output")
             new_graph.output(remap(orig_output.args[0]))
         else:
             external_outputs: list[fx.Node] = []
@@ -340,18 +326,12 @@ class StageCompiler:
             for sn in stage_nodes:
                 for user in sn.users:
                     user_stage = self._node_stage.get(user)
-                    if (
-                        user_stage is not None
-                        and user_stage > stage_id
-                        and id(sn) not in seen_out
-                    ):
+                    if user_stage is not None and user_stage > stage_id and id(sn) not in seen_out:
                         external_outputs.append(sn)
                         seen_out.add(id(sn))
                         break
             if not external_outputs:
-                raise ValueError(
-                    f"Stage {stage_id} produces no values consumed by later stages"
-                )
+                raise ValueError(f"Stage {stage_id} produces no values consumed by later stages")
             if len(external_outputs) == 1:
                 new_graph.output(node_map[external_outputs[0]])
             else:

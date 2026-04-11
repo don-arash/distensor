@@ -226,8 +226,9 @@ def _extract_leakyrelu(m: nn.LeakyReLU) -> dict[str, Any]:
 
 
 def _build_leakyrelu(s: dict[str, Any]) -> nn.Module:
-    return nn.LeakyReLU(negative_slope=s.get("negative_slope", 0.01),
-                        inplace=s.get("inplace", False))
+    return nn.LeakyReLU(
+        negative_slope=s.get("negative_slope", 0.01), inplace=s.get("inplace", False)
+    )
 
 
 def _extract_elu(m: nn.ELU) -> dict[str, Any]:
@@ -255,33 +256,59 @@ def _build_softmax(s: dict[str, Any]) -> nn.Module:
 
 
 def _extract_conv1d(m: nn.Conv1d) -> dict[str, Any]:
-    return {"in_channels": m.in_channels, "out_channels": m.out_channels,
-            "kernel_size": list(m.kernel_size), "stride": list(m.stride),
-            "padding": list(m.padding) if isinstance(m.padding, tuple) else m.padding,
-            "dilation": list(m.dilation), "groups": m.groups,
-            "bias": m.bias is not None, "padding_mode": m.padding_mode}
+    return {
+        "in_channels": m.in_channels,
+        "out_channels": m.out_channels,
+        "kernel_size": list(m.kernel_size),
+        "stride": list(m.stride),
+        "padding": list(m.padding) if isinstance(m.padding, tuple) else m.padding,
+        "dilation": list(m.dilation),
+        "groups": m.groups,
+        "bias": m.bias is not None,
+        "padding_mode": m.padding_mode,
+    }
 
 
 def _build_conv1d(s: dict[str, Any]) -> nn.Module:
-    return nn.Conv1d(s["in_channels"], s["out_channels"], s["kernel_size"],
-                     stride=s.get("stride", 1), padding=s.get("padding", 0),
-                     dilation=s.get("dilation", 1), groups=s.get("groups", 1),
-                     bias=s.get("bias", True), padding_mode=s.get("padding_mode", "zeros"))
+    return nn.Conv1d(
+        s["in_channels"],
+        s["out_channels"],
+        s["kernel_size"],
+        stride=s.get("stride", 1),
+        padding=s.get("padding", 0),
+        dilation=s.get("dilation", 1),
+        groups=s.get("groups", 1),
+        bias=s.get("bias", True),
+        padding_mode=s.get("padding_mode", "zeros"),
+    )
 
 
 def _extract_conv2d(m: nn.Conv2d) -> dict[str, Any]:
-    return {"in_channels": m.in_channels, "out_channels": m.out_channels,
-            "kernel_size": list(m.kernel_size), "stride": list(m.stride),
-            "padding": list(m.padding) if isinstance(m.padding, tuple) else m.padding,
-            "dilation": list(m.dilation), "groups": m.groups,
-            "bias": m.bias is not None, "padding_mode": m.padding_mode}
+    return {
+        "in_channels": m.in_channels,
+        "out_channels": m.out_channels,
+        "kernel_size": list(m.kernel_size),
+        "stride": list(m.stride),
+        "padding": list(m.padding) if isinstance(m.padding, tuple) else m.padding,
+        "dilation": list(m.dilation),
+        "groups": m.groups,
+        "bias": m.bias is not None,
+        "padding_mode": m.padding_mode,
+    }
 
 
 def _build_conv2d(s: dict[str, Any]) -> nn.Module:
-    return nn.Conv2d(s["in_channels"], s["out_channels"], s["kernel_size"],
-                     stride=s.get("stride", 1), padding=s.get("padding", 0),
-                     dilation=s.get("dilation", 1), groups=s.get("groups", 1),
-                     bias=s.get("bias", True), padding_mode=s.get("padding_mode", "zeros"))
+    return nn.Conv2d(
+        s["in_channels"],
+        s["out_channels"],
+        s["kernel_size"],
+        stride=s.get("stride", 1),
+        padding=s.get("padding", 0),
+        dilation=s.get("dilation", 1),
+        groups=s.get("groups", 1),
+        bias=s.get("bias", True),
+        padding_mode=s.get("padding_mode", "zeros"),
+    )
 
 
 def _extract_flatten(m: nn.Flatten) -> dict[str, Any]:
@@ -359,8 +386,11 @@ def extract_layer_spec(name: str, module: nn.Module) -> dict[str, Any]:
         extractor, _ = entry
         spec.update(extractor(module))
     else:
-        logger.warning("Module type %s is not in the registry — worker "
-                       "reconstruction will fail for layer %r", type_name, name)
+        logger.warning(
+            "Module type %s is not in the registry — worker reconstruction will fail for layer %r",
+            type_name,
+            name,
+        )
     return spec
 
 
@@ -380,8 +410,7 @@ def reconstruct_layer(spec: dict[str, Any]) -> nn.Module:
     entry = _REGISTRY.get(type_name)
     if entry is None:
         raise ValueError(
-            f"Cannot reconstruct module of type {type_name!r}. "
-            f"Supported types: {sorted(_REGISTRY)}"
+            f"Cannot reconstruct module of type {type_name!r}. Supported types: {sorted(_REGISTRY)}"
         )
     _, builder = entry
     return builder(spec)
