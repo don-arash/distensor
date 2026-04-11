@@ -5,12 +5,20 @@ Drives a LLaMA-like model through the full producer→worker path:
     StageCompiler.compile_stage()
         → torch.save(fx_payload)
         → ModelShard.load_from_bytes()
-        → ModelShard.forward()
+        → ModelShard.forward() / .backward()
 
 Validates that the deserialized stages reproduce the source model's outputs
-end-to-end, both in the single-rank case and across a two-stage pipeline.
-TP wiring is unit-tested elsewhere — this file proves the FX-graph payload
-round-trip is faithful for non-trivial blocks (RMSNorm, residuals, SiLU MLP).
+**and gradients** end-to-end, both in the single-rank case and across a
+two-stage pipeline. TP wiring is unit-tested elsewhere — this file proves
+the FX-graph payload round-trip is faithful for non-trivial blocks (RMSNorm,
+residuals, SiLU MLP) including the backward pass.
+
+Backward is exercised via :meth:`ModelShard.backward`, which unwinds the
+saved forward activations inside the shard (``ForwardResult.output`` is
+detached before it leaves ``forward()``, so the autograd graph is only
+reachable through the shard). For ``loss = sum(out ** 2)`` the upstream
+gradient is ``grad_output = 2 * out``; we pass this to the last stage
+and chain ``BackwardResult.grad_input`` into the previous stage.
 """
 
 from __future__ import annotations
@@ -84,6 +92,50 @@ def _compile_and_load(
     return shard
 
 
+def _source_name(compiled_name: str) -> str:
+    """Invert ``StageCompiler``'s dot→``__`` module-path sanitization.
+
+    ``block_0.q_proj.weight`` is flattened to a root submodule named
+    ``block_0__q_proj`` in the compiled GraphModule, with parameter
+    ``block_0__q_proj.weight``. Reversing that gives the source name.
+    """
+    prefix, _, suffix = compiled_name.rpartition(".")
+    return prefix.replace("__", ".") + "." + suffix
+
+
+def _full_backward_grads(model: nn.Module, x: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Full-model ground truth grads for ``loss = sum(out ** 2)``."""
+    for p in model.parameters():
+        p.grad = None
+    model(x).pow(2).sum().backward()
+    return {n: p.grad.detach().clone() for n, p in model.named_parameters()}
+
+
+def _shard_grads(shard: ModelShard) -> dict[str, torch.Tensor]:
+    """Return shard param grads keyed by source (un-sanitized) name."""
+    return {
+        _source_name(n): p.grad.detach().clone()
+        for n, p in shard.module.named_parameters()
+        if p.grad is not None
+    }
+
+
+def _assert_grads_match(
+    test: absltest.TestCase,
+    actual: dict[str, torch.Tensor],
+    expected: dict[str, torch.Tensor],
+    label: str,
+) -> None:
+    test.assertEqual(set(actual), set(expected), msg=f"{label}: param set mismatch")
+    for name in sorted(expected):
+        a, e = actual[name], expected[name]
+        test.assertEqual(a.shape, e.shape, msg=f"{label}: {name} shape")
+        test.assertTrue(
+            torch.allclose(a, e, atol=1e-5),
+            msg=f"{label}: {name} max|Δ|={(a - e).abs().max().item():.3e}",
+        )
+
+
 class SingleStageE2ETest(absltest.TestCase):
     """One pipeline stage holding the entire LLaMA-like model."""
 
@@ -104,6 +156,23 @@ class SingleStageE2ETest(absltest.TestCase):
             torch.allclose(result.output, expected, atol=1e-5),
             msg=f"max diff = {(result.output - expected).abs().max().item()}",
         )
+
+    def test_compile_serialize_load_backward_matches_source(self) -> None:
+        torch.manual_seed(0)
+        model = _LlamaLike(dim=16)
+        x = torch.randn(2, 4, 16)
+        expected = _full_backward_grads(model, x)
+
+        mapping = StageMapping.from_dict({0: ["block_0", "block_1", "norm", "head"]})
+        shard = _compile_and_load(
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=True
+        )
+
+        result = shard.forward(x.clone(), micro_batch_id=0)
+        # loss = sum(out**2) → d(loss)/d(out) = 2*out
+        shard.backward(grad_output=2 * result.output, micro_batch_id=0)
+
+        _assert_grads_match(self, _shard_grads(shard), expected, "LlamaLike single stage")
 
 
 class TwoStagePipelineE2ETest(absltest.TestCase):
@@ -132,6 +201,30 @@ class TwoStagePipelineE2ETest(absltest.TestCase):
             torch.allclose(out, expected, atol=1e-5),
             msg=f"max diff = {(out - expected).abs().max().item()}",
         )
+
+    def test_two_stages_backward_matches_source(self) -> None:
+        torch.manual_seed(0)
+        model = _LlamaLike(dim=16)
+        x = torch.randn(2, 4, 16)
+        expected = _full_backward_grads(model, x)
+
+        mapping = StageMapping.from_dict({0: ["block_0"], 1: ["block_1", "norm", "head"]})
+        stage0 = _compile_and_load(
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=False
+        )
+        stage1 = _compile_and_load(
+            model, mapping, stage_id=1, is_first_stage=False, is_last_stage=True
+        )
+
+        h = stage0.forward(x.clone(), micro_batch_id=0).output
+        out = stage1.forward(h.detach().clone(), micro_batch_id=0).output
+        # Last stage: seed backward with d(loss)/d(out) = 2*out.
+        bwd1 = stage1.backward(grad_output=2 * out, micro_batch_id=0)
+        # Previous stage: feed grad_input from the next stage back upstream.
+        stage0.backward(grad_output=bwd1.grad_input, micro_batch_id=0)
+
+        merged = {**_shard_grads(stage0), **_shard_grads(stage1)}
+        _assert_grads_match(self, merged, expected, "LlamaLike two stages")
 
 
 class _FlatTransformer(nn.Module):
@@ -185,6 +278,26 @@ class ParentLevelOpsE2ETest(absltest.TestCase):
             msg=f"max|Δ| = {(out - expected).abs().max().item():.3e}",
         )
 
+    def test_single_stage_backward_preserves_parent_level_relu(self) -> None:
+        torch.manual_seed(0)
+        model = _FlatTransformer(dim=16, num_layers=4)
+        x = torch.randn(2, 4, 16)
+        expected = _full_backward_grads(model, x)
+
+        mapping = StageMapping.from_dict(
+            {0: ["embed", "layers.0", "layers.1", "layers.2", "layers.3", "head"]}
+        )
+        shard = _compile_and_load(
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=True
+        )
+
+        result = shard.forward(x.clone(), micro_batch_id=0)
+        shard.backward(grad_output=2 * result.output, micro_batch_id=0)
+
+        _assert_grads_match(
+            self, _shard_grads(shard), expected, "FlatTransformer single stage"
+        )
+
     def test_two_stages_preserve_parent_level_relu(self) -> None:
         torch.manual_seed(0)
         model = _FlatTransformer(dim=16, num_layers=4)
@@ -211,6 +324,33 @@ class ParentLevelOpsE2ETest(absltest.TestCase):
             torch.allclose(out, expected, atol=1e-5),
             msg=f"max|Δ| = {(out - expected).abs().max().item():.3e}",
         )
+
+    def test_two_stages_backward_preserve_parent_level_relu(self) -> None:
+        torch.manual_seed(0)
+        model = _FlatTransformer(dim=16, num_layers=4)
+        x = torch.randn(2, 4, 16)
+        expected = _full_backward_grads(model, x)
+
+        mapping = StageMapping.from_dict(
+            {
+                0: ["embed", "layers.0", "layers.1"],
+                1: ["layers.2", "layers.3", "head"],
+            }
+        )
+        stage0 = _compile_and_load(
+            model, mapping, stage_id=0, is_first_stage=True, is_last_stage=False
+        )
+        stage1 = _compile_and_load(
+            model, mapping, stage_id=1, is_first_stage=False, is_last_stage=True
+        )
+
+        h = stage0.forward(x.clone(), micro_batch_id=0).output
+        out = stage1.forward(h.detach().clone(), micro_batch_id=0).output
+        bwd1 = stage1.backward(grad_output=2 * out, micro_batch_id=0)
+        stage0.backward(grad_output=bwd1.grad_input, micro_batch_id=0)
+
+        merged = {**_shard_grads(stage0), **_shard_grads(stage1)}
+        _assert_grads_match(self, merged, expected, "FlatTransformer two stages")
 
 
 if __name__ == "__main__":
