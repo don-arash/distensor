@@ -86,11 +86,20 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     metadata_: Mapped[dict] = mapped_column(JSONB, default=dict, name="metadata")
 
+    # OAuth fields (null for API-key-only accounts)
+    oauth_provider: Mapped[str | None] = mapped_column(String(50))
+    oauth_subject: Mapped[str | None] = mapped_column(String(255))
+    avatar_url: Mapped[str | None] = mapped_column(String(512))
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
     # Relationships
     runs: Mapped[list[Run]] = relationship("Run", back_populates="user")
     api_keys: Mapped[list[APIKey]] = relationship("APIKey", back_populates="user")
 
-    __table_args__ = (Index("ix_users_email", "email"),)
+    __table_args__ = (
+        Index("ix_users_email", "email"),
+        Index("ix_users_oauth", "oauth_provider", "oauth_subject", unique=True),
+    )
 
 
 class Provider(Base):

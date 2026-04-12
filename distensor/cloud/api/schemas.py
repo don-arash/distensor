@@ -325,6 +325,29 @@ class RegisterProviderResponse(BaseModel):
 
 
 # ============================================================================
+# OAuth
+# ============================================================================
+
+
+class GoogleAuthorizeResponse(BaseModel):
+    """Google OAuth authorization URL."""
+
+    authorization_url: str
+    state: str
+
+
+class GoogleCallbackResponse(BaseModel):
+    """Response after Google OAuth callback."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    api_key: str | None = None
+    key_prefix: str | None = None
+    is_new_user: bool = False
+
+
+# ============================================================================
 # Worker Metrics & Capacity
 # ============================================================================
 

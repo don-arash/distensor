@@ -135,30 +135,49 @@ async def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header()] = None,
     auth_svc: AuthSvc = None,
+    config: Config = None,
 ) -> AuthResult:
-    """Validate API key and return current user.
+    """Validate API key or JWT and return current user.
 
-    Supports both Authorization header and X-API-Key header.
+    Supports:
+    - ``Authorization: Bearer <api_key>`` — API key auth
+    - ``Authorization: Bearer <jwt>`` — JWT session token (from OAuth)
+    - ``X-API-Key: <api_key>`` — API key auth (header)
     """
-    api_key = None
+    token = None
 
     if authorization and authorization.startswith("Bearer "):
-        api_key = authorization[7:]
+        token = authorization[7:]
     elif x_api_key:
-        api_key = x_api_key
+        token = x_api_key
 
-    if not api_key:
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing API key",
+            detail="Missing API key or token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    result = auth_svc.validate_api_key(api_key)
+    # Try JWT first if token doesn't look like an API key
+    if not token.startswith("dt_") and config and config.jwt_secret:
+        from distensor.cloud.services.oauth import OAuthService
+
+        oauth_svc = OAuthService(session=None, config=config)
+        claims = oauth_svc.validate_jwt(token)
+        if claims:
+            return AuthResult(
+                success=True,
+                user_id=claims.get("sub"),
+                scopes=["runs:read", "runs:write", "workers:read",
+                         "allocations:read", "allocations:write", "usage:read"],
+            )
+
+    # Fall back to API key validation
+    result = auth_svc.validate_api_key(token)
     if not result.success:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=result.error or "Invalid API key",
+            detail=result.error or "Invalid API key or token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
