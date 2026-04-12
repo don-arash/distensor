@@ -21,6 +21,7 @@ parts/
 sdist/
 var/
 wheels/
+!distensor/cloud/api/assets/wheels/
 share/python-wheels/
 *.egg-info/
 .installed.cfg
