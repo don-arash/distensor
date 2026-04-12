@@ -50,7 +50,11 @@ worker = [
     "psutil>=5.9",  # System telemetry
 ]
 
-# CUDA worker (install with: uv pip install -e ".[worker-cuda]" --index-url https://download.pytorch.org/whl/cu124)
+# CUDA worker — same runtime deps as `worker`; the extra exists as a marker so
+# install instructions can say `pip install distensor[worker-cuda]` with the
+# CUDA torch index URL.  The CUDA torch itself is selected by the user via
+# --index-url https://download.pytorch.org/whl/cu124 (not pinned here, because
+# PyPI doesn't host CUDA wheels and the index override is per-site).
 worker-cuda = [
     "psutil>=5.9",
 ]
@@ -81,28 +85,27 @@ cloud = [
     "opentelemetry-instrumentation-fastapi>=0.43b0",  # Auto-instrument FastAPI
     "opentelemetry-instrumentation-grpc>=0.43b0",  # Auto-instrument gRPC
     "pydantic>=2.0",       # Data validation (FastAPI dependency)
-    "pydantic-settings>=2.0",  # Settings management
     "python-multipart>=0.0.6",  # Form data support
     "websockets>=12.0",    # WebSocket support
     "authlib>=1.3",        # OAuth client + JWT
     "httpx>=0.27",         # Async HTTP (authlib OAuth backend)
 ]
 
-# Local dev/testing/linting
+# Local dev/testing/linting/sandbox
 dev = [
     "absl-py>=2.0",
+    "commitizen>=4.1",
+    "docker>=7.0",
+    "grpcio-tools>=1.60",  # proto codegen via scripts/gen_proto.py
     "mypy>=1.8",
+    "mypy-protobuf>=3.0",
+    "pre-commit>=4.0",
     "pytest>=8.0",
     "ruff>=0.8",
     "pydata-sphinx-theme>=0.15",
     "myst-parser>=2.0",
     "sphinxcontrib-mermaid>=0.9",
     "sphinx-design>=0.5",  # Cards/grids/dropdowns on the docs landing page
-]
-
-# Sandbox/local testing with docker
-sandbox = [
-    "docker>=7.0",
 ]
 
 [project.scripts]
@@ -189,6 +192,7 @@ dev = [
     "pydata-sphinx-theme>=0.15",
     "myst-parser>=2.0",
     "sphinxcontrib-mermaid>=0.9",
+    "sphinx-design>=0.5",
 ]
 
 # --------------------------------------------------------------------------

@@ -29,7 +29,7 @@ class DeviceInfo:
         memory_bytes: Total device memory in bytes
     """
 
-    device_type: str = "cuda"
+    device_type: str = "cpu"
     device_index: int = 0
     gpu_type: str = "unknown"
     memory_bytes: int = 0
@@ -86,13 +86,13 @@ class CollectiveContext:
     Attributes:
         participants: List of participants in the collective
         dtype: Tensor data type
-        stream: Optional CUDA stream for async execution
+        stream: Optional device stream for async execution (e.g. torch.cuda.Stream)
         timeout_seconds: Operation timeout
     """
 
     participants: list[Participant]
     dtype: torch.dtype = torch.float32
-    stream: torch.cuda.Stream | None = None
+    stream: Any = None
     timeout_seconds: float = 300.0
 
     @property

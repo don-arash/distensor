@@ -159,7 +159,7 @@ install-dev:
 	uv pip install -e ".[dev]"
 
 install-sandbox:
-	uv pip install -e ".[sandbox]"
+	uv pip install -e ".[dev]"
 
 install-trainer:
 	uv pip install -e ".[trainer]"

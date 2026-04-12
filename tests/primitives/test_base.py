@@ -25,7 +25,7 @@ class TestDeviceInfo(absltest.TestCase):
 
     def test_default_values(self):
         info = DeviceInfo()
-        self.assertEqual(info.device_type, "cuda")
+        self.assertEqual(info.device_type, "cpu")
         self.assertEqual(info.device_index, 0)
         self.assertEqual(info.gpu_type, "unknown")
 
