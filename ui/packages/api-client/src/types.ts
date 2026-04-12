@@ -184,6 +184,20 @@ export interface AdminWorkerListResponse {
   total: number;
 }
 
+export interface GoogleAuthorizeResponse {
+  authorization_url: string;
+  state: string;
+}
+
+export interface GoogleCallbackResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  api_key: string | null;
+  key_prefix: string | null;
+  is_new_user: boolean;
+}
+
 /** Identity inferred from the auth probe. Drives role-based routing. */
 export type Identity =
   | { kind: "user"; user_id: string; scopes: string[] }

@@ -1,10 +1,14 @@
 /**
  * Auth state singleton.
  *
- * The console is API-key based — there is no JWT, no refresh token. The
- * key is stored in localStorage and pushed into the api-client on every
- * page load. The view (trainer/provider/admin) is selected by which
- * scope/role the key carries.
+ * Supports two credential types:
+ * - API key: stored and sent via X-API-Key header (dt_u_… / dt_p_…)
+ * - JWT session token: stored and sent via Authorization: Bearer header
+ *   (issued by Google OAuth callback)
+ *
+ * Both are persisted in localStorage and pushed into the api-client on
+ * every page load. The view (trainer/provider/admin) is selected by
+ * which scope/role the key carries.
  */
 
 import { create } from "zustand";
@@ -14,9 +18,11 @@ export type Role = "user" | "provider" | "admin" | null;
 
 interface AuthState {
   apiKey: string | null;
+  token: string | null;
   role: Role;
   identity: { id: string; email?: string } | null;
   setKey: (key: string, role: Role, identity: { id: string; email?: string }) => void;
+  setToken: (token: string, role: Role, identity: { id: string; email?: string }, apiKey?: string | null) => void;
   signOut: () => void;
   hydrate: () => void;
 }
@@ -24,7 +30,8 @@ interface AuthState {
 const STORAGE_KEY = "distensor.auth.v1";
 
 interface PersistedAuth {
-  apiKey: string;
+  apiKey: string | null;
+  token: string | null;
   role: Role;
   identity: { id: string; email?: string };
 }
@@ -46,27 +53,38 @@ function save(state: PersistedAuth | null): void {
 
 export const useAuth = create<AuthState>((set) => ({
   apiKey: null,
+  token: null,
   role: null,
   identity: null,
 
   setKey: (apiKey, role, identity) => {
-    save({ apiKey, role, identity });
+    save({ apiKey, token: null, role, identity });
     configureClient({ apiKey });
-    set({ apiKey, role, identity });
+    set({ apiKey, token: null, role, identity });
+  },
+
+  setToken: (token, role, identity, apiKey = null) => {
+    save({ apiKey, token, role, identity });
+    configureClient({ apiKey: apiKey ?? undefined, token });
+    set({ apiKey, token, role, identity });
   },
 
   signOut: () => {
     save(null);
-    configureClient({ apiKey: null });
-    set({ apiKey: null, role: null, identity: null });
+    configureClient({ apiKey: null, token: null });
+    set({ apiKey: null, token: null, role: null, identity: null });
   },
 
   hydrate: () => {
     const persisted = load();
     if (persisted) {
-      configureClient({ apiKey: persisted.apiKey });
+      configureClient({
+        apiKey: persisted.apiKey ?? undefined,
+        token: persisted.token ?? undefined,
+      });
       set({
         apiKey: persisted.apiKey,
+        token: persisted.token,
         role: persisted.role,
         identity: persisted.identity,
       });

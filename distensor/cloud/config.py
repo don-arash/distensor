@@ -55,7 +55,7 @@ class CloudConfig:
     # Google OAuth
     google_client_id: str = ""
     google_client_secret: str = ""
-    oauth_redirect_uri: str = "http://localhost:8000/auth/google/callback"
+    oauth_redirect_uri: str = "http://localhost:5173/login/callback"
 
     # JWT session tokens (for OAuth-authenticated web sessions)
     jwt_secret: str = ""

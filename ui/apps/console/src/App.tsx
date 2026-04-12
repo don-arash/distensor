@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./lib/store";
 import LandingRoute from "./routes/landing";
 import LoginRoute from "./routes/login";
+import LoginCallbackRoute from "./routes/login-callback";
 import OverviewRoute from "./routes/overview";
 import RunsListRoute from "./routes/runs/list";
 import RunDetailRoute from "./routes/runs/detail";
@@ -23,6 +24,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<LandingRoute />} />
         <Route path="/login" element={<LoginRoute />} />
+        <Route path="/login/callback" element={<LoginCallbackRoute />} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
