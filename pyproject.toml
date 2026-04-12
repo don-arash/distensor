@@ -84,6 +84,8 @@ cloud = [
     "pydantic-settings>=2.0",  # Settings management
     "python-multipart>=0.0.6",  # Form data support
     "websockets>=12.0",    # WebSocket support
+    "authlib>=1.3",        # OAuth client + JWT
+    "httpx>=0.27",         # Async HTTP (authlib OAuth backend)
 ]
 
 # Local dev/testing/linting
@@ -113,6 +115,11 @@ Homepage = "https://github.com/distensor/distensor"
 Documentation = "https://distensor.dev/docs"
 Repository = "https://github.com/distensor/distensor"
 Issues = "https://github.com/distensor/distensor/issues"
+
+[tool.hatch.build]
+# Override .gitignore so generated proto stubs are included in the wheel.
+ignore-vcs = true
+only-packages = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["distensor"]

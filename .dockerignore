@@ -34,7 +34,6 @@ dist/
 build/
 *.tar.gz
 *.whl
-!distensor/cloud/api/assets/wheels/*.whl
 
 # Git / IDE
 .git/
