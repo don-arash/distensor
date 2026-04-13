@@ -257,6 +257,24 @@ ui-build: console-build
 # ============================================================================
 
 docs-build:
+	@echo "Syncing design tokens into docs CSS..."
+	@python3 -c "\
+	import re, pathlib; \
+	tokens = pathlib.Path('ui/packages/design-tokens/tokens.css').read_text(); \
+	m = re.search(r'/\* ── Tier 1: Primitives ──.*?(?=/\* ── Tier 2:)', tokens, re.DOTALL); \
+	prims = m.group(0).strip() if m else ''; \
+	css_path = pathlib.Path('docs/_static/custom.css'); \
+	css = css_path.read_text(); \
+	start = '/* ── BEGIN SYNCED TOKENS ── */'; \
+	end = '/* ── END SYNCED TOKENS ── */'; \
+	if start in css: \
+	    pattern = re.escape(start) + r'.*?' + re.escape(end); \
+	    replacement = start + chr(10) + '  /* (primitives synced from ui/packages/design-tokens/tokens.css) */' + chr(10) + '  ' + prims.replace(chr(10), chr(10) + '  ') + chr(10) + '  ' + end; \
+	    css = re.sub(pattern, replacement, css, flags=re.DOTALL); \
+	    css_path.write_text(css); \
+	    print('  Tokens synced.'); \
+	else: \
+	    print('  WARNING: sync markers not found in custom.css, skipping.');"
 	uv run python -m sphinx -b html docs docs/_build/html
 
 docs-serve: docs-build
