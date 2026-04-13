@@ -1,0 +1,268 @@
+/* ============================================================================
+   disTensor docs — match the console's "Terminal Noir" theme.
+   Overrides pydata-sphinx-theme variables and Pygments token colours.
+   ============================================================================ */
+
+/* ── Force dark mode ── */
+html[data-theme="light"] {
+  --pst-color-primary: #39ff14;
+}
+
+html,
+html[data-theme="dark"] {
+  /* Surfaces */
+  --pst-color-background: #0a0a0a;
+  --pst-color-on-background: #e0e0e0;
+  --pst-color-surface: #111111;
+  --pst-color-on-surface: #e0e0e0;
+
+  /* Accent */
+  --pst-color-primary: #39ff14;
+  --pst-color-primary-text: #39ff14;
+  --pst-color-primary-highlight: rgba(57, 255, 20, 0.15);
+
+  /* Secondary */
+  --pst-color-secondary: #5b9bf5;
+  --pst-color-secondary-text: #5b9bf5;
+  --pst-color-info: #5b9bf5;
+  --pst-color-warning: #fbbf24;
+  --pst-color-danger: #f87171;
+  --pst-color-success: #4ade80;
+
+  /* Text */
+  --pst-color-text-base: #e0e0e0;
+  --pst-color-text-muted: #888888;
+  --pst-color-heading-color: #e0e0e0;
+  --pst-color-link: #39ff14;
+  --pst-color-link-hover: #5bff42;
+
+  /* Borders */
+  --pst-color-border: #222222;
+
+  /* Inline code */
+  --pst-color-inline-code: #39ff14;
+  --pst-color-inline-code-links: #5b9bf5;
+
+  /* Sidebar */
+  --pst-color-sidebar-caption: #888888;
+  --pst-color-sidebar-link: #e0e0e0;
+  --pst-color-sidebar-link-active: #39ff14;
+
+  /* Code block background */
+  --pst-color-code-bg: #0d0d0d;
+}
+
+/* ── Typography ── */
+body {
+  font-family: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+code, pre, kbd, .sig, .sig-name, .sig-param, dt.field-odd, dt.field-even {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Load fonts */
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap");
+
+/* ── Background ── */
+html, body, .bd-main, .bd-content, .bd-sidebar-primary, .bd-sidebar-secondary {
+  background-color: #0a0a0a !important;
+}
+
+.bd-header {
+  background-color: #0a0a0a !important;
+  border-bottom: 1px solid #222222;
+}
+
+.bd-header-article {
+  background-color: #0a0a0a !important;
+}
+
+/* ── Sidebar ── */
+.bd-sidebar-primary {
+  border-right: 1px solid #222222;
+}
+
+.bd-sidebar-secondary {
+  border-left: 1px solid #222222;
+}
+
+/* ── Code blocks ── */
+pre {
+  background-color: #0d0d0d !important;
+  border: 1px solid #222222;
+  border-radius: 6px;
+}
+
+code.literal {
+  background-color: #111111;
+  border: 1px solid #222222;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 0.85em;
+}
+
+/* ── Syntax highlighting — vibrant on dark ── */
+
+/* Comments */
+.highlight .c,
+.highlight .c1,
+.highlight .cm,
+.highlight .cs,
+.highlight .ch,
+.highlight .cpf {
+  color: #555555;
+  font-style: italic;
+}
+
+/* Strings */
+.highlight .s,
+.highlight .s1,
+.highlight .s2,
+.highlight .sa,
+.highlight .sb,
+.highlight .sc,
+.highlight .sd,
+.highlight .se,
+.highlight .sh,
+.highlight .si,
+.highlight .sx,
+.highlight .sr,
+.highlight .ss {
+  color: #4ade80;
+}
+
+/* Keywords */
+.highlight .k,
+.highlight .kc,
+.highlight .kd,
+.highlight .kn,
+.highlight .kp,
+.highlight .kr,
+.highlight .kt {
+  color: #c084fc;
+  font-weight: 500;
+}
+
+/* Function / class names */
+.highlight .nf,
+.highlight .fm,
+.highlight .nc {
+  color: #5b9bf5;
+}
+
+/* Decorators, special names */
+.highlight .nd,
+.highlight .ni,
+.highlight .ne,
+.highlight .nb {
+  color: #38bdf8;
+}
+
+/* Numbers */
+.highlight .m,
+.highlight .mi,
+.highlight .mf,
+.highlight .mh,
+.highlight .mo,
+.highlight .mb,
+.highlight .il {
+  color: #fbbf24;
+}
+
+/* Operators */
+.highlight .o,
+.highlight .ow {
+  color: #f472b6;
+}
+
+/* Punctuation */
+.highlight .p {
+  color: #888888;
+}
+
+/* Names / variables */
+.highlight .n,
+.highlight .na,
+.highlight .nv,
+.highlight .no,
+.highlight .nn,
+.highlight .nx {
+  color: #e0e0e0;
+}
+
+/* Self, cls */
+.highlight .bp {
+  color: #f472b6;
+}
+
+/* Imports */
+.highlight .kn {
+  color: #c084fc;
+}
+
+/* ── Admonitions ── */
+.admonition {
+  background-color: #111111 !important;
+  border-left-width: 3px;
+  border-radius: 4px;
+}
+
+.admonition.note {
+  border-left-color: #5b9bf5;
+}
+
+.admonition.warning {
+  border-left-color: #fbbf24;
+}
+
+.admonition.danger, .admonition.error {
+  border-left-color: #f87171;
+}
+
+.admonition.tip, .admonition.hint {
+  border-left-color: #4ade80;
+}
+
+/* ── Tables ── */
+table {
+  border-collapse: collapse;
+}
+
+table th {
+  background-color: #111111;
+  border-bottom: 2px solid #333333;
+}
+
+table td {
+  border-bottom: 1px solid #1a1a1a;
+}
+
+/* ── Search ── */
+.search-button__default-text {
+  color: #888888;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a0a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #333333;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #444444;
+}
+
+/* ── Hide theme switcher (force dark) ── */
+.theme-switch-button {
+  display: none !important;
+}
