@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { useAuth } from "./lib/store";
@@ -16,57 +17,65 @@ import AdminProvidersRoute from "./routes/admin/providers";
 import AdminWorkersRoute from "./routes/admin/workers";
 import { Shell } from "./components/Shell";
 
+const OnboardingRoute = lazy(() => import("./routes/onboarding"));
+const SettingsRoute = lazy(() => import("./routes/settings"));
+
 export default function App() {
-  const role = useAuth((s) => s.role);
+  const roles = useAuth((s) => s.roles);
+  const activeRole = useAuth((s) => s.activeRole);
 
-  if (!role) {
+  if (!activeRole) {
     return (
-      <Routes>
-        <Route path="/" element={<LandingRoute />} />
-        <Route path="/login" element={<LoginRoute />} />
-        <Route path="/login/callback" element={<LoginCallbackRoute />} />
-
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense>
+        <Routes>
+          <Route path="/" element={<LandingRoute />} />
+          <Route path="/login" element={<LoginRoute />} />
+          <Route path="/login/callback" element={<LoginCallbackRoute />} />
+          <Route path="/onboarding" element={<OnboardingRoute />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
   return (
     <Shell>
-      <Routes>
-        <Route path="/" element={<OverviewRoute />} />
+      <Suspense>
+        <Routes>
+          <Route path="/" element={<OverviewRoute />} />
+          <Route path="/settings" element={<SettingsRoute />} />
 
-        {/* Trainer (user) views */}
-        {role === "user" && (
-          <>
-            <Route path="/runs" element={<RunsListRoute />} />
-            <Route path="/runs/new" element={<NewRunRoute />} />
-            <Route path="/runs/:runId" element={<RunDetailRoute />} />
-          </>
-        )}
+          {/* Trainer (user) views */}
+          {roles.includes("user") && (
+            <>
+              <Route path="/runs" element={<RunsListRoute />} />
+              <Route path="/runs/new" element={<NewRunRoute />} />
+              <Route path="/runs/:runId" element={<RunDetailRoute />} />
+            </>
+          )}
 
-        {/* Provider views */}
-        {role === "provider" && (
-          <>
-            <Route path="/workers" element={<WorkersListRoute />} />
-            <Route path="/workers/:nodeId" element={<WorkerDetailRoute />} />
-            <Route path="/earnings" element={<EarningsRoute />} />
-          </>
-        )}
+          {/* Provider views */}
+          {roles.includes("provider") && (
+            <>
+              <Route path="/workers" element={<WorkersListRoute />} />
+              <Route path="/workers/:nodeId" element={<WorkerDetailRoute />} />
+              <Route path="/earnings" element={<EarningsRoute />} />
+            </>
+          )}
 
-        {/* Admin views */}
-        {role === "admin" && (
-          <>
-            <Route path="/admin/capacity" element={<AdminCapacityRoute />} />
-            <Route path="/admin/providers" element={<AdminProvidersRoute />} />
-            <Route path="/admin/workers" element={<AdminWorkersRoute />} />
-          </>
-        )}
+          {/* Admin views */}
+          {roles.includes("admin") && (
+            <>
+              <Route path="/admin/capacity" element={<AdminCapacityRoute />} />
+              <Route path="/admin/providers" element={<AdminProvidersRoute />} />
+              <Route path="/admin/workers" element={<AdminWorkersRoute />} />
+            </>
+          )}
 
-        <Route path="/login" element={<Navigate to="/" replace />} />
-
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </Shell>
   );
 }

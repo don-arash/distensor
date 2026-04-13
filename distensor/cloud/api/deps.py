@@ -165,11 +165,17 @@ async def get_current_user(
         oauth_svc = OAuthService(session=None, config=config)
         claims = oauth_svc.validate_jwt(token)
         if claims:
+            scopes = [
+                "runs:read", "runs:write", "workers:read",
+                "allocations:read", "allocations:write", "usage:read",
+            ]
+            if claims.get("provider_id"):
+                scopes.append("workers:write")
             return AuthResult(
                 success=True,
                 user_id=claims.get("sub"),
-                scopes=["runs:read", "runs:write", "workers:read",
-                         "allocations:read", "allocations:write", "usage:read"],
+                provider_id=claims.get("provider_id"),
+                scopes=scopes,
             )
 
     # Fall back to API key validation

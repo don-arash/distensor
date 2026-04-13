@@ -92,7 +92,13 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(512))
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Dual-role: optional link to a Provider identity
+    provider_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("providers.id"), unique=True,
+    )
+
     # Relationships
+    provider: Mapped[Provider | None] = relationship("Provider", foreign_keys=[provider_id])
     runs: Mapped[list[Run]] = relationship("Run", back_populates="user")
     api_keys: Mapped[list[APIKey]] = relationship("APIKey", back_populates="user")
 

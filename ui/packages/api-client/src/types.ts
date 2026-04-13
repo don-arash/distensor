@@ -196,6 +196,54 @@ export interface GoogleCallbackResponse {
   api_key: string | null;
   key_prefix: string | null;
   is_new_user: boolean;
+  roles: string[];
+  user_id: string | null;
+  provider_id: string | null;
+  name: string | null;
+  email: string | null;
+  avatar_url: string | null;
+}
+
+export interface MeResponse {
+  user_id: string;
+  email: string;
+  name: string;
+  avatar_url: string | null;
+  roles: string[];
+  scopes: string[];
+  provider_id?: string;
+  trust_score?: number;
+  payout_method?: string;
+}
+
+export interface ApiKeyInfo {
+  id: string;
+  name: string;
+  key_prefix: string;
+  owner_type: "user" | "provider";
+  scopes: string[];
+  is_active: boolean;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface AddProviderRoleResponse {
+  provider_id: string;
+  api_key: string;
+  key_prefix: string;
+  access_token: string;
+  roles: string[];
+}
+
+export interface CreateApiKeyRequest {
+  name?: string;
+  owner_type: "user" | "provider";
+}
+
+export interface CreateApiKeyResponse {
+  id: string;
+  api_key: string;
+  key_prefix: string;
 }
 
 /** Identity inferred from the auth probe. Drives role-based routing. */
