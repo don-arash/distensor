@@ -22,6 +22,7 @@ from distensor.comm import (
     P2PManager,
     load_credentials,
 )
+from distensor.comm.p2p import discover_public_address
 from distensor.comm.messages import make_version_header
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
 from distensor.node.config import NodeConfig, TPSyncConfig
@@ -305,6 +306,18 @@ class Node:
         p2p_config = self._config.p2p_config or P2PConfig()
         self._p2p_manager = P2PManager(p2p_config)
 
+        # Discover public address via STUN for NAT traversal
+        stun_servers = p2p_config.stun_servers if p2p_config else ("stun.l.google.com:19302",)
+        public_addr = discover_public_address(
+            p2p_port=self._config.p2p_port,
+            stun_servers=stun_servers,
+        )
+        self._public_endpoint = public_addr or ""
+        if self._public_endpoint:
+            logger.info(f"STUN discovery: public endpoint = {self._public_endpoint}")
+        else:
+            logger.info("STUN discovery: no public address found (LAN mode)")
+
         # Services
         self._compute_service = ComputeServiceImpl(
             node_id=self._node_id,
@@ -585,6 +598,7 @@ class Node:
         logger.info(f"Registering with hub as '{self._node_id}'...")
         logger.debug(f"  Endpoint: {endpoint}")
         logger.debug(f"  P2P endpoint: {p2p_endpoint}")
+        logger.debug(f"  Public endpoint: {self._public_endpoint or '(none)'}")
         logger.debug(f"  Backend: {compute_backend}, GPU: {gpu_type} ({gpu_memory}GB)")
         logger.debug(
             f"  Version: distensor={version_header.distensor_version}, "
@@ -597,6 +611,7 @@ class Node:
                 node_id=self._node_id,
                 endpoint=endpoint,
                 p2p_endpoint=p2p_endpoint,
+                public_endpoint=self._public_endpoint,
                 gpu_type=gpu_type,
                 gpu_memory_gb=float(gpu_memory),
                 compute_backend=compute_backend,
