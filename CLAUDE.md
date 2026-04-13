@@ -52,6 +52,15 @@ make sandbox-scenario SCENARIO=tp_only       # Tensor Parallel (2 workers)
 make sandbox-scenario SCENARIO=dp_tp_pp      # Full 3D (8 workers)
 make sandbox-scenario SCENARIO=user_loop_dp  # User API demo with DP
 make sandbox-scenario SCENARIO=user_loop_3d  # User API demo with 3D
+
+# Sandbox with cloud API stack
+make sandbox-cloud-up             # Start hub + workers + cloud API + Postgres/Redis/MinIO
+make sandbox-cloud-down           # Tear down the entire stack and remove volumes
+make sandbox-cloud-logs           # Tail logs from every sandbox-cloud container
+make sandbox-cloud-scenario SCENARIO=...  # Run a scenario inside the runner container
+make sandbox-cloud-migrate        # Run alembic upgrade head against the sandbox DB
+make sandbox-cloud-seed           # Seed dev trainer + provider accounts and print API keys
+make sandbox-console              # Run the console pointed at the sandbox cloud API
 ```
 
 ### Cloud Control Plane (Docker)
@@ -102,10 +111,28 @@ distensor                 # Launch the terminal dashboard
 make package-macos        # Build .pkg installer
 ```
 
+### Console (React Web UI)
+```bash
+make console-install      # One-time pnpm install for the ui/ workspace
+make console-dev          # Vite dev server on http://localhost:5173 (proxies /api → :8000)
+make console-build        # Production bundle to ui/apps/console/dist/
+```
+
 ### Documentation (Sphinx)
 ```bash
 make docs-build           # Build to docs/_build/html
 make docs-serve           # Build and serve locally (port 8080)
+make docs-ui              # Copy built docs into the console app under public/docs
+```
+
+### Versioning
+```bash
+make bump-patch           # Bump patch version (X.Y.Z → X.Y.Z+1)
+make bump-minor           # Bump minor version (X.Y.Z → X.Y+1.0)
+make bump-major           # Bump major version (X.Y.Z → X+1.0.0)
+make bump-pre             # Bump pre-release (X.Y.Z → X.Y.Z+1a0)
+make changelog            # Regenerate CHANGELOG.md from commit history
+make hooks-install        # Install the commit-msg hook (conventional commit enforcement)
 ```
 
 ## High-Level Architecture
@@ -169,7 +196,7 @@ Query available compute resources before committing to training:
 
 #### 8. Cloud Control Plane - `distensor.cloud`
 Production infrastructure layer (FastAPI HTTP + persistent storage):
-- **API** (`cloud.api`): FastAPI app with routers for runs, workers, allocations, usage, admin. WebSocket support. Auth via API keys with role-based access (User, Provider, Admin)
+- **API** (`cloud.api`): FastAPI app with routers for auth, oauth, runs, workers, allocations, usage, admin, install. WebSocket support. Auth via API keys with role-based access (User, Provider, Admin). Google OAuth sign-in
 - **Services** (`cloud.services`): AuthService, RunService, AllocationService, WorkerRegistryService, AccountingService, TelemetryService
 - **Database** (`cloud.db`): SQLAlchemy ORM models (User, Provider, Worker, Run, Allocation, LedgerEvent, APIKey) with Alembic migrations. PostgreSQL backend
 - **Registry** (`cloud.registry`): HybridNodeRegistry (Redis for O(1) hot path + Postgres for durable records), PostgresRunRegistry
@@ -186,7 +213,15 @@ Cross-platform product for compute providers, separate from the training library
 - **Status Endpoint Contract**: `/status`, `/metrics`, `/health`, `/logs`, `/config` (frozen, additive-only). `POST /cloud/proxy` reserved as stub
 - **Install Router** (`distensor.cloud.api.routers.install`): Serves rendered bash installer and PEP 503 package index from the cloud API
 
-#### 10. Distributed Optimizer - `distensor.optim`
+#### 10. Console (Web UI) - `ui/`
+React SPA for trainers, providers, and admins:
+- **App** (`ui/apps/console/`): Vite + React application with routes, components, and API integration
+- **API Client** (`ui/packages/api-client/`): Shared TypeScript client for the cloud HTTP API
+- **Dev**: `make console-dev` runs Vite on `:5173` with `/api` proxied to the cloud API on `:8000`
+- **Build**: `make console-build` produces a production bundle in `ui/apps/console/dist/`
+- **Monorepo**: pnpm workspace managing apps and shared packages
+
+#### 11. Distributed Optimizer - `distensor.optim`
 - **DistributedOptimizer**: Wrapper around PyTorch optimizers for distributed training
 - **ZeRO-3** (`optim.zero3`): Full parameter sharding — AllGather before forward/backward, ReduceScatter gradients, optimizer steps on local shard only
 - **GradientSynchronizer**: DP gradient sync with bucketing and compression
@@ -200,7 +235,7 @@ Cross-platform product for compute providers, separate from the training library
 - **`local_distributed`**: Multi-process, local sockets (integration tests)
 - **`local_workers`**: Multiple workers, in-process simulation
 - **`sandbox`**: Docker environment (end-to-end testing)
-- **`cloud`**: Full cloud infrastructure
+- **`cloud`**: Full cloud infrastructure (renamed from `production` in April 2025)
 
 ### Communication Patterns
 
@@ -263,9 +298,13 @@ distributions/                      # Provider node app (separate packages)
 │   └── distensor_tui/              # Textual app, screens, status client
 └── macos/                          # macOS distribution (LaunchAgent, installer, .pkg)
 
+ui/                                 # React web console (monorepo)
+├── apps/console/                   # Main console SPA (Vite + React)
+└── packages/api-client/            # Shared API client library
+
 tests/             # Mirror structure of distensor/
 sandbox/           # Docker-based testing environment (scenarios, harness)
-docker/            # Dockerfiles (API, Hub) and Prometheus config
+docker/            # Dockerfiles (API, Hub, Console) and Prometheus config
 docs/              # Sphinx documentation (architecture, modules, runbooks)
 scripts/           # Utilities (proto generation, dev seeding)
 plan/              # Development roadmap and implementation plans
@@ -320,7 +359,9 @@ plan/              # Development roadmap and implementation plans
 - **Observability**: Prometheus, OpenTelemetry
 - **Testing**: absl-py, pytest
 - **Linting/Formatting**: Ruff (line length 100)
-- **Package Manager**: uv (with uv.lock)
+- **Web Console**: React, Vite, TypeScript (pnpm monorepo under `ui/`)
+- **Provider TUI**: Textual (Python terminal UI framework)
+- **Package Manager**: uv (with uv.lock) for Python, pnpm for JS
 - **Build System**: Hatchling
 - **Container Orchestration**: Docker Compose (sandbox + cloud infra)
 - **Documentation**: Sphinx + MyST parser
@@ -408,6 +449,8 @@ When modifying communication code, understand the distinction:
 The project supports targeted installs via extras:
 - `make install-trainer` — Minimal trainer SDK (no extra deps)
 - `make install-worker` — Worker daemon (adds psutil for telemetry)
+- `make install-worker-cuda` — NVIDIA GPU worker (adds psutil + CUDA torch)
+- `make install-worker-mlx` — Apple Silicon worker (adds psutil + MLX, arm64 darwin only)
 - `make install-cloud` — Cloud/hub (adds FastAPI, SQLAlchemy, Redis, Prometheus, OTel)
 - `make install-dev` — Development (adds ruff, pytest, sphinx, mypy)
 - `make install-sandbox` — Sandbox (adds docker)
