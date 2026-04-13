@@ -1,48 +1,8 @@
 /* ============================================================================
-   disTensor Design System — "Mission Control × Terminal Noir"
+   disTensor Console — Component Styles
+   Tokens imported from @distensor/design-tokens
    ============================================================================ */
 
-:root {
-  /* Surfaces — true black base, not blue-tinted */
-  --void: #000000;
-  --surface: #0a0a0a;
-  --surface-2: #111111;
-  --surface-3: #1a1a1a;
-
-  /* Borders — neutral gray, no blue cast */
-  --border: #222222;
-  --border-bright: #333333;
-
-  /* Text — warm whites and grays */
-  --text: #e0e0e0;
-  --text-dim: #888888;
-  --text-muted: #555555;
-
-  /* Primary accent — terminal green, slightly warm */
-  --accent: #39ff14;
-  --accent-dim: rgba(57, 255, 20, 0.08);
-  --accent-mid: rgba(57, 255, 20, 0.15);
-  --accent-glow: rgba(57, 255, 20, 0.25);
-
-  /* Secondary accents */
-  --blue: #5b9bf5;
-  --blue-dim: rgba(91, 155, 245, 0.10);
-  --amber: #fbbf24;
-  --amber-dim: rgba(251, 191, 36, 0.10);
-  --red: #f87171;
-  --red-dim: rgba(248, 113, 113, 0.10);
-  --green: #4ade80;
-  --green-dim: rgba(74, 222, 128, 0.10);
-
-  /* Typography */
-  --font-display: "Outfit", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-body: "Outfit", sans-serif;
-
-  /* Dot grid */
-  --grid-size: 24px;
-  --dot-color: rgba(57, 255, 20, 0.06);
-}
 
 /* ── Reset ── */
 
@@ -58,9 +18,9 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  background: var(--void);
+  background: var(--bg);
   color: var(--text);
-  font-family: var(--font-body);
+  font-family: var(--font-mono);
   font-size: 14px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -75,16 +35,16 @@ a {
   transition: color 0.15s ease;
 }
 a:hover {
-  color: #5fff3a;
+  color: var(--accent-bright);
 }
 
 /* ── Buttons ── */
 
 button {
-  font-family: var(--font-body);
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
-  background: var(--surface-2);
+  background: var(--surface-raised);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -95,25 +55,25 @@ button {
 }
 button:hover {
   border-color: var(--border-bright);
-  background: var(--surface-3);
+  background: var(--surface-overlay);
 }
 button.primary {
   background: var(--accent);
-  color: var(--void);
+  color: var(--bg);
   border-color: var(--accent);
   font-weight: 600;
 }
 button.primary:hover {
-  background: #5fff3a;
-  border-color: #5fff3a;
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
 }
 button.danger {
-  color: var(--red);
-  border-color: var(--red-dim);
+  color: var(--status-error);
+  border-color: rgba(248, 113, 113, 0.1);
 }
 button.danger:hover {
-  background: var(--red-dim);
-  border-color: var(--red);
+  background: rgba(248, 113, 113, 0.1);
+  border-color: var(--status-error);
 }
 button:disabled {
   opacity: 0.4;
@@ -128,7 +88,7 @@ select,
 textarea {
   font-family: var(--font-mono);
   font-size: 13px;
-  background: var(--void);
+  background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -144,7 +104,7 @@ textarea:focus {
   box-shadow: 0 0 0 1px var(--accent-dim);
 }
 input::placeholder {
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 
 /* ── Typography ── */
@@ -164,7 +124,7 @@ h2 {
   margin: 0 0 16px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 
 /* ── Dashboard Layout ��─ */
@@ -214,7 +174,7 @@ h2 {
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-faint);
   padding: 0 10px;
   margin-bottom: 20px;
 }
@@ -234,7 +194,7 @@ h2 {
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-faint);
   background: transparent;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -244,7 +204,7 @@ h2 {
 
 .sidebar .role-switcher button:hover {
   color: var(--text);
-  border-color: var(--text-muted);
+  border-color: var(--text-faint);
 }
 
 .sidebar .role-switcher button.active {
@@ -257,7 +217,7 @@ h2 {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   margin: 20px 0 6px;
@@ -266,7 +226,7 @@ h2 {
 
 .sidebar a {
   display: block;
-  color: var(--text-dim);
+  color: var(--text-muted);
   padding: 7px 10px;
   border-radius: 4px;
   font-size: 13px;
@@ -276,7 +236,7 @@ h2 {
 }
 .sidebar a:hover {
   color: var(--text);
-  background: var(--surface-2);
+  background: var(--surface-raised);
   text-decoration: none;
 }
 .sidebar a.active {
@@ -289,7 +249,7 @@ h2 {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   padding: 7px 10px;
   font-size: 12px;
   font-weight: 500;
@@ -313,7 +273,7 @@ h2 {
 .sidebar .footer .user-info {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   word-break: break-all;
   padding: 0 2px;
   margin-bottom: 8px;
@@ -348,7 +308,7 @@ h2 {
 .page-header .back {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   margin-right: 12px;
   transition: color 0.15s ease;
 }
@@ -402,7 +362,7 @@ h2 {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
@@ -418,7 +378,7 @@ h2 {
 .metric .sub {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   margin-top: 2px;
 }
 
@@ -438,7 +398,7 @@ td {
 th {
   font-family: var(--font-mono);
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -447,12 +407,12 @@ tbody tr {
   transition: background 0.1s ease;
 }
 tbody tr:hover {
-  background: var(--surface-2);
+  background: var(--surface-raised);
 }
 td {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 td a {
   color: var(--accent);
@@ -482,47 +442,47 @@ td a {
 
 .badge.running,
 .badge.busy {
-  background: var(--blue-dim);
-  color: var(--blue);
+  background: var(--accent-dim);
+  color: var(--accent);
 }
 .badge.running::before,
 .badge.busy::before {
-  background: var(--blue);
+  background: var(--accent);
   animation: pulse-dot 2s ease-in-out infinite;
 }
 
 .badge.idle,
 .badge.completed {
-  background: var(--green-dim);
-  color: var(--green);
+  background: rgba(74, 222, 128, 0.1);
+  color: var(--status-success);
 }
 .badge.idle::before,
 .badge.completed::before {
-  background: var(--green);
+  background: var(--status-success);
 }
 
 .badge.queued,
 .badge.pending,
 .badge.draining,
 .badge.paused {
-  background: var(--amber-dim);
-  color: var(--amber);
+  background: rgba(251, 191, 36, 0.1);
+  color: var(--status-warning);
 }
 .badge.queued::before,
 .badge.pending::before,
 .badge.draining::before,
 .badge.paused::before {
-  background: var(--amber);
+  background: var(--status-warning);
 }
 
 .badge.failed,
 .badge.cancelled {
-  background: var(--red-dim);
-  color: var(--red);
+  background: rgba(248, 113, 113, 0.1);
+  color: var(--status-error);
 }
 .badge.failed::before,
 .badge.cancelled::before {
-  background: var(--red);
+  background: var(--status-error);
 }
 
 @keyframes pulse-dot {
@@ -534,14 +494,14 @@ td a {
 
 .progress-bar {
   height: 6px;
-  background: var(--surface-2);
+  background: var(--surface-raised);
   border-radius: 3px;
   overflow: hidden;
   position: relative;
 }
 .progress-bar .fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--blue));
+  background: linear-gradient(90deg, var(--accent), var(--accent));
   border-radius: 3px;
   transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
@@ -558,13 +518,13 @@ td a {
   animation: pulse-edge 1.5s ease-in-out infinite;
 }
 .progress-bar.complete .fill {
-  background: var(--green);
+  background: var(--status-success);
 }
 .progress-bar.complete .fill::after {
   display: none;
 }
 .progress-bar.failed .fill {
-  background: var(--red);
+  background: var(--status-error);
 }
 .progress-bar.failed .fill::after {
   display: none;
@@ -585,16 +545,16 @@ td a {
   flex-shrink: 0;
 }
 .status-dot.live {
-  background: var(--green);
-  box-shadow: 0 0 6px var(--green-dim);
+  background: var(--status-success);
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.1);
   animation: breathe 1.5s ease-in-out infinite;
 }
 .status-dot.stale {
-  background: var(--text-muted);
+  background: var(--text-faint);
   animation: blink-dot 1s step-end infinite;
 }
 .status-dot.dead {
-  background: var(--red);
+  background: var(--status-error);
 }
 
 @keyframes breathe {
@@ -611,7 +571,7 @@ td a {
 .kbd {
   font-family: var(--font-mono);
   font-size: 11px;
-  background: var(--surface-2);
+  background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: 2px;
   padding: 2px 6px;
@@ -621,7 +581,7 @@ td a {
 .code {
   font-family: var(--font-mono);
   font-size: 13px;
-  background: var(--void);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 2px;
   padding: 16px 20px;
@@ -657,7 +617,7 @@ td a {
   margin: 0 0 4px;
 }
 .login .sub {
-  color: var(--text-dim);
+  color: var(--text-muted);
   font-size: 13px;
   margin-bottom: 28px;
 }
@@ -669,7 +629,7 @@ td a {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-faint);
   margin-bottom: 6px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -687,7 +647,7 @@ td a {
   border-bottom: 2px solid transparent;
   border-radius: 0;
   padding: 10px 8px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
@@ -696,7 +656,7 @@ td a {
   transition: color 0.15s ease, border-color 0.15s ease;
 }
 .login .tabs button:hover {
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 .login .tabs button.active {
   color: var(--accent);
@@ -706,7 +666,7 @@ td a {
 /* ── Error ── */
 
 .error {
-  color: var(--red);
+  color: var(--status-error);
   font-family: var(--font-mono);
   font-size: 12px;
   margin-top: 8px;
@@ -715,7 +675,7 @@ td a {
 /* ── Loading ── */
 
 .loading {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -723,7 +683,7 @@ td a {
 /* ── Empty State ── */
 
 .empty {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: 13px;
   padding: 20px 0;
 }
@@ -753,27 +713,27 @@ td a {
 .capacity-row .cap-label {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--text-muted);
   width: 80px;
   flex-shrink: 0;
 }
 .capacity-row .cap-bar {
   flex: 1;
   height: 8px;
-  background: var(--surface-2);
+  background: var(--surface-raised);
   border-radius: 4px;
   overflow: hidden;
 }
 .capacity-row .cap-bar .cap-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--blue));
+  background: linear-gradient(90deg, var(--accent), var(--accent));
   border-radius: 4px;
   transition: width 0.4s ease;
 }
 .capacity-row .cap-count {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   width: 80px;
   text-align: right;
   flex-shrink: 0;
@@ -785,7 +745,7 @@ td a {
 
 .landing {
   min-height: 100vh;
-  background: var(--void);
+  background: var(--bg);
   overflow-x: hidden;
 }
 
@@ -820,7 +780,7 @@ td a {
   border-bottom: 1px solid transparent;
 }
 .landing-nav.scrolled {
-  background: rgba(5, 7, 10, 0.85);
+  background: rgba(14, 14, 17, 0.85);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom-color: var(--border);
@@ -843,7 +803,7 @@ td a {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-dim);
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   transition: color 0.15s ease;
@@ -855,7 +815,7 @@ td a {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  color: var(--void) !important;
+  color: var(--bg) !important;
   background: var(--accent);
   padding: 6px 16px;
   border-radius: 4px;
@@ -864,8 +824,8 @@ td a {
   transition: background 0.15s ease;
 }
 .landing-nav .nav-cta:hover {
-  background: #5fff3a;
-  color: var(--void) !important;
+  background: var(--accent-bright);
+  color: var(--bg) !important;
 }
 
 /* ── Hero ── */
@@ -903,7 +863,7 @@ td a {
   }
 }
 .hero h1 {
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: clamp(32px, 4.5vw, 52px);
   font-weight: 700;
   line-height: 1.15;
@@ -917,7 +877,7 @@ td a {
 .hero .hero-sub {
   font-family: var(--font-mono);
   font-size: 14px;
-  color: var(--text-dim);
+  color: var(--text-muted);
   max-width: 540px;
   margin: 0 0 32px;
   line-height: 1.7;
@@ -932,7 +892,7 @@ td a {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
-  color: var(--void);
+  color: var(--bg);
   background: var(--accent);
   padding: 12px 28px;
   border-radius: 4px;
@@ -944,17 +904,17 @@ td a {
   animation: cta-glow 3s ease-in-out infinite;
 }
 .hero .hero-actions .btn-primary:hover {
-  background: #5fff3a;
+  background: var(--accent-bright);
 }
 @keyframes cta-glow {
-  0%, 100% { box-shadow: 0 0 20px rgba(57, 255, 20, 0.1); }
-  50% { box-shadow: 0 0 30px rgba(57, 255, 20, 0.2); }
+  0%, 100% { box-shadow: 0 0 20px rgba(54, 181, 160, 0.1); }
+  50% { box-shadow: 0 0 30px rgba(54, 181, 160, 0.2); }
 }
 .hero .hero-actions .btn-secondary {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-dim);
+  color: var(--text-muted);
   border: 1px solid var(--border);
   padding: 12px 28px;
   border-radius: 4px;
@@ -978,7 +938,7 @@ td a {
   width: 100%;
   height: auto;
   aspect-ratio: 1;
-  filter: drop-shadow(0 0 40px rgba(57, 255, 20, 0.05));
+  filter: drop-shadow(0 0 40px rgba(54, 181, 160, 0.05));
 }
 
 /* Globe structure */
@@ -1017,14 +977,14 @@ td a {
 }
 .device-icon {
   font-size: 14px;
-  fill: var(--text-dim);
+  fill: var(--text-muted);
   pointer-events: none;
   transition: fill 0.3s ease;
 }
 .device-label {
   font-family: var(--font-mono);
   font-size: 7px;
-  fill: var(--text-muted);
+  fill: var(--text-faint);
   pointer-events: none;
 }
 
@@ -1061,7 +1021,7 @@ td a {
   align-items: center;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--void);
+  background: var(--bg);
 }
 .topo-title {
   font-family: var(--font-mono);
@@ -1072,7 +1032,7 @@ td a {
 .topo-status {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 
 .topo-graph {
@@ -1084,7 +1044,7 @@ td a {
 .graph-stage-label {
   font-family: var(--font-mono);
   font-size: 9px;
-  fill: var(--text-muted);
+  fill: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -1097,12 +1057,12 @@ td a {
 .graph-meta {
   font-family: var(--font-mono);
   font-size: 8px;
-  fill: var(--text-muted);
+  fill: var(--text-faint);
 }
 .graph-shard {
   font-family: var(--font-mono);
   font-size: 8px;
-  fill: var(--text-muted);
+  fill: var(--text-faint);
   transition: fill 0.3s ease;
 }
 .graph-shard.shard-active {
@@ -1111,13 +1071,13 @@ td a {
 .graph-rank {
   font-family: var(--font-mono);
   font-size: 8px;
-  fill: var(--text-muted);
+  fill: var(--text-faint);
   opacity: 0.5;
 }
 
 /* Node rectangles */
 .graph-node {
-  fill: var(--void);
+  fill: var(--bg);
   stroke: var(--border);
   stroke-width: 1;
   transition: stroke 0.3s ease, fill 0.3s ease;
@@ -1127,12 +1087,12 @@ td a {
   fill: var(--accent-dim);
 }
 .graph-node.node-bwd {
-  stroke: var(--blue);
-  fill: var(--blue-dim);
+  stroke: var(--accent);
+  fill: var(--accent-dim);
 }
 .graph-node.node-tp {
-  stroke: var(--amber);
-  fill: var(--amber-dim);
+  stroke: var(--status-warning);
+  fill: rgba(251, 191, 36, 0.1);
 }
 
 /* Edges */
@@ -1146,14 +1106,14 @@ td a {
   stroke-width: 2;
 }
 .graph-edge.edge-bwd {
-  stroke: var(--blue);
+  stroke: var(--accent);
   stroke-width: 2;
 }
 .graph-edge-tp {
   stroke-dasharray: 4 3;
 }
 .graph-edge-tp.edge-tp-active {
-  stroke: var(--amber);
+  stroke: var(--status-warning);
   stroke-width: 2;
   animation: tpPulse 0.6s ease-in-out infinite alternate;
 }
@@ -1167,7 +1127,7 @@ td a {
   fill: var(--accent);
 }
 .arrow-bwd {
-  fill: var(--blue);
+  fill: var(--accent);
 }
 
 /* Legend */
@@ -1178,12 +1138,12 @@ td a {
   gap: 16px;
   padding: 10px 16px;
   border-top: 1px solid var(--border);
-  background: var(--void);
+  background: var(--bg);
 }
 .topo-legend span {
   font-family: var(--font-mono);
   font-size: 9px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1195,8 +1155,8 @@ td a {
   display: inline-block;
 }
 .topo-legend .fwd-dot { background: var(--accent); }
-.topo-legend .bwd-dot { background: var(--blue); }
-.topo-legend .tp-dot { background: var(--amber); }
+.topo-legend .bwd-dot { background: var(--accent); }
+.topo-legend .tp-dot { background: var(--status-warning); }
 .topo-legend-sep {
   color: var(--border) !important;
   font-size: 12px !important;
@@ -1230,7 +1190,7 @@ td a {
 .stat-item .stat-label {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   margin-top: 4px;
@@ -1255,17 +1215,17 @@ td a {
 }
 .landing-section h2::before {
   content: "[ ";
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-weight: 400;
 }
 .landing-section h2::after {
   content: " ]";
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-weight: 400;
 }
 .landing-section .section-sub {
   font-size: 14px;
-  color: var(--text-dim);
+  color: var(--text-muted);
   max-width: 480px;
   margin-bottom: 48px;
 }
@@ -1309,7 +1269,7 @@ td a {
 }
 .feature-card p {
   font-size: 13px;
-  color: var(--text-dim);
+  color: var(--text-muted);
   margin: 0;
   line-height: 1.6;
 }
@@ -1359,13 +1319,13 @@ td a {
 }
 .step p {
   font-size: 13px;
-  color: var(--text-dim);
+  color: var(--text-muted);
   margin: 0 0 20px;
   line-height: 1.6;
 }
 /* ── Code Blocks (syntax highlighted) ── */
 .code-block {
-  background: var(--void);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 2px;
   padding: 16px 20px;
@@ -1373,7 +1333,7 @@ td a {
   text-align: left;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--text-muted);
   line-height: 1.8;
   overflow-x: auto;
   tab-size: 2;
@@ -1389,10 +1349,10 @@ td a {
   font-weight: 600;
 }
 .code-block .st {
-  color: var(--amber);
+  color: var(--status-warning);
 }
 .code-block .cm {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-style: italic;
 }
 
@@ -1409,7 +1369,7 @@ td a {
   color: var(--accent);
 }
 .code-block .sh-out {
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 
 /* ── Install Block ── */
@@ -1419,7 +1379,7 @@ td a {
 .install-block .install-label {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   margin-bottom: 8px;
@@ -1450,17 +1410,17 @@ td a {
 .landing-footer .footer-links a {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 .landing-footer .footer-links a:hover {
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 .landing-footer .footer-copy {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 
 /* ── Logo Animation ── */
@@ -1500,10 +1460,10 @@ td a {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 14px;
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 .landing-footer .footer-brand .t {
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 
 /* ── Scroll Reveal ── */
