@@ -107,3 +107,4 @@ class NodeInfo:
     capabilities: dict[str, str] = field(default_factory=dict)
     distensor_version: str = ""
     protocol_version: int = 0
+    public_endpoint: str = ""

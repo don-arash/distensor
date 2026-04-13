@@ -419,6 +419,7 @@ class AllocatedWorker:
     node_id: str
     endpoint: str
     p2p_endpoint: str
+    public_endpoint: str
     gpu_type: str
     gpu_memory_gb: float
     compute_backend: str
