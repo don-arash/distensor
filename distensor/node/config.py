@@ -139,6 +139,7 @@ class TPSyncConfig:
         dp_rank: Data parallel rank (for identifying TP group).
         pp_stage: Pipeline stage (for identifying TP group).
         peer_endpoints: Mapping of tp_rank to P2P endpoint for each peer.
+        peer_public_endpoints: Mapping of tp_rank to STUN-discovered public endpoint.
     """
 
     enabled: bool = False
@@ -147,6 +148,7 @@ class TPSyncConfig:
     dp_rank: int = 0
     pp_stage: int = 0
     peer_endpoints: dict[int, str] = field(default_factory=dict)
+    peer_public_endpoints: dict[int, str] = field(default_factory=dict)
 
 
 @dataclass

@@ -39,12 +39,12 @@ Hub assigns topology → workers register public address via STUN
 
 ## Acceptance criteria
 
-- [ ] Workers report STUN-discovered public address during registration
-- [ ] Hub includes public endpoints in topology assignment
-- [ ] Sync executors use `P2PConnectionManager` for all peer connections
+- [x] Workers report STUN-discovered public address during registration
+- [x] Hub includes public endpoints in topology assignment
+- [x] Sync executors use `P2PConnectionFactory` for all peer connections
 - [ ] Integration test: two workers behind simulated NAT can complete AllReduce
 - [ ] TURN fallback works when direct + NAT-traversal fail
-- [ ] Graceful degradation: if STUN fails, fall back to direct endpoints (LAN case)
+- [x] Graceful degradation: if STUN fails, fall back to direct endpoints (LAN case)
 
 ## Files to touch
 

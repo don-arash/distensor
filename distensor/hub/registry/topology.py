@@ -29,6 +29,7 @@ class NodePosition:
     tp_rank: int = 0
     pp_stage: int = 0
     sp_rank: int = 0
+    public_endpoint: str = ""
 
 
 @dataclass

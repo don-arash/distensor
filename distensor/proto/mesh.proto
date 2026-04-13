@@ -24,6 +24,7 @@ message NodeRegistration {
   string region = 7;
   string status = 8;         // "idle", "busy", "draining"
   map<string, string> capabilities = 9;
+  string public_endpoint = 10;  // STUN-discovered public address (ip:port), empty if on LAN
 }
 
 message RegisterNodeRequest {
@@ -119,6 +120,7 @@ message AllocatedWorker {
   int32 tp_rank = 10;
   int32 pp_rank = 11;
   float lease_expires_at = 12;  // Unix timestamp
+  string public_endpoint = 13;  // STUN-discovered public address
 }
 
 // Response with allocated workers

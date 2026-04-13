@@ -28,6 +28,7 @@ message SyncWorkerPosition {
   int32 tp_rank = 4;       // Tensor parallel rank
   int32 pp_stage = 5;      // Pipeline parallel stage
   int32 p2p_port = 6;      // P2P port for direct communication
+  string public_address = 7;  // STUN-discovered public address (ip:port)
 }
 
 // Parallelism configuration for the topology

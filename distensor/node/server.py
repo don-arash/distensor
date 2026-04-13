@@ -23,6 +23,7 @@ from distensor.comm import (
     load_credentials,
 )
 from distensor.comm.messages import make_version_header
+from distensor.comm.p2p import discover_public_address
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
 from distensor.node.config import NodeConfig, TPSyncConfig
 from distensor.node.services.compute import ComputeServiceImpl
@@ -305,6 +306,18 @@ class Node:
         p2p_config = self._config.p2p_config or P2PConfig()
         self._p2p_manager = P2PManager(p2p_config)
 
+        # Discover public address via STUN for NAT traversal
+        stun_servers = p2p_config.stun_servers if p2p_config else ("stun.l.google.com:19302",)
+        public_addr = discover_public_address(
+            p2p_port=self._config.p2p_port,
+            stun_servers=stun_servers,
+        )
+        self._public_endpoint = public_addr or ""
+        if self._public_endpoint:
+            logger.info(f"STUN discovery: public endpoint = {self._public_endpoint}")
+        else:
+            logger.info("STUN discovery: no public address found (LAN mode)")
+
         # Services
         self._compute_service = ComputeServiceImpl(
             node_id=self._node_id,
@@ -438,13 +451,27 @@ class Node:
             logger.debug(f"TP sync disabled for job {job_id} (tp_degree={config.tp_degree})")
             return None
 
-        # Create P2P ClientManagers for TP peers
+        # Create P2P connections using connection factory (NAT-aware)
+        from distensor.comm.connection_factory import P2PConnectionFactory, PeerEndpoint
+
+        factory = P2PConnectionFactory()
         p2p_managers: dict[int, ClientManager] = {}
         for tp_rank, endpoint in config.peer_endpoints.items():
             if tp_rank != config.tp_rank:
-                peer_config = ClientConfig(endpoint=endpoint, insecure=True)
-                p2p_managers[tp_rank] = ClientManager(config=peer_config)
-                logger.debug(f"Created P2P manager for TP peer rank={tp_rank} at {endpoint}")
+                public = config.peer_public_endpoints.get(tp_rank, "")
+                peer_endpoint = PeerEndpoint(
+                    private_address=endpoint,
+                    public_address=public,
+                )
+                manager = factory.get_client_manager(
+                    f"tp_{config.dp_rank}_{config.pp_stage}_{tp_rank}",
+                    peer_endpoint,
+                )
+                p2p_managers[tp_rank] = manager
+                logger.debug(
+                    f"P2P connection for TP peer rank={tp_rank}: "
+                    f"private={endpoint}, public={public or '(none)'}"
+                )
 
         self._tp_peer_managers[job_id] = p2p_managers
 
@@ -585,6 +612,7 @@ class Node:
         logger.info(f"Registering with hub as '{self._node_id}'...")
         logger.debug(f"  Endpoint: {endpoint}")
         logger.debug(f"  P2P endpoint: {p2p_endpoint}")
+        logger.debug(f"  Public endpoint: {self._public_endpoint or '(none)'}")
         logger.debug(f"  Backend: {compute_backend}, GPU: {gpu_type} ({gpu_memory}GB)")
         logger.debug(
             f"  Version: distensor={version_header.distensor_version}, "
@@ -597,6 +625,7 @@ class Node:
                 node_id=self._node_id,
                 endpoint=endpoint,
                 p2p_endpoint=p2p_endpoint,
+                public_endpoint=self._public_endpoint,
                 gpu_type=gpu_type,
                 gpu_memory_gb=float(gpu_memory),
                 compute_backend=compute_backend,

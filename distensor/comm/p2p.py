@@ -184,6 +184,36 @@ def query_stun(stun_server: str, local_socket: socket.socket) -> STUNResponse:
     )
 
 
+def discover_public_address(
+    p2p_port: int = 50053,
+    stun_servers: tuple[str, ...] = ("stun.l.google.com:19302",),
+) -> str | None:
+    """Discover this host's public address via STUN.
+
+    Queries STUN servers to learn the public IP, then returns it
+    combined with the configured P2P port as "ip:port".
+
+    Args:
+        p2p_port: The local P2P gRPC port being served.
+        stun_servers: STUN servers to query.
+
+    Returns:
+        "public_ip:p2p_port" string, or None if all STUN queries fail.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("0.0.0.0", 0))
+    try:
+        for server in stun_servers:
+            try:
+                result = query_stun(server, sock)
+                return f"{result.public_ip}:{p2p_port}"
+            except CommunicationError:
+                continue
+        return None
+    finally:
+        sock.close()
+
+
 class P2PManager:
     """Manages peer-to-peer connections with NAT traversal support."""
 

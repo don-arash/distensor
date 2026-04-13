@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     import grpc
 
     from distensor.hub.connections import NodeConnectionPool
+    from distensor.hub.registry.nodes import NodeRegistry
     from distensor.hub.registry.topology import TopologyAssignment
 
 logger = logging.getLogger(__name__)
@@ -46,15 +47,18 @@ class SyncServiceImpl(SyncServiceServicer):
         self,
         registry: TopologyRegistry | None = None,
         connection_pool: NodeConnectionPool | None = None,
+        node_registry: NodeRegistry | None = None,
     ) -> None:
         """Initialize the sync service.
 
         Args:
             registry: Topology registry (optional, creates one if not provided).
             connection_pool: Connection pool for querying worker nodes.
+            node_registry: Node registry for resolving real endpoints.
         """
         self._registry = registry or TopologyRegistry()
         self._connection_pool = connection_pool
+        self._node_registry = node_registry
 
     @property
     def registry(self) -> TopologyRegistry:
@@ -67,18 +71,31 @@ class SyncServiceImpl(SyncServiceServicer):
             workers=[],
         )
 
-    def _to_proto_workers(self, assignment: TopologyAssignment) -> list[SyncWorkerPosition]:
-        return [
-            SyncWorkerPosition(
-                worker_id=pos.node_id,
-                address=f"{pos.node_id}:50053",
-                dp_rank=pos.dp_rank,
-                tp_rank=pos.tp_rank,
-                pp_stage=pos.pp_stage,
-                p2p_port=50053,
+    def _to_proto_workers(
+        self, assignment: TopologyAssignment, node_registry=None
+    ) -> list[SyncWorkerPosition]:
+        registry = node_registry or self._node_registry
+        workers = []
+        for pos in assignment.positions:
+            p2p_endpoint = f"{pos.node_id}:50053"
+            public_address = pos.public_endpoint
+            if registry is not None:
+                node_info = registry.get(pos.node_id)
+                if node_info is not None:
+                    p2p_endpoint = node_info.p2p_endpoint or p2p_endpoint
+                    public_address = node_info.public_endpoint or public_address
+            workers.append(
+                SyncWorkerPosition(
+                    worker_id=pos.node_id,
+                    address=p2p_endpoint,
+                    dp_rank=pos.dp_rank,
+                    tp_rank=pos.tp_rank,
+                    pp_stage=pos.pp_stage,
+                    p2p_port=50053,
+                    public_address=public_address,
+                )
             )
-            for pos in assignment.positions
-        ]
+        return workers
 
     def GetTopology(
         self, request: GetTopologyRequest, context: grpc.ServicerContext
