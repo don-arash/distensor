@@ -22,8 +22,8 @@ from distensor.comm import (
     P2PManager,
     load_credentials,
 )
-from distensor.comm.p2p import discover_public_address
 from distensor.comm.messages import make_version_header
+from distensor.comm.p2p import discover_public_address
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
 from distensor.node.config import NodeConfig, TPSyncConfig
 from distensor.node.services.compute import ComputeServiceImpl
