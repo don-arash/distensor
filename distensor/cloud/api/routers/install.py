@@ -50,6 +50,15 @@ def _normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _base_url(request: Request) -> str:
+    """Derive the external base URL, respecting reverse-proxy headers."""
+    base = str(request.base_url).rstrip("/")
+    proto = request.headers.get("x-forwarded-proto")
+    if proto and base.startswith("http://"):
+        base = f"{proto}://" + base[len("http://"):]
+    return base
+
+
 def _derive_hub_endpoint(request: Request) -> str:
     """Derive the gRPC hub endpoint from the HTTP request.
 
@@ -72,7 +81,7 @@ async def macos_installer(request: Request) -> Response:
     Replaces template placeholders with the calling server's own
     addresses so the installer targets the correct hub and index.
     """
-    base_url = str(request.base_url).rstrip("/")
+    base_url = _base_url(request)
     hub_endpoint = _derive_hub_endpoint(request)
 
     if TEMPLATE_PATH.exists():
@@ -92,7 +101,7 @@ async def macos_installer(request: Request) -> Response:
 @router.get("/")
 async def install_instructions(request: Request) -> Response:
     """Human-readable install page with the exact command to run."""
-    base_url = str(request.base_url).rstrip("/")
+    base_url = _base_url(request)
     hub_endpoint = _derive_hub_endpoint(request)
 
     if not INSTALL_PAGE_PATH.exists():
@@ -109,7 +118,7 @@ async def install_instructions(request: Request) -> Response:
 @router.get("/sdk")
 async def install_sdk(request: Request) -> Response:
     """Install page for the trainer-facing Python package."""
-    base_url = str(request.base_url).rstrip("/")
+    base_url = _base_url(request)
     hub_endpoint = _derive_hub_endpoint(request)
 
     if not INSTALL_SDK_PATH.exists():
@@ -168,7 +177,7 @@ async def package_index(package: str, request: Request) -> Response:
     if normalized not in [_normalize(p) for p in PACKAGES]:
         return Response(content="Package not found", status_code=404)
 
-    base_url = str(request.base_url).rstrip("/")
+    base_url = _base_url(request)
     links: list[str] = []
     if WHEELS_DIR.is_dir():
         for whl in sorted(WHEELS_DIR.glob("*.whl")):
