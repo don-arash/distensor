@@ -177,7 +177,6 @@ async def package_index(package: str, request: Request) -> Response:
     if normalized not in [_normalize(p) for p in PACKAGES]:
         return Response(content="Package not found", status_code=404)
 
-    base_url = _base_url(request)
     links: list[str] = []
     if WHEELS_DIR.is_dir():
         for whl in sorted(WHEELS_DIR.glob("*.whl")):
@@ -187,7 +186,7 @@ async def package_index(package: str, request: Request) -> Response:
             if _normalize(m.group("name")) != normalized:
                 continue
             sha = hashlib.sha256(whl.read_bytes()).hexdigest()
-            href = f"{base_url}/install/wheels/{whl.name}#sha256={sha}"
+            href = f"../../wheels/{whl.name}#sha256={sha}"
             links.append(f'<a href="{href}">{whl.name}</a>')
 
     link_html = "\n".join(links) if links else "<!-- No wheels published yet -->"
