@@ -38,6 +38,12 @@ class OAuthCallbackResponse(BaseModel):
     api_key: str | None = None
     key_prefix: str | None = None
     is_new_user: bool = False
+    roles: list[str] = ["user"]
+    user_id: str | None = None
+    provider_id: str | None = None
+    name: str | None = None
+    email: str | None = None
+    avatar_url: str | None = None
 
 
 @router.get("/google/authorize", response_model=AuthorizeResponse)
@@ -121,4 +127,10 @@ async def google_callback(
         api_key=tokens.api_key,
         key_prefix=tokens.key_prefix,
         is_new_user=tokens.is_new_user,
+        roles=tokens.roles or ["user"],
+        user_id=tokens.user_id,
+        provider_id=tokens.provider_id,
+        name=tokens.name,
+        email=tokens.email,
+        avatar_url=tokens.avatar_url,
     )

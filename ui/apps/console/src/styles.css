@@ -219,6 +219,40 @@ h2 {
   margin-bottom: 20px;
 }
 
+.sidebar .role-switcher {
+  display: flex;
+  gap: 2px;
+  padding: 0 10px;
+  margin-bottom: 20px;
+}
+
+.sidebar .role-switcher button {
+  flex: 1;
+  padding: 5px 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sidebar .role-switcher button:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.sidebar .role-switcher button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
 .sidebar .group {
   font-family: var(--font-mono);
   font-size: 10px;

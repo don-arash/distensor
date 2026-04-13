@@ -25,7 +25,7 @@ export default function LoginRoute() {
       setError("Invalid API key format. Expected dt_u_… or dt_p_…");
       return;
     }
-    setKey(apiKey, role, { id: role });
+    setKey(apiKey);
     navigate("/");
   }
 
@@ -75,7 +75,7 @@ export default function LoginRoute() {
       setError("Invalid issued key");
       return;
     }
-    setKey(issuedKey, role, { id: role, email });
+    setKey(issuedKey);
     navigate("/");
   }
 

@@ -43,6 +43,12 @@ class OAuthTokens:
     api_key: str | None = None
     key_prefix: str | None = None
     is_new_user: bool = False
+    roles: list[str] | None = None
+    user_id: str | None = None
+    provider_id: str | None = None
+    name: str | None = None
+    email: str | None = None
+    avatar_url: str | None = None
 
 
 class OAuthService:
@@ -160,12 +166,24 @@ class OAuthService:
             api_key = raw_key
             key_prefix = record.key_prefix
 
+        roles = ["user"]
+        provider_id_str = None
+        if user.provider_id:
+            roles.append("provider")
+            provider_id_str = str(user.provider_id)
+
         return OAuthTokens(
             access_token=session_token,
             expires_in=self._config.jwt_expiry_seconds,
             api_key=api_key,
             key_prefix=key_prefix,
             is_new_user=is_new,
+            roles=roles,
+            user_id=str(user.id),
+            provider_id=provider_id_str,
+            name=user.name,
+            email=user.email,
+            avatar_url=user.avatar_url,
         )
 
     def _find_or_create_user(
@@ -232,10 +250,17 @@ class OAuthService:
             Encoded JWT string.
         """
         now = int(time.time())
+        roles = ["user"]
+        provider_id = None
+        if user.provider_id:
+            roles.append("provider")
+            provider_id = str(user.provider_id)
         payload = {
             "sub": str(user.id),
             "email": user.email,
             "name": user.name,
+            "roles": roles,
+            "provider_id": provider_id,
             "iat": now,
             "exp": now + self._config.jwt_expiry_seconds,
             "jti": uuid.uuid4().hex,

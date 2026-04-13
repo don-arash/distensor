@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { auth as authApi } from "@distensor/api-client";
 
-import { useAuth } from "../lib/store";
+import { useAuth, type Role } from "../lib/store";
 
 /**
  * Handles the Google OAuth callback.
@@ -32,9 +32,16 @@ export default function LoginCallbackRoute() {
       .googleCallback(code, state)
       .then((res) => {
         if (cancelled) return;
-        // JWT-authenticated user — role is always "user" for OAuth signups
-        setToken(res.access_token, "user", { id: "user" }, res.api_key);
-        navigate("/", { replace: true });
+        const roles = (res.roles ?? ["user"]) as Role[];
+        const identity = {
+          id: res.user_id ?? "user",
+          email: res.email ?? undefined,
+          name: res.name ?? undefined,
+          avatar_url: res.avatar_url ?? undefined,
+          provider_id: res.provider_id ?? undefined,
+        };
+        setToken(res.access_token, roles, identity, res.api_key);
+        navigate(res.is_new_user ? "/onboarding" : "/", { replace: true });
       })
       .catch((err) => {
         if (cancelled) return;

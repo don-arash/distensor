@@ -324,6 +324,58 @@ class RegisterProviderResponse(BaseModel):
     key_prefix: str
 
 
+class MeResponse(BaseModel):
+    """Full account profile for the settings page."""
+
+    user_id: str
+    email: str
+    name: str
+    avatar_url: str | None = None
+    roles: list[str]
+    scopes: list[str]
+    provider_id: str | None = None
+    trust_score: float | None = None
+    payout_method: str | None = None
+
+
+class ApiKeyInfo(BaseModel):
+    """API key metadata (never includes the secret)."""
+
+    id: str
+    name: str
+    key_prefix: str
+    owner_type: str
+    scopes: list[str]
+    is_active: bool
+    created_at: float
+    last_used_at: float | None = None
+
+
+class CreateApiKeyRequest(BaseModel):
+    """Request to create a new API key."""
+
+    name: str = Field(default="default", max_length=255)
+    owner_type: str = Field(default="user", pattern="^(user|provider)$")
+
+
+class CreateApiKeyResponse(BaseModel):
+    """New API key. The raw key is shown ONCE."""
+
+    id: str
+    api_key: str
+    key_prefix: str
+
+
+class AddProviderRoleResponse(BaseModel):
+    """Response after adding the provider role to an existing user."""
+
+    provider_id: str
+    api_key: str
+    key_prefix: str
+    access_token: str
+    roles: list[str]
+
+
 # ============================================================================
 # OAuth
 # ============================================================================

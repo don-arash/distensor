@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
-import { useAuth } from "../lib/store";
+import { useAuth, type Role } from "../lib/store";
 
 interface NavItem {
   to: string;
@@ -27,24 +27,42 @@ const NAV: Record<string, NavItem[]> = {
   ],
 };
 
+const ROLE_LABELS: Record<Role, string> = {
+  user: "Trainer",
+  provider: "Provider",
+  admin: "Admin",
+};
+
 export function Shell({ children }: { children: ReactNode }) {
-  const role = useAuth((s) => s.role);
+  const roles = useAuth((s) => s.roles);
+  const activeRole = useAuth((s) => s.activeRole);
   const identity = useAuth((s) => s.identity);
   const signOut = useAuth((s) => s.signOut);
+  const switchRole = useAuth((s) => s.switchRole);
 
-  const items = role ? NAV[role] : [];
-  const roleLabel =
-    role === "user"
-      ? "Trainer"
-      : role
-        ? role[0].toUpperCase() + role.slice(1)
-        : "";
+  const items = activeRole ? NAV[activeRole] : [];
 
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="brand">dis<span className="t">T</span>ensor<span className="cursor" /></div>
-        <div className="role-label">{roleLabel}</div>
+
+        {/* Role switcher (dual-role) or label (single role) */}
+        {roles.length > 1 ? (
+          <div className="role-switcher">
+            {roles.map((r) => (
+              <button
+                key={r}
+                className={r === activeRole ? "active" : ""}
+                onClick={() => switchRole(r)}
+              >
+                {ROLE_LABELS[r]}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="role-label">{activeRole ? ROLE_LABELS[activeRole] : ""}</div>
+        )}
 
         {items.map((item) => (
           <NavLink
@@ -61,6 +79,12 @@ export function Shell({ children }: { children: ReactNode }) {
         <a href="/docs/" className="docs-link">
           Documentation
         </a>
+        <NavLink
+          to="/settings"
+          className={({ isActive }) => (isActive ? "active" : "")}
+        >
+          Settings
+        </NavLink>
 
         <div className="footer">
           <div className="user-info">

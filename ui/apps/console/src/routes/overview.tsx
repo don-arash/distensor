@@ -13,7 +13,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { StatusDot } from "../components/StatusDot";
 
 export default function OverviewRoute() {
-  const role = useAuth((s) => s.role);
+  const role = useAuth((s) => s.activeRole);
 
   if (role === "user") return <TrainerOverview />;
   if (role === "provider") return <ProviderOverview />;
