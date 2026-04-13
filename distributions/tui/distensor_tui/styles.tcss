@@ -1,92 +1,357 @@
-/* disTensor TUI — terminal-aesthetic styles */
+/* disTensor TUI — Warm Operator theme */
 
 Screen {
-    background: $surface;
+    background: #0c0c10;
 }
 
-.screen-title {
+/* ── Sidebar ────────────────────────────────────────── */
+
+#sidebar {
+    width: 26;
+    border-right: solid #1e1e2a;
+    background: #0c0c10;
+    padding: 1 1 0 1;
+}
+
+#logo {
+    color: #f59e0b;
+    margin: 0 0 0 0;
+}
+
+#logo-name {
+    color: #e4e4e7;
     text-style: bold;
-    padding: 1 0;
-    color: $text;
+    margin: 0 0 0 0;
 }
 
-/* Status bar */
-.status-bar {
-    dock: top;
-    height: 1;
-    background: $primary-background;
-    color: $text;
+#logo-sub {
+    color: #3f3f46;
+    margin: 0 0 1 0;
+}
+
+.nav-item {
     padding: 0 1;
+    height: 1;
+    color: #71717a;
 }
 
-/* Panels */
-#panels {
-    height: 1fr;
-    padding: 1 0;
+.nav-item.--active {
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.08);
+    text-style: bold;
 }
+
+.nav-key {
+    color: #3f3f46;
+    dock: right;
+}
+
+#conn-status {
+    margin: 1 0 0 0;
+    dock: bottom;
+    height: 3;
+    border-top: solid #1e1e2a;
+    padding: 1 1 0 1;
+}
+
+.conn-dot-on {
+    color: #22c55e;
+}
+
+.conn-dot-off {
+    color: #ef4444;
+}
+
+.conn-detail {
+    color: #3f3f46;
+}
+
+/* ── Main content area ──────────────────────────────── */
+
+#main-area {
+    height: 1fr;
+}
+
+.content-header {
+    height: 3;
+    padding: 1 1 0 1;
+    border-bottom: solid #1e1e2a;
+}
+
+.content-title {
+    text-style: bold;
+    color: #e4e4e7;
+}
+
+.content-meta {
+    color: #52525b;
+    dock: right;
+}
+
+/* ── Metric cards ───────────────────────────────────── */
+
+.metrics-row {
+    height: auto;
+    padding: 1 1 0 1;
+}
+
+MetricCard {
+    height: 5;
+    border: solid #1e1e2a;
+    padding: 0 1;
+    margin: 0 1 0 0;
+    width: 1fr;
+}
+
+.mc-label {
+    color: #52525b;
+    text-style: bold;
+}
+
+.mc-value {
+    color: #e4e4e7;
+    text-style: bold;
+}
+
+.mc-unit {
+    color: #52525b;
+}
+
+.mc-detail {
+    color: #52525b;
+}
+
+ProgressBar Bar {
+    color: #f59e0b;
+    background: #1e1e2a;
+}
+
+ProgressBar.-indigo Bar {
+    color: #6366f1;
+}
+
+/* ── Panels (work table, health grid, settings groups) ── */
 
 .panel {
-    width: 1fr;
-    border: round $primary;
+    border: solid #1e1e2a;
+    margin: 1 1 0 1;
     padding: 1;
-    margin: 0 1;
 }
 
-.panel-title {
+.panel-header {
+    color: #52525b;
     text-style: bold;
     margin: 0 0 1 0;
 }
 
-/* Metric tiles */
-MetricTile {
-    height: 3;
-    margin: 0 0 1 0;
+/* Table styling */
+.tbl-head {
+    color: #3f3f46;
+    text-style: bold;
+    height: 1;
+}
+
+.tbl-row {
+    height: 1;
+    border-bottom: solid #16161e;
+}
+
+.col-name {
+    color: #e4e4e7;
+}
+
+.col-dim {
+    color: #71717a;
+}
+
+.col-ok {
+    color: #22c55e;
+}
+
+.col-err {
+    color: #ef4444;
+}
+
+/* Idle state */
+.idle-message {
+    color: #3f3f46;
+    text-align: center;
+    padding: 2 0;
+}
+
+/* ── Health ──────────────────────────────────────────── */
+
+.health-summary {
+    height: auto;
+    padding: 1;
+}
+
+.health-grid {
     padding: 0 1;
 }
 
-.tile-title {
-    text-style: dim;
-}
-
-.tile-value {
-    text-style: bold;
-}
-
-/* Session stats */
-#session-stats {
-    dock: bottom;
+.health-item {
     height: 1;
-    background: $primary-background;
-    padding: 0 2;
+    padding: 0 1;
 }
 
-#session-stats Static {
-    width: 1fr;
-    color: $text-muted;
+.health-item.--fail {
+    color: #ef4444;
 }
 
-/* Logs */
-.log-view {
+.health-pass {
+    color: #22c55e;
+}
+
+.health-fail {
+    color: #ef4444;
+}
+
+.health-name {
+    color: #e4e4e7;
+}
+
+.health-detail {
+    color: #52525b;
+    dock: right;
+}
+
+/* ── Health strip (dashboard inline) ────────────────── */
+
+#health-strip {
+    height: 1;
+    padding: 0 1;
+    margin: 1 1 0 1;
+}
+
+/* ── Logs ────────────────────────────────────────────── */
+
+#log-viewer {
+    padding: 0 1;
     height: 1fr;
     overflow-y: auto;
+}
+
+.log-ts {
+    color: #3f3f46;
+}
+
+.log-info {
+    color: #6366f1;
+    text-style: bold;
+}
+
+.log-warn {
+    color: #f59e0b;
+    text-style: bold;
+}
+
+.log-error {
+    color: #ef4444;
+    text-style: bold;
+}
+
+.log-debug {
+    color: #3f3f46;
+}
+
+.log-msg {
+    color: #a1a1aa;
+}
+
+.log-mode-follow {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
+}
+
+.log-mode-paused {
+    background: rgba(245, 158, 11, 0.15);
+    color: #f59e0b;
+}
+
+/* ── Settings ────────────────────────────────────────── */
+
+.setting-row {
+    height: 1;
     padding: 0 1;
+    border-bottom: solid #16161e;
 }
 
-/* Settings */
-#settings-content {
-    padding: 1;
+.setting-label {
+    color: #52525b;
+    width: 22;
 }
 
-/* Onboarding */
+.setting-value {
+    color: #e4e4e7;
+}
+
+.setting-value.--dim {
+    color: #52525b;
+}
+
+.badge-ok {
+    background: rgba(34, 197, 94, 0.1);
+    color: #22c55e;
+}
+
+.badge-err {
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+}
+
+/* ── Footer ──────────────────────────────────────────── */
+
+#app-footer {
+    dock: bottom;
+    height: 1;
+    background: #0a0a0e;
+    border-top: solid #1e1e2a;
+    padding: 0 1;
+    color: #3f3f46;
+}
+
+.footer-key {
+    color: #71717a;
+    background: #1e1e2a;
+    text-style: bold;
+}
+
+/* ── Onboarding ──────────────────────────────────────── */
+
 #onboarding-container {
     width: 64;
     max-height: 80%;
-    border: thick $accent;
-    background: $surface;
+    border: thick #f59e0b;
+    background: #0c0c10;
     padding: 1 2;
 }
 
-/* Health grid */
-#health-grid {
-    padding: 1;
+#onboarding-container Label {
+    width: 100%;
+    margin: 0 0 1 0;
+}
+
+#onboarding-container Input {
+    width: 100%;
+    margin: 0 0 1 0;
+    background: #18181b;
+    border: solid #1e1e2a;
+}
+
+#onboarding-container Button {
+    margin: 0 1;
+}
+
+#onboarding-container .--primary {
+    background: #f59e0b;
+    color: #0c0c10;
+}
+
+.error-text {
+    color: #ef4444;
+}
+
+.success-text {
+    color: #22c55e;
 }
