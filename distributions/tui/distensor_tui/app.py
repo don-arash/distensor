@@ -19,13 +19,14 @@ from distensor_tui.content.health import HealthContent
 from distensor_tui.content.logs import LogsContent
 from distensor_tui.content.settings import SettingsContent
 from distensor_tui.screens.onboarding import OnboardingModal
-from distensor_tui.widgets.sidebar import Sidebar
+from distensor_tui.widgets.sidebar import NavItem, Sidebar
 
 CSS_PATH = Path(__file__).parent / "styles.tcss"
 
 POLL_INTERVAL = 0.5
 
 FOOTER_KEYS = [
+    ("↑↓", "navigate"),
     ("d", "dashboard"),
     ("h", "health"),
     ("l", "logs"),
@@ -46,11 +47,15 @@ class ProviderApp(App):
         ("h", "switch_panel('health')", "Health"),
         ("l", "switch_panel('logs')", "Logs"),
         ("s", "switch_panel('settings')", "Settings"),
+        ("up", "nav_prev", "Up"),
+        ("down", "nav_next", "Down"),
         ("r", "refresh", "Refresh"),
         ("f", "toggle_follow", "Follow"),
         ("c", "clear_logs", "Clear"),
         ("q", "quit", "Quit"),
     ]
+
+    PANEL_ORDER: ClassVar[list[str]] = ["dashboard", "health", "logs", "settings"]
 
     def __init__(
         self,
@@ -95,6 +100,10 @@ class ProviderApp(App):
         else:
             self.exit()
 
+    def on_nav_item_selected(self, message: NavItem.Selected) -> None:
+        """Handle click/enter on a sidebar nav item."""
+        self.action_switch_panel(message.name)
+
     def action_switch_panel(self, name: str) -> None:
         """Switch the active content panel."""
         self._current = name
@@ -102,6 +111,20 @@ class ProviderApp(App):
         switcher.current = f"panel-{name}"
         self.query_one(Sidebar).set_active(name)
         self._update_footer(name)
+
+    def action_nav_prev(self) -> None:
+        """Move to the previous panel."""
+        idx = self.PANEL_ORDER.index(self._current)
+        prev_name = self.PANEL_ORDER[(idx - 1) % len(self.PANEL_ORDER)]
+        self.action_switch_panel(prev_name)
+        self.query_one(f"#nav-{prev_name}", NavItem).focus()
+
+    def action_nav_next(self) -> None:
+        """Move to the next panel."""
+        idx = self.PANEL_ORDER.index(self._current)
+        next_name = self.PANEL_ORDER[(idx + 1) % len(self.PANEL_ORDER)]
+        self.action_switch_panel(next_name)
+        self.query_one(f"#nav-{next_name}", NavItem).focus()
 
     def action_refresh(self) -> None:
         """Force refresh (relevant on health screen)."""

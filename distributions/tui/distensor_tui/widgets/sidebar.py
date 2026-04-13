@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from rich.text import Text
 from textual.containers import Vertical
+from textual.message import Message
 from textual.reactive import reactive
 from textual.widget import Widget
 from textual.widgets import Label, Static
@@ -26,10 +27,17 @@ NAV_ITEMS = [
 ]
 
 
-class NavItem(Static):
-    """Single navigation entry."""
+class NavItem(Static, can_focus=True):
+    """Single navigation entry — focusable for arrow key navigation."""
 
     is_active: reactive[bool] = reactive(False)
+
+    class Selected(Message):
+        """Posted when a nav item is activated via enter or click."""
+
+        def __init__(self, name: str) -> None:
+            super().__init__()
+            self.name = name
 
     def __init__(self, label: str, key: str, *, id: str | None = None) -> None:
         super().__init__(id=id, classes="nav-item")
@@ -42,6 +50,18 @@ class NavItem(Static):
 
     def watch_is_active(self, value: bool) -> None:
         self.set_class(value, "--active")
+
+    def _activate(self) -> None:
+        self.post_message(self.Selected(self._label))
+
+    async def _on_key(self, event) -> None:
+        if event.key == "enter":
+            event.stop()
+            self._activate()
+
+    async def _on_click(self, event) -> None:
+        event.stop()
+        self._activate()
 
 
 class Sidebar(Widget):
@@ -62,11 +82,7 @@ class Sidebar(Widget):
         self.set_active(self.active_page)
 
     def set_active(self, page: str) -> None:
-        """Highlight the given page in the nav.
-
-        Args:
-            page: Name of the page to mark as active.
-        """
+        """Highlight the given page in the nav."""
         self.active_page = page
         for name, _ in NAV_ITEMS:
             item = self.query_one(f"#nav-{name}", NavItem)
@@ -79,14 +95,7 @@ class Sidebar(Widget):
         backend: str = "—",
         memory: str = "",
     ) -> None:
-        """Update the connection status display.
-
-        Args:
-            connected: Whether the node is connected.
-            node_id: Node identifier string.
-            backend: Compute backend name.
-            memory: Memory size string.
-        """
+        """Update the connection status display."""
         dot = "[#22c55e]●[/]" if connected else "[#ef4444]●[/]"
         label = "connected" if connected else "disconnected"
         detail = node_id

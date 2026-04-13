@@ -51,10 +51,20 @@ Sidebar {
     color: #71717a;
 }
 
+.nav-item:focus {
+    color: #e4e4e7;
+    background: #1e1e2a;
+}
+
 .nav-item.--active {
     color: #f59e0b;
     background: rgba(245, 158, 11, 0.08);
     text-style: bold;
+}
+
+.nav-item.--active:focus {
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.15);
 }
 
 .nav-key {
