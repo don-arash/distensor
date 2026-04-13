@@ -58,6 +58,7 @@ from distensor.comm.p2p import (
     P2PManager,
     PeerConnection,
     STUNResponse,
+    discover_public_address,
 )
 from distensor.comm.retry import (
     RetryConfig,
@@ -97,6 +98,7 @@ __all__ = [
     "Connection",
     "ConnectionType",
     "Credentials",
+    "discover_public_address",
     "ForwardResult",
     "GrpcConnection",
     "GrpcTransport",
