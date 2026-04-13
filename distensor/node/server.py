@@ -451,13 +451,27 @@ class Node:
             logger.debug(f"TP sync disabled for job {job_id} (tp_degree={config.tp_degree})")
             return None
 
-        # Create P2P ClientManagers for TP peers
+        # Create P2P connections using connection factory (NAT-aware)
+        from distensor.comm.connection_factory import P2PConnectionFactory, PeerEndpoint
+
+        factory = P2PConnectionFactory()
         p2p_managers: dict[int, ClientManager] = {}
         for tp_rank, endpoint in config.peer_endpoints.items():
             if tp_rank != config.tp_rank:
-                peer_config = ClientConfig(endpoint=endpoint, insecure=True)
-                p2p_managers[tp_rank] = ClientManager(config=peer_config)
-                logger.debug(f"Created P2P manager for TP peer rank={tp_rank} at {endpoint}")
+                public = config.peer_public_endpoints.get(tp_rank, "")
+                peer_endpoint = PeerEndpoint(
+                    private_address=endpoint,
+                    public_address=public,
+                )
+                manager = factory.get_client_manager(
+                    f"tp_{config.dp_rank}_{config.pp_stage}_{tp_rank}",
+                    peer_endpoint,
+                )
+                p2p_managers[tp_rank] = manager
+                logger.debug(
+                    f"P2P connection for TP peer rank={tp_rank}: "
+                    f"private={endpoint}, public={public or '(none)'}"
+                )
 
         self._tp_peer_managers[job_id] = p2p_managers
 
