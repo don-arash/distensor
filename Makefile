@@ -308,8 +308,13 @@ sandbox-scenario:
 # Sandbox with Cloud Control Plane
 # ============================================================================
 
+# Unset host-local URLs so docker-compose.yml defaults (postgres:5432,
+# redis:6379) take effect inside the container network.
+SANDBOX_CLOUD_COMPOSE = env -u DATABASE_URL -u REDIS_URL \
+	docker compose -p distensor-cloud -f docker/docker-compose.yml
+
 sandbox-cloud-up:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml up -d --build
+	$(SANDBOX_CLOUD_COMPOSE) up -d --build
 	@echo "Waiting for services to be healthy..."
 	@sleep 5
 	@echo ""
@@ -323,21 +328,21 @@ sandbox-cloud-up:
 	@echo "Run scenarios with: make sandbox-cloud-scenario SCENARIO=dp_only"
 
 sandbox-cloud-down:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml down -v --remove-orphans
+	$(SANDBOX_CLOUD_COMPOSE) down -v --remove-orphans
 
 sandbox-cloud-logs:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml logs -f
+	$(SANDBOX_CLOUD_COMPOSE) logs -f
 
 sandbox-cloud-scenario:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)
+	$(SANDBOX_CLOUD_COMPOSE) exec runner python -m sandbox.runner --scenario $(SCENARIO)
 
 sandbox-cloud-migrate:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
+	$(SANDBOX_CLOUD_COMPOSE) exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
 
 # Seed dev trainer + provider accounts inside the sandbox cloud DB and
 # print API keys you can paste into the console.
 sandbox-cloud-seed:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api python /app/scripts/seed_dev_accounts.py
+	$(SANDBOX_CLOUD_COMPOSE) exec api python /app/scripts/seed_dev_accounts.py
 
 # Run the console dev server pointed at the sandbox cloud API on
 # localhost:8000. Open http://localhost:5173 and sign in with one of the
