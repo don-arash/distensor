@@ -111,5 +111,27 @@ class TestCreateDPSyncExecutor(absltest.TestCase):
         self.assertEqual(executor.algorithm, "ring")
 
 
+class TestDPSyncExecutorDistributed(absltest.TestCase):
+    """Test that DPSyncExecutor accepts p2p_managers for distributed mode."""
+
+    def test_accepts_p2p_managers_and_tensor_buffer(self) -> None:
+        from distensor.node.server import TensorBuffer
+
+        workers = tuple(
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
+            for i in range(2)
+        )
+        dp_group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
+
+        executor = DPSyncExecutor(
+            dp_group=dp_group,
+            p2p_managers={},
+            my_rank=0,
+            tensor_buffer=TensorBuffer(),
+        )
+        self.assertEqual(executor.dp_degree, 2)
+        self.assertIsNotNone(executor.p2p_managers)
+
+
 if __name__ == "__main__":
     absltest.main()
