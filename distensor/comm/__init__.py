@@ -3,6 +3,10 @@
 Provides transport abstractions, gRPC clients, P2P networking, and security handling.
 """
 
+from distensor.comm.connection_factory import (
+    P2PConnectionFactory,
+    PeerEndpoint,
+)
 from distensor.comm.converters import (
     SyncEvent,
     SyncEventType,
@@ -104,10 +108,12 @@ __all__ = [
     "MeshClient",
     "P2PAck",
     "P2PClient",
+    "P2PConnectionFactory",
     "P2PConfig",
     "P2PManager",
     "P2PTensorTransfer",
     "PeerConnection",
+    "PeerEndpoint",
     "RetryConfig",
     "STUNResponse",
     "SyncClient",
