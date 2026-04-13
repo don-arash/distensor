@@ -15,9 +15,9 @@ For cloud deployments, configure these environment variables:
    # the transition to the v2 key format.
    export DISTENSOR_API_KEY=dt_u_your_api_key
 
-   # Optional — overrides the default hub endpoint. Production defaults
-   # to api.distensor.dev:443; sandbox defaults to localhost:50051.
-   export DISTENSOR_HUB_ENDPOINT=api.distensor.dev:443
+   # Optional — overrides the default hub endpoint.
+   # Sandbox defaults to localhost:50051.
+   export DISTENSOR_HUB_ENDPOINT=<your-hub-server>:50051
 
 Local Development
 -----------------
@@ -67,9 +67,8 @@ For production deployments:
    # Authentication
    export DISTENSOR_API_KEY=dt_u_your_prod_key
 
-   # Endpoints — production default is api.distensor.dev:443, override
-   # only if you need to point at a self-hosted hub.
-   export DISTENSOR_HUB_ENDPOINT=api.distensor.dev:443
+   # Endpoints — set to your hub server address.
+   export DISTENSOR_HUB_ENDPOINT=<your-hub-server>:50051
 
 See Also
 --------

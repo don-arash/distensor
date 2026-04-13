@@ -53,13 +53,13 @@ The package is served from the disTensor cloud API (not PyPI).
 **Trainer SDK** — submit and monitor distributed training jobs:
 
 ```bash
-pip install distensor --extra-index-url https://api.distensor.dev/install/simple/
+pip install distensor --extra-index-url https://<your-api-server>/install/simple/
 ```
 
 **Compute provider** — contribute a Mac to the mesh:
 
 ```bash
-DISTENSOR_API_KEY=dt_p_... curl -fsSL https://api.distensor.dev/install/macos.sh | bash
+DISTENSOR_API_KEY=dt_p_... curl -fsSL https://<your-api-server>/install/macos.sh | bash
 ```
 
 **Development** — editable install from source:

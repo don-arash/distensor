@@ -87,6 +87,10 @@ export default defineConfig({
         changeOrigin: true,
         ws: true,
       },
+      "/install": {
+        target: process.env.VITE_API_TARGET || "http://localhost:8000",
+        changeOrigin: true,
+      },
     },
   },
 });

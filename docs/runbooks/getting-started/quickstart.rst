@@ -10,11 +10,14 @@ The package is served from the disTensor cloud API (not PyPI).
 
 .. code-block:: bash
 
+   # Set your cloud API base URL
+   CLOUD=https://<your-api-server>
+
    # Trainer SDK
-   pip install distensor --extra-index-url https://api.distensor.dev/install/simple/
+   pip install distensor --extra-index-url $CLOUD/install/simple/
 
    # Or with uv
-   uv pip install distensor --extra-index-url https://api.distensor.dev/install/simple/
+   uv pip install distensor --extra-index-url $CLOUD/install/simple/
 
 For compute providers, see :doc:`../providers/install-macos`.
 
@@ -32,7 +35,7 @@ Initialize a Session
    mesh = ds.query_mesh()
    print(f"Available workers: {mesh.available_workers}")
 
-For cloud or cloud modes, provide an API key:
+For cloud mode, provide an API key:
 
 .. code-block:: python
 
@@ -41,14 +44,12 @@ For cloud or cloud modes, provide an API key:
 Environment Variables
 ---------------------
 
-For cloud deployments, configure these environment variables. The hub
-endpoint defaults to ``api.distensor.dev:443`` in cloud mode, so
-you only need to override it if you're pointing at a self-hosted hub:
+For cloud deployments, configure these environment variables:
 
 .. code-block:: bash
 
    export DISTENSOR_API_KEY=dt_u_your_api_key
-   export DISTENSOR_HUB_ENDPOINT=api.distensor.dev:443  # optional override
+   export DISTENSOR_HUB_ENDPOINT=<your-hub-server>:50051
 
 Next Steps
 ----------
