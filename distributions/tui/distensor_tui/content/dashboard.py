@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from textual.app import ComposeResult
+from typing import TYPE_CHECKING
+
 from textual.containers import Horizontal, Vertical
 from textual.widget import Widget
 from textual.widgets import Label, Static
@@ -10,6 +11,9 @@ from textual.widgets import Label, Static
 from distensor_tui.widgets.health_strip import HealthStrip
 from distensor_tui.widgets.metric_card import MetricCard
 from distensor_tui.widgets.work_table import WorkTable
+
+if TYPE_CHECKING:
+    from textual.app import ComposeResult
 
 
 class DashboardContent(Widget):
@@ -42,7 +46,7 @@ class DashboardContent(Widget):
             return
 
         sup = status.get("supervisor", {})
-        node = status.get("node", {})
+        status.get("node", {})
         work = status.get("work", {})
 
         # Header metadata

@@ -16,13 +16,13 @@ class TestAppLayout(IsolatedAsyncioTestCase):
 
     async def test_has_sidebar(self) -> None:
         app = ProviderApp(host_override="http://127.0.0.1:1")
-        async with app.run_test() as pilot:
+        async with app.run_test():
             sidebar = app.query_one(Sidebar)
             self.assertIsNotNone(sidebar)
 
     async def test_has_all_content_panels(self) -> None:
         app = ProviderApp(host_override="http://127.0.0.1:1")
-        async with app.run_test() as pilot:
+        async with app.run_test():
             self.assertEqual(len(app.query(DashboardContent)), 1)
             self.assertEqual(len(app.query(HealthContent)), 1)
             self.assertEqual(len(app.query(LogsContent)), 1)
@@ -30,7 +30,7 @@ class TestAppLayout(IsolatedAsyncioTestCase):
 
     async def test_dashboard_is_default(self) -> None:
         app = ProviderApp(host_override="http://127.0.0.1:1")
-        async with app.run_test() as pilot:
+        async with app.run_test():
             switcher = app.query_one("#content-switcher")
             self.assertEqual(switcher.current, "panel-dashboard")
 

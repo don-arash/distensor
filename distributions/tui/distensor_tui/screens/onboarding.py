@@ -11,16 +11,17 @@ Sequence:
 from __future__ import annotations
 
 import asyncio
-import subprocess
 import shutil
-
-from textual import on, work
-from textual.app import ComposeResult
-from textual.containers import Center, Vertical
-from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, LoadingIndicator, Static
+from typing import TYPE_CHECKING
 
 import httpx
+from textual import on, work
+from textual.containers import Center, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Input, Label, Static
+
+if TYPE_CHECKING:
+    from textual.app import ComposeResult
 
 
 class OnboardingModal(ModalScreen[bool]):

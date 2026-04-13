@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from textual.app import ComposeResult
+from typing import TYPE_CHECKING
+
 from textual.containers import Horizontal, Vertical
 from textual.widget import Widget
 from textual.widgets import Label, Static
+
+if TYPE_CHECKING:
+    from textual.app import ComposeResult
 
 
 def _setting_line(label: str, value: str, dim: bool = False) -> str:

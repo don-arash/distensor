@@ -7,6 +7,7 @@ are always visible; content panels swap based on navigation.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
@@ -40,7 +41,7 @@ class ProviderApp(App):
     SUB_TITLE = "provider node"
     CSS_PATH = CSS_PATH
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[tuple[str, str, str]]] = [
         ("d", "switch_panel('dashboard')", "Dashboard"),
         ("h", "switch_panel('health')", "Health"),
         ("l", "switch_panel('logs')", "Logs"),

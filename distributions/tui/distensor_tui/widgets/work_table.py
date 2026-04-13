@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from textual.widgets import Static
 
-
 HEADER = (
     "[bold #3f3f46]"
     f"{'JOB':<16s} {'STAGE':<8s} {'RANK':<16s} {'STATUS':<10s}"

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from unittest import IsolatedAsyncioTestCase
 
-from textual.app import App, ComposeResult
-
 from distensor_tui.content.dashboard import DashboardContent
 from distensor_tui.content.health import HealthContent
 from distensor_tui.content.logs import LogsContent
 from distensor_tui.content.settings import SettingsContent
+from textual.app import App, ComposeResult
 
 
 class DashboardTestApp(App):
@@ -21,14 +20,14 @@ class TestDashboardContent(IsolatedAsyncioTestCase):
 
     async def test_renders_metric_cards(self) -> None:
         app = DashboardTestApp()
-        async with app.run_test() as pilot:
+        async with app.run_test():
             from distensor_tui.widgets.metric_card import MetricCard
             cards = app.query(MetricCard)
             self.assertEqual(len(cards), 3)
 
     async def test_update_from_status(self) -> None:
         app = DashboardTestApp()
-        async with app.run_test() as pilot:
+        async with app.run_test():
             content = app.query_one(DashboardContent)
             content.update_from_status(
                 status={
@@ -58,7 +57,7 @@ class TestHealthContent(IsolatedAsyncioTestCase):
 
     async def test_update_from_health(self) -> None:
         app = HealthTestApp()
-        async with app.run_test() as pilot:
+        async with app.run_test():
             content = app.query_one(HealthContent)
             content.update_from_health({
                 "checks": [
@@ -77,7 +76,7 @@ class TestLogsContent(IsolatedAsyncioTestCase):
 
     async def test_update_from_logs(self) -> None:
         app = LogsTestApp()
-        async with app.run_test() as pilot:
+        async with app.run_test():
             content = app.query_one(LogsContent)
             content.update_from_logs({"lines": ["14:22:01 INFO hello"]})
 
@@ -91,7 +90,7 @@ class TestSettingsContent(IsolatedAsyncioTestCase):
 
     async def test_update_from_config(self) -> None:
         app = SettingsTestApp()
-        async with app.run_test() as pilot:
+        async with app.run_test():
             content = app.query_one(SettingsContent)
             content.update_from_config(
                 config={"hub_endpoint": "hub:50051", "cloud_api_endpoint": "https://api.dt.com"},
