@@ -63,7 +63,7 @@ class ProviderApp(App):
         self._current = "dashboard"
 
     def compose(self) -> ComposeResult:
-        with Horizontal():
+        with Horizontal(id="app-layout"):
             yield Sidebar()
             with ContentSwitcher(id="content-switcher", initial="panel-dashboard"):
                 yield DashboardContent(id="panel-dashboard")
