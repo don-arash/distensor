@@ -40,7 +40,7 @@ export default function EarningsRoute() {
 
       <div className="card">
         <h2>Payouts</h2>
-        <p style={{ color: "var(--text-dim)", fontSize: 13, lineHeight: 1.7 }}>
+        <p style={{ color: "var(--text-muted)", fontSize: 13, lineHeight: 1.7 }}>
           Provider payout integration is not yet enabled. Usage is recorded as
           an immutable ledger; query via the API at{" "}
           <span className="kbd">/usage/provider</span>.

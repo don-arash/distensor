@@ -99,7 +99,7 @@ export default function RunDetailRoute() {
             <span
               style={{
                 fontSize: 14,
-                color: "var(--text-muted)",
+                color: "var(--text-faint)",
                 fontWeight: 400,
               }}
             >
@@ -164,13 +164,13 @@ export default function RunDetailRoute() {
                 />
                 <XAxis
                   dataKey="step"
-                  stroke="var(--text-muted)"
+                  stroke="var(--text-faint)"
                   fontSize={10}
                   fontFamily="var(--font-mono)"
                   tickLine={false}
                 />
                 <YAxis
-                  stroke="var(--text-muted)"
+                  stroke="var(--text-faint)"
                   fontSize={10}
                   fontFamily="var(--font-mono)"
                   tickLine={false}
@@ -216,7 +216,7 @@ export default function RunDetailRoute() {
                   <td>
                     <span className="kbd">{a.node_id.slice(0, 12)}</span>
                   </td>
-                  <td style={{ color: "var(--text-muted)" }}>
+                  <td style={{ color: "var(--text-faint)" }}>
                     {a.endpoint}
                   </td>
                   <td>{a.role}</td>
@@ -236,7 +236,7 @@ export default function RunDetailRoute() {
       {r.error_message && (
         <div
           className="card"
-          style={{ marginTop: 16, borderColor: "var(--red)" }}
+          style={{ marginTop: 16, borderColor: "var(--status-error)" }}
         >
           <h2>Error</h2>
           <div className="code">{r.error_message}</div>

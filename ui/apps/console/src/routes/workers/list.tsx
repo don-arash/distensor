@@ -48,7 +48,7 @@ export default function WorkersListRoute() {
                     <span className="kbd">{w.compute_backend}</span>
                   </td>
                   <td>{w.gpu_memory_gb.toFixed(1)} GB</td>
-                  <td style={{ color: "var(--text-muted)" }}>{w.region}</td>
+                  <td style={{ color: "var(--text-faint)" }}>{w.region}</td>
                   <td>
                     <span className={`badge ${w.status}`}>{w.status}</span>
                   </td>

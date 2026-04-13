@@ -626,7 +626,7 @@ export default function LandingRoute() {
           <div className="hero-enter" style={{
             fontFamily: "var(--font-mono)",
             fontSize: 11,
-            color: "var(--text-muted)",
+            color: "var(--text-faint)",
             letterSpacing: "0.06em",
             textTransform: "uppercase",
             marginBottom: 24,
@@ -750,7 +750,7 @@ export default function LandingRoute() {
         </h2>
         <p
           style={{
-            color: "var(--text-dim)",
+            color: "var(--text-muted)",
             fontSize: 14,
             maxWidth: 420,
             margin: "0 auto 32px",
@@ -764,7 +764,7 @@ export default function LandingRoute() {
             fontFamily: "var(--font-mono)",
             fontSize: 13,
             fontWeight: 600,
-            color: "var(--void)",
+            color: "var(--bg)",
             background: "var(--accent)",
             padding: "12px 28px",
             borderRadius: 4,
@@ -782,7 +782,7 @@ export default function LandingRoute() {
               fontFamily: "var(--font-mono)",
               fontSize: 13,
               fontWeight: 500,
-              color: "var(--text-dim)",
+              color: "var(--text-muted)",
               border: "1px solid var(--border)",
               padding: "12px 28px",
               borderRadius: 4,

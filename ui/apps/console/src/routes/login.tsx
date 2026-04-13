@@ -88,7 +88,7 @@ export default function LoginRoute() {
             style={{
               fontFamily: "var(--font-mono)",
               fontSize: 11,
-              color: "var(--text-muted)",
+              color: "var(--text-faint)",
             }}
           >
             ← Back
@@ -115,7 +115,7 @@ export default function LoginRoute() {
                 gap: 10,
                 padding: "12px 20px",
                 marginBottom: 20,
-                background: "var(--surface-2)",
+                background: "var(--surface-raised)",
                 border: "1px solid var(--border-bright)",
                 borderRadius: 6,
                 color: "var(--text)",
@@ -126,12 +126,12 @@ export default function LoginRoute() {
                 transition: "border-color 0.15s ease, background 0.15s ease",
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = "var(--text-muted)";
-                e.currentTarget.style.background = "var(--surface-3)";
+                e.currentTarget.style.borderColor = "var(--text-faint)";
+                e.currentTarget.style.background = "var(--surface-overlay)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.borderColor = "var(--border-bright)";
-                e.currentTarget.style.background = "var(--surface-2)";
+                e.currentTarget.style.background = "var(--surface-raised)";
               }}
             >
               <svg width="18" height="18" viewBox="0 0 24 24">
@@ -168,7 +168,7 @@ export default function LoginRoute() {
                 style={{
                   fontFamily: "var(--font-mono)",
                   fontSize: 10,
-                  color: "var(--text-muted)",
+                  color: "var(--text-faint)",
                   textTransform: "uppercase",
                   letterSpacing: "0.1em",
                 }}
@@ -207,7 +207,7 @@ export default function LoginRoute() {
                 style={{
                   fontFamily: "var(--font-mono)",
                   fontSize: 12,
-                  color: "var(--text-muted)",
+                  color: "var(--text-faint)",
                 }}
               >
                 No account?{" "}
@@ -246,7 +246,7 @@ export default function LoginRoute() {
                 gap: 10,
                 padding: "12px 20px",
                 marginBottom: 20,
-                background: "var(--surface-2)",
+                background: "var(--surface-raised)",
                 border: "1px solid var(--border-bright)",
                 borderRadius: 6,
                 color: "var(--text)",
@@ -257,12 +257,12 @@ export default function LoginRoute() {
                 transition: "border-color 0.15s ease, background 0.15s ease",
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = "var(--text-muted)";
-                e.currentTarget.style.background = "var(--surface-3)";
+                e.currentTarget.style.borderColor = "var(--text-faint)";
+                e.currentTarget.style.background = "var(--surface-overlay)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.borderColor = "var(--border-bright)";
-                e.currentTarget.style.background = "var(--surface-2)";
+                e.currentTarget.style.background = "var(--surface-raised)";
               }}
             >
               <svg width="18" height="18" viewBox="0 0 24 24">
@@ -299,7 +299,7 @@ export default function LoginRoute() {
                 style={{
                   fontFamily: "var(--font-mono)",
                   fontSize: 10,
-                  color: "var(--text-muted)",
+                  color: "var(--text-faint)",
                   textTransform: "uppercase",
                   letterSpacing: "0.1em",
                 }}
@@ -344,7 +344,7 @@ export default function LoginRoute() {
                 style={{
                   background: "none",
                   border: "none",
-                  color: "var(--text-muted)",
+                  color: "var(--text-faint)",
                   fontFamily: "var(--font-mono)",
                   fontSize: 12,
                   padding: 0,
@@ -376,7 +376,7 @@ export default function LoginRoute() {
               >
                 <span
                   style={{
-                    fontFamily: "var(--font-display)",
+                    fontFamily: "var(--font-body)",
                     fontSize: 15,
                     fontWeight: 600,
                     color: "var(--text)",
@@ -388,7 +388,7 @@ export default function LoginRoute() {
                   style={{
                     fontFamily: "var(--font-mono)",
                     fontSize: 11,
-                    color: "var(--text-muted)",
+                    color: "var(--text-faint)",
                   }}
                 >
                   Submit runs, define parallelism, monitor loss curves
@@ -408,7 +408,7 @@ export default function LoginRoute() {
               >
                 <span
                   style={{
-                    fontFamily: "var(--font-display)",
+                    fontFamily: "var(--font-body)",
                     fontSize: 15,
                     fontWeight: 600,
                     color: "var(--text)",
@@ -420,7 +420,7 @@ export default function LoginRoute() {
                   style={{
                     fontFamily: "var(--font-mono)",
                     fontSize: 11,
-                    color: "var(--text-muted)",
+                    color: "var(--text-faint)",
                   }}
                 >
                   Contribute GPUs, earn per compute-hour, track your fleet
@@ -442,7 +442,7 @@ export default function LoginRoute() {
                 style={{
                   background: "none",
                   border: "none",
-                  color: "var(--text-muted)",
+                  color: "var(--text-faint)",
                   fontFamily: "var(--font-mono)",
                   fontSize: 12,
                   padding: 0,
@@ -461,7 +461,7 @@ export default function LoginRoute() {
             <h2 style={{ marginTop: 8 }}>Save your API key</h2>
             <p
               style={{
-                color: "var(--text-dim)",
+                color: "var(--text-muted)",
                 fontSize: 12,
                 lineHeight: 1.7,
               }}

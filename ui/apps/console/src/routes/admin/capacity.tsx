@@ -29,7 +29,7 @@ export default function AdminCapacityRoute() {
           style={{
             fontFamily: "var(--font-mono)",
             fontSize: 11,
-            color: "var(--text-muted)",
+            color: "var(--text-faint)",
           }}
         >
           <span className="status-dot live" style={{ marginRight: 6 }} />

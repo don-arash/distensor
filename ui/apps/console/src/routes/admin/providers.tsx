@@ -54,10 +54,10 @@ export default function AdminProvidersRoute() {
                       style={{
                         color:
                           p.trust_score >= 0.9
-                            ? "var(--green)"
+                            ? "var(--status-success)"
                             : p.trust_score >= 0.7
-                              ? "var(--amber)"
-                              : "var(--red)",
+                              ? "var(--status-warning)"
+                              : "var(--status-error)",
                       }}
                     >
                       {p.trust_score.toFixed(2)}

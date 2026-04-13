@@ -40,7 +40,7 @@ export default function AdminWorkersRoute() {
             fontFamily: "var(--font-mono)",
             fontSize: 10,
             fontWeight: 500,
-            color: "var(--text-muted)",
+            color: "var(--text-faint)",
             textTransform: "uppercase",
             letterSpacing: "0.1em",
           }}
@@ -64,7 +64,7 @@ export default function AdminWorkersRoute() {
             style={{
               fontFamily: "var(--font-mono)",
               fontSize: 11,
-              color: "var(--text-muted)",
+              color: "var(--text-faint)",
               marginLeft: "auto",
             }}
           >
@@ -106,7 +106,7 @@ export default function AdminWorkersRoute() {
                   <td>
                     <span className="kbd">{w.compute_backend}</span>
                   </td>
-                  <td style={{ color: "var(--text-muted)" }}>{w.region}</td>
+                  <td style={{ color: "var(--text-faint)" }}>{w.region}</td>
                   <td>
                     <span className={`badge ${w.status}`}>{w.status}</span>
                   </td>
@@ -115,10 +115,10 @@ export default function AdminWorkersRoute() {
                       style={{
                         color:
                           w.trust_score >= 0.9
-                            ? "var(--green)"
+                            ? "var(--status-success)"
                             : w.trust_score >= 0.7
-                              ? "var(--amber)"
-                              : "var(--red)",
+                              ? "var(--status-warning)"
+                              : "var(--status-error)",
                       }}
                     >
                       {w.trust_score.toFixed(2)}
