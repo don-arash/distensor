@@ -75,7 +75,7 @@ make dev
 `ds.init(mode=...)` picks how your session talks to workers. Every mode
 below uses the **same** user-facing API — the tour on this page works
 unchanged across all of them — so you can iterate in `local` and move to
-`production` without rewriting code.
+`cloud` without rewriting code.
 
 *→ Deep dive: {doc}`architecture/system-design/execution-modes`.*
 
@@ -123,7 +123,7 @@ scale, free, good for getting-started walkthroughs against real
 hardware.
 :::
 
-:::{grid-item-card} `production`
+:::{grid-item-card} `cloud`
 :class-header: sd-font-weight-bold
 
 Full cloud mesh.
@@ -141,7 +141,7 @@ Start in `local`, graduate.
 ^^^
 Develop your sharding in `local`, validate end-to-end in
 `local_workers`, smoke-test in `sandbox`, then flip to
-`production`. Same code, different backend.
+`cloud`. Same code, different backend.
 :::
 
 ::::
@@ -180,7 +180,7 @@ for node in mesh.nodes:
 ```
 
 In `local` mode this returns a fabricated mesh of 8 CUDA workers, each
-with 80 GB. In `sandbox`/`production` it hits the real hub and returns
+with 80 GB. In `sandbox`/`cloud` it hits the real hub and returns
 whatever's actually online. Same call, same return type.
 
 *→ Deep dive: {doc}`architecture/supporting-systems/mesh-profiling`.*
@@ -306,7 +306,7 @@ print(f"Allocated {len(alloc.workers)} workers")
 ```
 
 Call `ds.release_allocation(alloc.run_id)` when you're done — in
-`sandbox` and `production` this releases the lease so other jobs can
+`sandbox` and `cloud` this releases the lease so other jobs can
 use the workers.
 
 *→ Full guide: {doc}`runbooks/job-management/worker-allocation`.*
@@ -314,7 +314,7 @@ use the workers.
 ### 6. Run it
 
 Training only actually executes on modes that have real workers behind
-them — `local_workers`, `sandbox`, or `production`. Flip the mode, keep
+them — `local_workers`, `sandbox`, or `cloud`. Flip the mode, keep
 everything above the same, and hand the `DistributedModel` to a
 `Trainer`:
 
@@ -324,7 +324,7 @@ from distensor.training import Trainer
 from distensor.optim import DistributedOptimizer
 
 ds.reset()
-ds.init(mode="local_workers")   # or "sandbox" / "production"
+ds.init(mode="local_workers")   # or "sandbox" / "cloud"
 
 base_optimizer = torch.optim.Adam(dist_model.parameters(), lr=1e-4)
 optimizer = DistributedOptimizer(

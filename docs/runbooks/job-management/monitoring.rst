@@ -28,7 +28,7 @@ Monitor progress with :class:`distensor.training.LoggingCallback` or
    import distensor as ds
    from distensor.training import Trainer, LoggingCallback
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Use logging callback for automatic progress tracking
    trainer = Trainer(
@@ -95,7 +95,7 @@ Verify shard placement using :class:`distensor.comm.ClientManager`:
    from distensor.comm import ClientConfig, ClientManager
    from distensor.proto import GetTopologyRequest, JobId
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Connect to hub
    manager = ClientManager(
@@ -130,7 +130,7 @@ Use :func:`distensor.get_allocation` to check worker health:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Get allocation status
    allocation = ds.get_allocation(allocation_id)
@@ -152,7 +152,7 @@ Use :func:`distensor.profiling.profile_training` for performance analysis:
    import distensor as ds
    from distensor.profiling import profile_training
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Profile a training run
    profile = profile_training(
@@ -226,7 +226,7 @@ Monitor allocation lease and usage:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Check allocation status
    allocation = ds.get_allocation(allocation_id)
@@ -253,7 +253,7 @@ Use :func:`distensor.query_mesh` for overall mesh status:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    mesh = ds.query_mesh()
 

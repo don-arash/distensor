@@ -32,17 +32,17 @@ Initialize a Session
    mesh = ds.query_mesh()
    print(f"Available workers: {mesh.available_workers}")
 
-For cloud or production modes, provide an API key:
+For cloud or cloud modes, provide an API key:
 
 .. code-block:: python
 
-   ds.init(mode="production", api_key="dt_u_...")
+   ds.init(mode="cloud", api_key="dt_u_...")
 
 Environment Variables
 ---------------------
 
 For cloud deployments, configure these environment variables. The hub
-endpoint defaults to ``api.distensor.dev:443`` in production mode, so
+endpoint defaults to ``api.distensor.dev:443`` in cloud mode, so
 you only need to override it if you're pointing at a self-hosted hub:
 
 .. code-block:: bash

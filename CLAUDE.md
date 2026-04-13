@@ -200,7 +200,7 @@ Cross-platform product for compute providers, separate from the training library
 - **`local_distributed`**: Multi-process, local sockets (integration tests)
 - **`local_workers`**: Multiple workers, in-process simulation
 - **`sandbox`**: Docker environment (end-to-end testing)
-- **`production`**: Full cloud infrastructure
+- **`cloud`**: Full cloud infrastructure
 
 ### Communication Patterns
 
@@ -373,7 +373,7 @@ tp_spec = ShardingSpec({
 import distensor as ds
 
 # Initialize session with execution mode
-ds.init(mode="production", hub_url="hub.distensor.dev:50051")
+ds.init(mode="cloud", api_key="dt_u_...")
 
 # Training code here
 

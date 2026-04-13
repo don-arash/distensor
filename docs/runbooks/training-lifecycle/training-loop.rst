@@ -26,7 +26,7 @@ Key functions and classes used in this guide:
 Authentication
 --------------
 
-disTensor uses API keys for cloud modes (``sandbox`` and ``production``).
+disTensor uses API keys for cloud modes (``sandbox`` and ``cloud``).
 Keys are loaded in this priority order:
 
 1. Explicit ``api_key`` argument to :func:`distensor.init`
@@ -67,7 +67,7 @@ Choose the mode that matches your development stage:
    * - ``sandbox``
      - Cloud infrastructure, limited scale
      - Yes
-   * - ``production``
+   * - ``cloud``
      - Full cloud infrastructure
      - Yes
 
@@ -85,7 +85,7 @@ Basic Cloud Integration
 
    # 1. Initialize with cloud mode and authentication
    #    API key is loaded from env or credentials file if not provided
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # 2. Define your model (standard PyTorch)
    model = YourModel()
@@ -156,7 +156,7 @@ Basic Cloud Integration
 Full Cloud Workflow
 -------------------
 
-For production workloads, use :func:`distensor.query_mesh`,
+For cloud workloads, use :func:`distensor.query_mesh`,
 :func:`distensor.analyze_config_feasibility`, and :func:`distensor.estimate_cost`:
 
 .. code-block:: python
@@ -164,8 +164,8 @@ For production workloads, use :func:`distensor.query_mesh`,
    import distensor as ds
    from distensor.hub.planner import ModelSpecs
 
-   # Initialize with production mode
-   ds.init(mode="production")
+   # Initialize with cloud mode
+   ds.init(mode="cloud")
 
    # Query available mesh resources
    mesh = ds.query_mesh()
@@ -227,7 +227,7 @@ For fine-grained control, use :meth:`distensor.training.Trainer.train_step`:
    import distensor as ds
    from distensor.training import Trainer
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # ... model and allocation setup ...
 

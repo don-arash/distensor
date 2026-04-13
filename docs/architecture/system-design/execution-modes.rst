@@ -1,7 +1,7 @@
 Execution Modes
 ===============
 
-disTensor supports multiple execution modes for development, testing, and production.
+disTensor supports multiple execution modes for development, testing, and cloud.
 
 Mode Overview
 -------------
@@ -29,7 +29,7 @@ Mode Overview
      - Cloud infra, limited scale
      - End-to-end testing
      - Network
-   * - ``production``
+   * - ``cloud``
      - Full cloud infrastructure
      - Production training
      - Network
@@ -139,7 +139,7 @@ Full cloud infrastructure:
    import os
 
    distensor.init(
-       mode="production",
+       mode="cloud",
        hub_endpoint=os.environ["DISTENSOR_HUB_ENDPOINT"],
        api_endpoint=os.environ["DISTENSOR_API_ENDPOINT"],
        api_key=os.environ["DISTENSOR_API_KEY"],

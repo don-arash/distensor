@@ -27,7 +27,7 @@ The :class:`distensor.AllocationConstraints` class defines requirements:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    constraints = ds.AllocationConstraints(
        # Required workers
@@ -92,7 +92,7 @@ Use :func:`distensor.analyze_config_feasibility` before allocating:
    import distensor as ds
    from distensor.hub.planner import ModelSpecs
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    config = ds.ParallelConfig(
        data_parallel=4,
@@ -214,7 +214,7 @@ For automatic cleanup, use the context manager:
    import distensor as ds
    from distensor.training import Trainer
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    constraints = ds.AllocationConstraints(
        worker_count=8,
@@ -244,7 +244,7 @@ List and inspect existing allocations:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # List active allocations
    allocations = ds.list_allocations(status="active")
@@ -264,7 +264,7 @@ Use :func:`distensor.plan_and_allocate` for automatic optimization:
    import distensor as ds
    from distensor.hub.planner import ModelSpecs
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    result = ds.plan_and_allocate(
        model_specs=ModelSpecs(

@@ -23,7 +23,7 @@ _MESH_CACHE_KEY = "mesh_info"
 
 # Default endpoints by mode
 _DEFAULT_SANDBOX_ENDPOINT = "localhost:50051"
-_DEFAULT_PRODUCTION_ENDPOINT = "api.distensor.dev:443"
+_DEFAULT_CLOUD_ENDPOINT = "api.distensor.dev:443"
 
 
 def _resolve_mesh_endpoint(mode: Mode) -> str:
@@ -40,8 +40,8 @@ def _resolve_mesh_endpoint(mode: Mode) -> str:
     """
     if mode == Mode.SANDBOX:
         return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_SANDBOX_ENDPOINT)
-    if mode == Mode.PRODUCTION:
-        return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_PRODUCTION_ENDPOINT)
+    if mode == Mode.CLOUD:
+        return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_CLOUD_ENDPOINT)
     # LOCAL_WORKERS and fallback
     return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_SANDBOX_ENDPOINT)
 

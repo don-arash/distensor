@@ -15,7 +15,7 @@ class Mode(str, Enum):
     LOCAL_DISTRIBUTED = "local_distributed"
     LOCAL_WORKERS = "local_workers"
     SANDBOX = "sandbox"
-    PRODUCTION = "production"
+    CLOUD = "cloud"
 
 
 class ModeBackend(ABC):
@@ -110,21 +110,21 @@ class SandboxBackend(ModeBackend):
         return True
 
 
-class ProductionBackend(ModeBackend):
+class CloudBackend(ModeBackend):
     """Full cloud infrastructure backend."""
 
     def initialize(self, session: "Session") -> None:
-        """Initialize production backend."""
+        """Initialize cloud backend."""
 
     def shutdown(self) -> None:
-        """Clean up production resources."""
+        """Clean up cloud resources."""
 
     def is_cloud(self) -> bool:
-        """Production mode is cloud-based."""
+        """Cloud mode is cloud-based."""
         return True
 
     def requires_api_key(self) -> bool:
-        """Production mode requires API key."""
+        """Cloud mode requires API key."""
         return True
 
 
@@ -135,6 +135,6 @@ def get_backend_for_mode(mode: Mode) -> ModeBackend:
         Mode.LOCAL_DISTRIBUTED: LocalDistributedBackend,
         Mode.LOCAL_WORKERS: LocalWorkersBackend,
         Mode.SANDBOX: SandboxBackend,
-        Mode.PRODUCTION: ProductionBackend,
+        Mode.CLOUD: CloudBackend,
     }
     return backends[mode]()

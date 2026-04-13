@@ -336,7 +336,7 @@ from distensor.core.modes import Mode
 
 # API key is loaded automatically for distributed modes
 session = ds.init(
-    mode=Mode.PRODUCTION,
+    mode=Mode.CLOUD,
     hub_endpoint="api.distensor.dev:443",
     # api_key="..."  # Optional: explicitly provide key
 )

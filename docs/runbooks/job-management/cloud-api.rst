@@ -51,13 +51,13 @@ Use :func:`distensor.init` to start a session:
    import distensor as ds
 
    # Production mode (requires API key)
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Or sandbox mode for testing
    ds.init(mode="sandbox")
 
    # Explicit API key (overrides env/file)
-   ds.init(mode="production", api_key="dt_u_...")
+   ds.init(mode="cloud", api_key="dt_u_...")
 
 Query Available Resources
 -------------------------
@@ -69,7 +69,7 @@ to inspect resources before allocating:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Query the mesh
    mesh = ds.query_mesh()
@@ -97,7 +97,7 @@ Use :func:`distensor.request_allocation` with :class:`distensor.AllocationConstr
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Define parallelism configuration
    config = ds.ParallelConfig(
@@ -174,7 +174,7 @@ Use :func:`distensor.estimate_cost` before allocating:
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    config = ds.ParallelConfig(
        data_parallel=4,
@@ -239,7 +239,7 @@ Complete Example
    from distensor.training import Trainer
 
    # Initialize with cloud authentication
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
    # Define model and parallelism
    model = YourModel()
