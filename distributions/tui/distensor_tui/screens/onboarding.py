@@ -33,23 +33,33 @@ class OnboardingModal(ModalScreen[bool]):
     #onboarding-container {
         width: 64;
         max-height: 80%;
-        border: thick $accent;
-        background: $surface;
+        border: thick #f59e0b;
+        background: #0c0c10;
         padding: 1 2;
     }
     #onboarding-container Label {
         width: 100%;
         margin: 0 0 1 0;
+        color: #e4e4e7;
+    }
+    #onboarding-container #subtitle {
+        color: #71717a;
     }
     #api-key-input {
         width: 100%;
         margin: 0 0 1 0;
+        background: #18181b;
+        border: solid #1e1e2a;
+    }
+    #onboarding-container Button.-primary {
+        background: #f59e0b;
+        color: #0c0c10;
     }
     .error-text {
-        color: red;
+        color: #ef4444;
     }
     .success-text {
-        color: green;
+        color: #22c55e;
     }
     """
 
