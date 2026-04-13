@@ -42,11 +42,15 @@ napoleon_google_docstring = True
 napoleon_numpy_docstring = False
 
 html_theme = "pydata_sphinx_theme"
-html_static_path: list[str] = []
+html_static_path = ["_static"]
+html_css_files = ["custom.css"]
 
 html_theme_options = {
     "navbar_start": ["navbar-logo"],
-    "navbar_end": ["theme-switcher", "search-field"],
+    "navbar_end": ["search-field"],
     "show_prev_next": False,
     "secondary_sidebar_items": ["page-toc"],
+    "pygment_light_style": "monokai",
+    "pygment_dark_style": "monokai",
+    "default_mode": "dark",
 }
