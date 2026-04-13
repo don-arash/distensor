@@ -9,18 +9,13 @@ CSRF. If Redis is unavailable, state validation is skipped in dev mode
 and rejected in staging/prod.
 """
 
-from __future__ import annotations
-
 import secrets
-from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
+from distensor.cloud.api.deps import Config, DBSession, Redis
 from distensor.cloud.services.oauth import OAuthService
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import Config, DBSession, Redis
 
 router = APIRouter()
 

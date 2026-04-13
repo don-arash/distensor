@@ -7,21 +7,15 @@ Worker registration and heartbeats are handled exclusively by the Hub gRPC servi
 The only write operation is DELETE for provider-initiated worker removal.
 """
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
 from fastapi import APIRouter, HTTPException, Query, status
 
+from distensor.cloud.api.deps import Redis, RequireProvider, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     WorkerListResponse,
     WorkerMetricsPoint,
     WorkerMetricsResponse,
     WorkerResponse,
 )
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import Redis, RequireProvider, WorkerRegistrySvc
 
 router = APIRouter()
 

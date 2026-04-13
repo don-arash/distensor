@@ -16,12 +16,16 @@ Dev bootstrap goes through ``scripts/seed_dev_accounts.py``, which talks to
 ``AuthService`` directly and does not depend on these endpoints.
 """
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
 from fastapi import APIRouter, HTTPException, status
 
+from distensor.cloud.api.deps import (
+    Config,
+    CurrentUser,
+    DBSession,
+    Redis,
+    RequireAdmin,
+    RequireUser,
+)
 from distensor.cloud.api.schemas import (
     RegisterProviderRequest,
     RegisterProviderResponse,
@@ -29,16 +33,6 @@ from distensor.cloud.api.schemas import (
     RegisterUserResponse,
 )
 from distensor.cloud.services.onboarding import OnboardingService
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import (
-        Config,
-        CurrentUser,
-        DBSession,
-        Redis,
-        RequireAdmin,
-        RequireUser,
-    )
 
 router = APIRouter()
 

@@ -1,13 +1,11 @@
 """Admin API router."""
 
-from __future__ import annotations
-
 import uuid
-from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
+from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     AdminWorkerListResponse,
     AdminWorkerResponse,
@@ -17,9 +15,6 @@ from distensor.cloud.api.schemas import (
     ProviderResponse,
 )
 from distensor.cloud.db.models import Provider, Worker
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
 
 router = APIRouter()
 

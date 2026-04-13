@@ -1,21 +1,16 @@
 """Usage API router."""
 
-from __future__ import annotations
-
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from distensor.cloud.api.deps import AccountingSvc, RequireProvider, RequireUser, RunSvc
 from distensor.cloud.api.schemas import (
     ProviderUsageResponse,
     UsageEventCreate,
     UsageSummaryResponse,
 )
 from distensor.cloud.services.accounting import DateRange, UsageEvent
-
-if TYPE_CHECKING:
-    from distensor.cloud.api.deps import AccountingSvc, RequireProvider, RequireUser, RunSvc
 
 router = APIRouter()
 
