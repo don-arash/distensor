@@ -7,6 +7,7 @@ import { configureClient } from "@distensor/api-client";
 import App from "./App";
 import { queryClient } from "./lib/queryClient";
 import { useAuth } from "./lib/store";
+import "@distensor/design-tokens/tokens.css";
 import "./styles.css";
 
 // Tell the api-client where the API lives. In dev Vite proxies /api to

@@ -13,6 +13,9 @@ importers:
       '@distensor/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@distensor/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@tanstack/react-query':
         specifier: ^5.51.0
         version: 5.97.0(react@18.3.1)
@@ -56,6 +59,8 @@ importers:
       typescript:
         specifier: ^5.5.0
         version: 5.9.3
+
+  packages/design-tokens: {}
 
 packages:
 
