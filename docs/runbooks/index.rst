@@ -11,6 +11,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    getting-started/quickstart
    getting-started/environment
    getting-started/concepts
+   getting-started/cloud-install-test
 
 .. toctree::
    :maxdepth: 2
