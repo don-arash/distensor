@@ -295,7 +295,7 @@ sandbox-scenario:
 # Unset host-local URLs so docker-compose.yml defaults (postgres:5432,
 # redis:6379) take effect inside the container network.
 SANDBOX_CLOUD_COMPOSE = env -u DATABASE_URL -u REDIS_URL \
-	docker compose -p distensor-cloud -f docker/docker-compose.yml
+	docker compose -p distensor-cloud --project-directory . -f docker/docker-compose.yml
 
 sandbox-cloud-up:
 	$(SANDBOX_CLOUD_COMPOSE) up -d --build
