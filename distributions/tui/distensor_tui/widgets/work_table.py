@@ -5,15 +5,15 @@ from __future__ import annotations
 from textual.widgets import Static
 
 HEADER = (
-    "[bold #3f3f46]"
+    "[bold #555555]"
     f"{'JOB':<16s} {'STAGE':<8s} {'RANK':<16s} {'STATUS':<10s}"
     "[/]"
 )
 
 IDLE_TEXT = (
-    "\n[#3f3f46]        ○\n"
+    "\n[#555555]        ○\n"
     "        waiting for work\n"
-    "    [#27272a]node registered and ready[/][/]"
+    "    [#2e2e33]node registered and ready[/][/]"
 )
 
 
@@ -34,8 +34,8 @@ class WorkTable(Static):
             stage = str(s.get("pp_stage", "?"))
             rank = f"dp={s.get('dp_rank', 0)} tp={s.get('tp_rank', 0)}"
             lines.append(
-                f"[#e4e4e7]{job:<16s}[/] [#71717a]{stage:<8s} {rank:<16s}[/] "
-                f"[#22c55e]● running[/]"
+                f"[#ececec]{job:<16s}[/] [#888888]{stage:<8s} {rank:<16s}[/] "
+                f"[#4ade80]● running[/]"
             )
         return "\n".join(lines)
 

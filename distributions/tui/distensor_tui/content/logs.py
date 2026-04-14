@@ -53,8 +53,8 @@ class LogsContent(Widget):
     def _update_meta(self) -> None:
         viewer = self.query_one("#log-viewer", LogViewer)
         if viewer.follow:
-            badge = "[on rgba(34,197,94,0.15)][#22c55e] ● follow [/][/]"
+            badge = "[on rgba(74,222,128,0.15)][#4ade80] ● follow [/][/]"
         else:
-            badge = "[on rgba(245,158,11,0.15)][#f59e0b] ● paused [/][/]"
+            badge = "[on rgba(251,191,36,0.15)][#fbbf24] ● paused [/][/]"
         meta = self.query_one("#logs-meta", Static)
-        meta.update(f"{badge}  [#3f3f46][f] toggle · [c] clear[/]")
+        meta.update(f"{badge}  [#555555][f] toggle · [c] clear[/]")

@@ -42,7 +42,7 @@ class DashboardContent(Widget):
         meta = self.query_one("#dash-meta", Static)
 
         if status is None:
-            meta.update("[#ef4444]server offline[/]")
+            meta.update("[#f87171]server offline[/]")
             return
 
         sup = status.get("supervisor", {})
@@ -57,10 +57,10 @@ class DashboardContent(Widget):
             hb = metrics.get("heartbeat", {})
             age = hb.get("age_seconds")
             if age is not None:
-                hb_text = f" · heartbeat [#22c55e]{age:.1f}s ago[/]"
+                hb_text = f" · heartbeat [#4ade80]{age:.1f}s ago[/]"
                 if not hb.get("last_ok", False) and hb.get("last_error"):
-                    hb_text = f" · heartbeat [#ef4444]{hb['last_error']}[/]"
-        meta.update(f"uptime [#f59e0b]{h}h{m:02d}m[/]{hb_text}")
+                    hb_text = f" · heartbeat [#f87171]{hb['last_error']}[/]"
+        meta.update(f"uptime [#36b5a0]{h}h{m:02d}m[/]{hb_text}")
 
         # Metrics
         if metrics:

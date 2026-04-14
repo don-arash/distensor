@@ -12,11 +12,11 @@ _LOG_RE = re.compile(
 )
 
 _LEVEL_COLORS = {
-    "INFO": "#6366f1",
-    "WARN": "#f59e0b",
-    "WARNING": "#f59e0b",
-    "ERROR": "#ef4444",
-    "DEBUG": "#3f3f46",
+    "INFO": "#5ce0c8",
+    "WARN": "#fbbf24",
+    "WARNING": "#fbbf24",
+    "ERROR": "#f87171",
+    "DEBUG": "#555555",
 }
 
 
@@ -55,15 +55,15 @@ class LogViewer(Static):
     def _format_line(raw: str) -> str:
         m = _LOG_RE.match(raw.strip())
         if not m:
-            return f"[#71717a]{raw}[/]"
+            return f"[#888888]{raw}[/]"
         _, ts, level, msg = m.groups()
         ts_str = ts or ""
         level_upper = level.upper()
         if level_upper == "WARNING":
             level_upper = "WARN"
-        color = _LEVEL_COLORS.get(level.upper(), "#71717a")
+        color = _LEVEL_COLORS.get(level.upper(), "#888888")
         return (
-            f"[#3f3f46]{ts_str:<9s}[/]"
+            f"[#555555]{ts_str:<9s}[/]"
             f"[bold {color}]{level_upper:<6s}[/]"
-            f"[#a1a1aa]{msg}[/]"
+            f"[#b0b0b0]{msg}[/]"
         )

@@ -96,7 +96,7 @@ class Sidebar(Widget):
         memory: str = "",
     ) -> None:
         """Update the connection status display."""
-        dot = "[#22c55e]●[/]" if connected else "[#ef4444]●[/]"
+        dot = "[#4ade80]●[/]" if connected else "[#f87171]●[/]"
         label = "connected" if connected else "disconnected"
         detail = node_id
         if backend != "—":
@@ -104,4 +104,4 @@ class Sidebar(Widget):
         if memory:
             detail += f" · {memory}"
         conn = self.query_one("#conn-status", Static)
-        conn.update(f" {dot} {label}\n [#3f3f46]{detail}[/]")
+        conn.update(f" {dot} {label}\n [#555555]{detail}[/]")

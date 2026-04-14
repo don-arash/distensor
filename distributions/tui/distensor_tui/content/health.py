@@ -35,7 +35,7 @@ class HealthContent(Widget):
 
         if data is None:
             meta.update("")
-            grid.update("[#ef4444]Server unreachable[/]")
+            grid.update("[#f87171]Server unreachable[/]")
             return
 
         checks = data.get("checks", [])
@@ -52,7 +52,7 @@ class HealthContent(Widget):
             str(len(checks)), unit="", detail=""
         )
 
-        meta.update(f"[#52525b]{len(checks)} checks[/]")
+        meta.update(f"[#555555]{len(checks)} checks[/]")
 
         lines = []
         for check in checks:
@@ -60,11 +60,11 @@ class HealthContent(Widget):
             name = check.get("name", "?")
             detail = check.get("detail", "")
             if ok:
-                icon = "[#22c55e]✓[/]"
-                line = f" {icon}  [#e4e4e7]{name:<20s}[/] [#52525b]{detail}[/]"
+                icon = "[#4ade80]✓[/]"
+                line = f" {icon}  [#ececec]{name:<20s}[/] [#555555]{detail}[/]"
             else:
-                icon = "[#ef4444]✗[/]"
-                line = f" {icon}  [#ef4444]{name:<20s}[/] [#ef4444]{detail}[/]"
+                icon = "[#f87171]✗[/]"
+                line = f" {icon}  [#f87171]{name:<20s}[/] [#f87171]{detail}[/]"
             lines.append(line)
 
         grid.update("\n".join(lines) if lines else "No checks returned.")

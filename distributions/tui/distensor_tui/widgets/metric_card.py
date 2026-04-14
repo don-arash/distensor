@@ -18,19 +18,19 @@ class MetricCard(Static):
         self._detail = ""
 
     def render(self) -> str:
-        lines = [f"[#52525b]{self._label}[/]"]
-        value_line = f"[bold #e4e4e7]{self._big}[/]"
+        lines = [f"[#555555]{self._label}[/]"]
+        value_line = f"[bold #ececec]{self._big}[/]"
         if self._unit:
-            value_line += f" [#52525b]{self._unit}[/]"
+            value_line += f" [#555555]{self._unit}[/]"
         lines.append(value_line)
         if self._bar_pct is not None:
             bar_w = 18
             filled = max(0, min(bar_w, round(bar_w * self._bar_pct / 100)))
             empty = bar_w - filled
-            color = "#f59e0b" if self._bar_color == "amber" else "#6366f1"
-            lines.append(f"[{color}]{'━' * filled}[/][#1e1e2a]{'━' * empty}[/]")
+            color = "#36b5a0" if self._bar_color == "amber" else "#5ce0c8"
+            lines.append(f"[{color}]{'━' * filled}[/][#242428]{'━' * empty}[/]")
         if self._detail:
-            lines.append(f"[#52525b]{self._detail}[/]")
+            lines.append(f"[#555555]{self._detail}[/]")
         return "\n".join(lines)
 
     def update_value(

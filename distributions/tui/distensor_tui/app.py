@@ -6,6 +6,7 @@ are always visible; content panels swap based on navigation.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import ClassVar
 
@@ -21,6 +22,10 @@ from distensor_tui.content.settings import SettingsContent
 from distensor_tui.screens.onboarding import OnboardingModal
 from distensor_tui.widgets.sidebar import NavItem, Sidebar
 
+logger = logging.getLogger(__name__)
+
+DISTENSOR_DIR = Path.home() / ".distensor"
+CONFIG_FILE = DISTENSOR_DIR / "config.toml"
 CSS_PATH = Path(__file__).parent / "styles.tcss"
 
 POLL_INTERVAL = 0.5
@@ -80,19 +85,38 @@ class ProviderApp(App):
     def _build_footer(self) -> Static:
         parts = []
         for key, label in FOOTER_KEYS:
-            parts.append(f"[bold #71717a on #1e1e2a] {key} [/] [#3f3f46]{label}[/]")
+            parts.append(f"[bold #888888 on #242428] {key} [/] [#555555]{label}[/]")
         return Static("  ".join(parts), id="app-footer")
 
     async def on_mount(self) -> None:
         needs_onboarding = not self._client.available
         if needs_onboarding:
-            cloud_api = ""
-            config = await self._client.get_config()
-            if config:
-                cloud_api = config.get("cloud_api_endpoint", "")
+            cloud_api = self._read_cloud_api()
             self.push_screen(OnboardingModal(cloud_api=cloud_api), self._on_onboarding_done)
         else:
             self.set_interval(POLL_INTERVAL, self._poll)
+
+    @staticmethod
+    def _read_cloud_api() -> str:
+        """Read cloud_api_endpoint from config.toml directly.
+
+        Used during onboarding when the server isn't running yet and
+        the status endpoint is unavailable.
+        """
+        if not CONFIG_FILE.exists():
+            return ""
+        try:
+            try:
+                import tomllib
+            except ModuleNotFoundError:
+                import tomli as tomllib  # type: ignore[no-redef]
+            with CONFIG_FILE.open("rb") as f:
+                data = tomllib.load(f)
+            server = data.get("server", data)
+            return server.get("cloud_api_endpoint", "")
+        except Exception:
+            logger.debug("Failed to read config.toml for cloud_api", exc_info=True)
+            return ""
 
     def _on_onboarding_done(self, success: bool) -> None:
         if success:
@@ -151,7 +175,7 @@ class ProviderApp(App):
             keys.insert(-1, ("c", "clear"))
         parts = []
         for key, label in keys:
-            parts.append(f"[bold #71717a on #1e1e2a] {key} [/] [#3f3f46]{label}[/]")
+            parts.append(f"[bold #888888 on #242428] {key} [/] [#555555]{label}[/]")
         self.query_one("#app-footer", Static).update("  ".join(parts))
 
     async def _poll(self) -> None:

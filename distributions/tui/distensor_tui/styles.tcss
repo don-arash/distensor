@@ -1,7 +1,25 @@
-/* disTensor TUI — Warm Operator theme */
+/* disTensor TUI — mirrors ui/packages/design-tokens/tokens.css
+ *
+ * Palette (kept literal; Textual CSS has no custom-property support):
+ *   --bg               #0e0e11   gray-950
+ *   --surface          #131316   gray-900
+ *   --surface-raised   #1b1b1f   gray-800
+ *   --border           #242428   gray-700
+ *   --border-bright    #2e2e33   gray-600
+ *   --text-heading     #ececec   gray-100
+ *   --text             #d4d4d4   gray-200
+ *   --text-muted       #b0b0b0   gray-300
+ *                      #888888   gray-400
+ *   --text-faint       #555555   gray-500
+ *   --accent           #36b5a0   teal-500  (brand, active states, primary)
+ *   --accent-bright    #5ce0c8   teal-400  (links, hover, pulses)
+ *   --status-success   #4ade80   green-400
+ *   --status-warning   #fbbf24   amber-400 (log WARN, paused)
+ *   --status-error     #f87171   red-400
+ */
 
 Screen {
-    background: #0c0c10;
+    background: #0e0e11;
 }
 
 /* ── Layout ─────────────────────────────────────────── */
@@ -24,51 +42,51 @@ Sidebar {
 #sidebar {
     width: 100%;
     height: 100%;
-    border-right: solid #1e1e2a;
-    background: #0c0c10;
+    border-right: solid #242428;
+    background: #0e0e11;
     padding: 1 1 0 1;
 }
 
 #logo {
-    color: #f59e0b;
+    color: #36b5a0;
     margin: 0 0 0 0;
 }
 
 #logo-name {
-    color: #e4e4e7;
+    color: #ececec;
     text-style: bold;
     margin: 0 0 0 0;
 }
 
 #logo-sub {
-    color: #3f3f46;
+    color: #555555;
     margin: 0 0 1 0;
 }
 
 .nav-item {
     padding: 0 1;
     height: 1;
-    color: #71717a;
+    color: #888888;
 }
 
 .nav-item:focus {
-    color: #e4e4e7;
-    background: #1e1e2a;
+    color: #ececec;
+    background: #242428;
 }
 
 .nav-item.--active {
-    color: #f59e0b;
-    background: rgba(245, 158, 11, 0.08);
+    color: #36b5a0;
+    background: rgba(54, 181, 160, 0.08);
     text-style: bold;
 }
 
 .nav-item.--active:focus {
-    color: #f59e0b;
-    background: rgba(245, 158, 11, 0.15);
+    color: #36b5a0;
+    background: rgba(54, 181, 160, 0.15);
 }
 
 .nav-key {
-    color: #3f3f46;
+    color: #555555;
     dock: right;
 }
 
@@ -76,20 +94,20 @@ Sidebar {
     margin: 1 0 0 0;
     dock: bottom;
     height: 3;
-    border-top: solid #1e1e2a;
+    border-top: solid #242428;
     padding: 1 1 0 1;
 }
 
 .conn-dot-on {
-    color: #22c55e;
+    color: #4ade80;
 }
 
 .conn-dot-off {
-    color: #ef4444;
+    color: #f87171;
 }
 
 .conn-detail {
-    color: #3f3f46;
+    color: #555555;
 }
 
 /* ── Main content area ──────────────────────────────── */
@@ -101,16 +119,16 @@ Sidebar {
 .content-header {
     height: 3;
     padding: 1 1 0 1;
-    border-bottom: solid #1e1e2a;
+    border-bottom: solid #242428;
 }
 
 .content-title {
     text-style: bold;
-    color: #e4e4e7;
+    color: #ececec;
 }
 
 .content-meta {
-    color: #52525b;
+    color: #555555;
     dock: right;
 }
 
@@ -123,84 +141,84 @@ Sidebar {
 
 MetricCard {
     height: 5;
-    border: solid #1e1e2a;
+    border: solid #242428;
     padding: 0 1;
     margin: 0 1 0 0;
     width: 1fr;
 }
 
 .mc-label {
-    color: #52525b;
+    color: #555555;
     text-style: bold;
 }
 
 .mc-value {
-    color: #e4e4e7;
+    color: #ececec;
     text-style: bold;
 }
 
 .mc-unit {
-    color: #52525b;
+    color: #555555;
 }
 
 .mc-detail {
-    color: #52525b;
+    color: #555555;
 }
 
 ProgressBar Bar {
-    color: #f59e0b;
-    background: #1e1e2a;
+    color: #36b5a0;
+    background: #242428;
 }
 
 ProgressBar.-indigo Bar {
-    color: #6366f1;
+    color: #5ce0c8;
 }
 
 /* ── Panels (work table, health grid, settings groups) ── */
 
 .panel {
-    border: solid #1e1e2a;
+    border: solid #242428;
     margin: 1 1 0 1;
     padding: 1;
 }
 
 .panel-header {
-    color: #52525b;
+    color: #555555;
     text-style: bold;
     margin: 0 0 1 0;
 }
 
 /* Table styling */
 .tbl-head {
-    color: #3f3f46;
+    color: #555555;
     text-style: bold;
     height: 1;
 }
 
 .tbl-row {
     height: 1;
-    border-bottom: solid #16161e;
+    border-bottom: solid #242428;
 }
 
 .col-name {
-    color: #e4e4e7;
+    color: #ececec;
 }
 
 .col-dim {
-    color: #71717a;
+    color: #888888;
 }
 
 .col-ok {
-    color: #22c55e;
+    color: #4ade80;
 }
 
 .col-err {
-    color: #ef4444;
+    color: #f87171;
 }
 
 /* Idle state */
 .idle-message {
-    color: #3f3f46;
+    color: #555555;
     text-align: center;
     padding: 2 0;
 }
@@ -222,23 +240,23 @@ ProgressBar.-indigo Bar {
 }
 
 .health-item.--fail {
-    color: #ef4444;
+    color: #f87171;
 }
 
 .health-pass {
-    color: #22c55e;
+    color: #4ade80;
 }
 
 .health-fail {
-    color: #ef4444;
+    color: #f87171;
 }
 
 .health-name {
-    color: #e4e4e7;
+    color: #ececec;
 }
 
 .health-detail {
-    color: #52525b;
+    color: #555555;
     dock: right;
 }
 
@@ -259,40 +277,40 @@ ProgressBar.-indigo Bar {
 }
 
 .log-ts {
-    color: #3f3f46;
+    color: #555555;
 }
 
 .log-info {
-    color: #6366f1;
+    color: #5ce0c8;
     text-style: bold;
 }
 
 .log-warn {
-    color: #f59e0b;
+    color: #fbbf24;
     text-style: bold;
 }
 
 .log-error {
-    color: #ef4444;
+    color: #f87171;
     text-style: bold;
 }
 
 .log-debug {
-    color: #3f3f46;
+    color: #555555;
 }
 
 .log-msg {
-    color: #a1a1aa;
+    color: #b0b0b0;
 }
 
 .log-mode-follow {
-    background: rgba(34, 197, 94, 0.15);
-    color: #22c55e;
+    background: rgba(74, 222, 128, 0.15);
+    color: #4ade80;
 }
 
 .log-mode-paused {
-    background: rgba(245, 158, 11, 0.15);
-    color: #f59e0b;
+    background: rgba(251, 191, 36, 0.15);
+    color: #fbbf24;
 }
 
 /* ── Settings ────────────────────────────────────────── */
@@ -300,30 +318,30 @@ ProgressBar.-indigo Bar {
 .setting-row {
     height: 1;
     padding: 0 1;
-    border-bottom: solid #16161e;
+    border-bottom: solid #242428;
 }
 
 .setting-label {
-    color: #52525b;
+    color: #555555;
     width: 22;
 }
 
 .setting-value {
-    color: #e4e4e7;
+    color: #ececec;
 }
 
 .setting-value.--dim {
-    color: #52525b;
+    color: #555555;
 }
 
 .badge-ok {
-    background: rgba(34, 197, 94, 0.1);
-    color: #22c55e;
+    background: rgba(74, 222, 128, 0.1);
+    color: #4ade80;
 }
 
 .badge-err {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+    background: rgba(248, 113, 113, 0.1);
+    color: #f87171;
 }
 
 /* ── Footer ──────────────────────────────────────────── */
@@ -331,53 +349,100 @@ ProgressBar.-indigo Bar {
 #app-footer {
     dock: bottom;
     height: 1;
-    background: #0a0a0e;
-    border-top: solid #1e1e2a;
+    background: #0e0e11;
+    border-top: solid #242428;
     padding: 0 1;
-    color: #3f3f46;
+    color: #555555;
 }
 
 .footer-key {
-    color: #71717a;
-    background: #1e1e2a;
+    color: #888888;
+    background: #242428;
     text-style: bold;
 }
 
 /* ── Onboarding ──────────────────────────────────────── */
 
 #onboarding-container {
-    width: 64;
-    max-height: 80%;
-    border: thick #f59e0b;
-    background: #0c0c10;
+    width: 68;
+    max-height: 85%;
+    border: thick #36b5a0;
+    background: #0e0e11;
     padding: 1 2;
 }
 
+/* Step containers — hidden by default, shown via display toggle */
+#step-welcome,
+#step-key,
+#step-connecting {
+    width: 100%;
+    height: auto;
+}
+
+/* Labels */
 #onboarding-container Label {
     width: 100%;
     margin: 0 0 1 0;
+    color: #ececec;
 }
 
+#ob-title,
+#ob-key-title,
+#ob-conn-title {
+    text-style: bold;
+    color: #ececec;
+    margin: 0 0 1 0;
+}
+
+#ob-intro {
+    color: #b0b0b0;
+    margin: 0 0 1 0;
+}
+
+#ob-steps-preview {
+    color: #b0b0b0;
+    margin: 0 0 1 0;
+}
+
+#ob-key-instructions {
+    color: #b0b0b0;
+    margin: 0 0 1 0;
+}
+
+#ob-signup-hint {
+    margin: 0 0 1 0;
+}
+
+/* Input */
 #onboarding-container Input {
     width: 100%;
     margin: 0 0 1 0;
-    background: #18181b;
-    border: solid #1e1e2a;
+    background: #131316;
+    border: solid #242428;
 }
 
+/* Feedback / progress */
+#ob-feedback {
+    width: 100%;
+    height: auto;
+    min-height: 1;
+    margin: 0 0 1 0;
+}
+
+#ob-progress {
+    width: 100%;
+    height: auto;
+    min-height: 4;
+    margin: 0 0 1 0;
+    color: #ececec;
+}
+
+/* Buttons */
 #onboarding-container Button {
     margin: 0 1;
 }
 
-#onboarding-container .--primary {
-    background: #f59e0b;
-    color: #0c0c10;
-}
-
-.error-text {
-    color: #ef4444;
-}
-
-.success-text {
-    color: #22c55e;
+#onboarding-container Button.-primary {
+    background: #36b5a0;
+    color: #0e0e11;
 }

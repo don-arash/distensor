@@ -19,7 +19,7 @@ class HealthStrip(Static):
         for check in self._checks:
             ok = check.get("ok", False)
             name = check.get("name", "?")
-            icon = "[#22c55e]✓[/]" if ok else "[#ef4444]✗[/]"
+            icon = "[#4ade80]✓[/]" if ok else "[#f87171]✗[/]"
             parts.append(f"{icon} {name}")
         return "  ".join(parts)
 
