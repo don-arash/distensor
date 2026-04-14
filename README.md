@@ -18,10 +18,10 @@ The package is served from the disTensor cloud API, not PyPI.
 
 ```bash
 # Trainer SDK
-pip install distensor --extra-index-url https://api.distensor.dev/install/simple/
+pip install distensor --extra-index-url https://api.distensor.com/install/simple/
 
 # Compute provider — macOS Apple Silicon
-DISTENSOR_API_KEY=dt_p_... curl -fsSL https://api.distensor.dev/install/macos.sh | bash
+DISTENSOR_API_KEY=dt_p_... curl -fsSL https://api.distensor.com/install/macos.sh | bash
 
 # Development (editable, from source)
 make dev

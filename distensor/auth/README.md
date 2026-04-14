@@ -152,7 +152,7 @@ if CredentialStore.has_key():
 CredentialStore.delete_key()
 
 # Hub endpoint management
-CredentialStore.save_hub_endpoint("https://api.distensor.dev:443")
+CredentialStore.save_hub_endpoint("https://api.distensor.com:443")
 endpoint = CredentialStore.get_hub_endpoint()
 CredentialStore.delete_hub_endpoint()
 ```
