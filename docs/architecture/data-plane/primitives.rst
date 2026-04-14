@@ -167,34 +167,59 @@ Used for ZeRO gradient partitioning.
 Algorithm Registry
 ------------------
 
-Algorithms are selected based on topology and tensor size:
+Algorithms are constructed by name via per-primitive factories, or
+auto-selected for the current ``NetworkTopology``:
 
 .. code-block:: python
 
-   from distensor.primitives import get_algorithm
-
-   # Auto-select based on context
-   algorithm = get_algorithm(
-       primitive="allreduce",
-       group_size=8,
-       tensor_size_bytes=1024 * 1024 * 100,  # 100MB
-       topology_hint="ring",  # or "tree", "hierarchical"
+   from distensor.primitives import (
+       create_allreduce,
+       get_allreduce,
+       select_allreduce_algorithm,
+       select_optimal_algorithm,
    )
+
+   # Direct construction by name.
+   allreduce = create_allreduce("ring")
+
+   # Retrieve a registered instance.
+   allreduce = get_allreduce("ring")
+
+   # Heuristic selection by group size and tensor size.
+   name = select_allreduce_algorithm(group_size=8, tensor_size_bytes=100 * 1024 * 1024)
+
+   # Topology-aware optimal selection.
+   name = select_optimal_algorithm(primitive="allreduce", topology=network_topology)
+
+Analogous ``create_*`` / ``get_*`` / ``list_*_algorithms`` helpers exist
+for AllGather, ReduceScatter, Scatter, and Broadcast.
 
 Compression
 -----------
 
-Optional compression for bandwidth reduction:
+Gradient compression is exposed through ``Compressor`` implementations
+and the ``CompressedAllReduce`` wrapper:
 
 .. code-block:: python
 
-   from distensor.primitives import CompressionConfig
-
-   config = CompressionConfig(
-       enabled=True,
-       algorithm="lz4",
-       threshold_bytes=1024 * 1024,  # Only compress if > 1MB
+   from distensor.primitives import (
+       CompressedAllReduce,
+       create_allreduce,
+       create_compressed_allreduce,
+       create_compressor,
    )
+
+   # Built-in compressors: "onebit", "topk", "randomk", "quantization".
+   compressor = create_compressor("topk", k=1024)
+
+   # Wrap any AllReduce implementation.
+   compressed = CompressedAllReduce(
+       base=create_allreduce("ring"),
+       compressor=compressor,
+   )
+
+   # Or build the pair in one call.
+   compressed = create_compressed_allreduce(base="ring", compressor="onebit")
 
 Topology Awareness
 ------------------

@@ -1,7 +1,7 @@
-Mesh Profiling
-==============
+Mesh and Profiling
+==================
 
-Mesh analysis, feasibility, and cost estimation.
+Mesh discovery, feasibility, cost estimation, and runtime profiling.
 
 .. seealso::
 
@@ -10,134 +10,172 @@ Mesh analysis, feasibility, and cost estimation.
    - :doc:`/modules/mesh`
    - :doc:`/modules/profiling`
 
-Mesh Module
------------
-
-Analyzes available workers and network topology:
+Overview
+--------
 
 .. mermaid::
 
    flowchart TB
-       subgraph Mesh["Mesh Analysis"]
-           WP[Worker Pool]
-           MD["MeshDiscovery<br/>Available workers, capabilities"]
-           FA["FeasibilityAnalyzer<br/>Can we run this config?"]
-           CE["CostEstimator<br/>Expected time, cost"]
-           
-           WP --> MD
-           MD --> FA
-           FA --> CE
+       subgraph Mesh["distensor.mesh"]
+           QM["query_mesh() -> MeshInfo"]
+           CA["check_availability() -> Availability"]
+           PM["profile_model() -> ModelProfile"]
+           AF["analyze_config_feasibility() -> FeasibilityReport"]
+           EC["estimate_cost() -> CostEstimate"]
+           PP["plan_parallelism() / plan_and_allocate()"]
+           QM --> CA --> AF --> EC
+           PM --> AF
+           PM --> EC
        end
-       
+
+       subgraph Prof["distensor.profiling"]
+           PT["profile_training() -> ProfileResult"]
+           AB["analyze_bottleneck() -> BottleneckAnalysis"]
+           GR["generate_recommendations() -> list[Recommendation]"]
+           AR["apply_recommendations()"]
+           PT --> AB --> GR --> AR
+       end
+
        style Mesh fill:#e3f2fd
+       style Prof fill:#e8f5e9
+
+Mesh Discovery
+--------------
+
+``distensor.mesh`` queries the hub for live worker state. Results are
+cached with a short TTL.
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.init(mode="sandbox", api_key="...")
+   mesh = ds.query_mesh()             # MeshInfo
+   print(mesh.available_workers, mesh.gpu_breakdown, mesh.region_breakdown)
+
+   avail = ds.check_availability(config)  # Availability (real-time, no cache)
+
+For scaled allocation against large meshes use ``plan_parallelism`` or the
+combined ``plan_and_allocate``:
+
+.. code-block:: python
+
+   from distensor.hub.planner import ModelSpecs
+
+   alloc = ds.plan_and_allocate(
+       run_id="job-123",
+       model_specs=ModelSpecs(num_params=7_000_000_000, dtype="bf16",
+                              optimizer_strategy="zero3"),
+       target_global_batch=128,
+       compute_backends=["cuda"],
+   )
+
+Model Profiling
+---------------
+
+Static profiler - works on CPU and on meta-device models:
+
+.. code-block:: python
+
+   import distensor as ds
+   profile = ds.profile_model(model)  # ModelProfile
+
+   print(profile.total_params, profile.trainable_params)
+   print(profile.param_memory_bytes, profile.estimated_flops_per_sample)
+   for name, layer in profile.layer_breakdown.items():
+       print(name, layer.layer_type, layer.params, layer.memory_bytes)
+
+   from distensor.mesh import estimate_training_memory
+   mem = estimate_training_memory(profile, batch_size=32, optimizer="adam")
+   # {"parameters", "gradients", "optimizer_state", "activations", "total"}
 
 Feasibility Analysis
 --------------------
 
-Check if a parallel config can run on available workers:
+Check whether a ``ParallelConfig`` fits the current mesh and memory budget:
 
 .. code-block:: python
 
-   from distensor.mesh import analyze_feasibility
+   from distensor.core import ParallelConfig
 
-   result = analyze_feasibility(
-       parallel_config=config,
-       model_info=model_info,
-       available_workers=workers,
+   report = ds.analyze_config_feasibility(
+       model_profile=profile,
+       parallel_config=ParallelConfig(data_parallel=4, pipeline_parallel=2),
+       stage_mapping=None,                   # optional {stage_idx: [layer_names]}
+       available_gpu_memory_gb=40.0,
    )
 
-   if result.feasible:
-       print(f"Can run with {result.worker_assignment}")
+   if report.feasible:
+       print(report.estimated_throughput, report.estimated_cost_per_hour)
    else:
-       print(f"Cannot run: {result.reason}")
-       print(f"Suggestions: {result.suggestions}")
+       print(report.issues, report.warnings)
 
-**Checks**:
-
-- Sufficient worker count (dp × tp × pp)
-- GPU memory per shard
-- Network topology (TP workers should be co-located)
+Checks performed: worker count vs. ``ParallelConfig.total_workers``,
+per-stage memory vs. ``available_gpu_memory_gb``, TP-degree sanity (>8
+warns), and PP degree vs. number of layers.
 
 Cost Estimation
 ---------------
 
-Estimate training time and cost:
+.. code-block:: python
+
+   estimate = ds.estimate_cost(
+       model,                     # nn.Module or ModelProfile
+       parallel_config=config,
+       num_steps=10_000,
+       global_batch_size=128,
+   )
+   print(estimate.total_cost, estimate.duration, estimate.breakdown)
+
+Runtime Profiling
+-----------------
+
+``distensor.profiling`` runs a short live pass on a ``DistributedModel``
+and returns measurements plus an automated bottleneck classification.
 
 .. code-block:: python
 
-   from distensor.mesh import estimate_cost
+   from distensor.profiling import profile_training
 
-   estimate = estimate_cost(
-       parallel_config=config,
-       model_info=model_info,
-       worker_assignment=assignment,
-       total_steps=10000,
+   result = profile_training(
+       model=dist_model,
+       parallel_config=None,        # defaults to model.parallel_config
+       data_loader=loader,          # synthetic data if None
+       num_steps=10,
+       warmup_steps=2,
+       gpu_memory_capacity_gb=80.0,
    )
 
-   print(f"Estimated time: {estimate.total_hours:.1f} hours")
-   print(f"Estimated cost: ${estimate.total_cost:.2f}")
-   print(f"Throughput: {estimate.samples_per_second:.1f} samples/sec")
+``ProfileResult`` exposes per-step timing (``StepTiming``), throughput,
+stage utilization, and the classified bottleneck.
 
-Profiling Module
-----------------
-
-Runtime performance profiling:
+Bottleneck Analysis
+-------------------
 
 .. code-block:: python
 
-   from distensor.profiling import profile_training, ProfileResult
+   from distensor.profiling import analyze_bottleneck, classify_bottleneck
 
-   result = profile_training(trainer, loader, num_steps=100)
-
-**ProfileResult contents**:
-
-- ``samples_per_second``: Training throughput
-- ``avg_step_time_ms``: Average step duration
-- ``forward_pct``, ``backward_pct``: Time breakdown
-- ``tp_sync_avg_ms``: TP AllReduce latency
-- ``stage_results``: Per-stage timing
-
-Bottleneck Detection
---------------------
-
-Identify performance bottlenecks:
-
-.. code-block:: python
-
-   from distensor.profiling import identify_bottlenecks
-
-   bottlenecks = identify_bottlenecks(result)
-
-   for b in bottlenecks:
-       print(f"{b.category}: {b.impact_pct:.1%} impact")
-       print(f"  Recommendation: {b.recommendation}")
-
-**Common bottlenecks**:
-
-- Pipeline bubble (idle stages)
-- TP AllReduce latency
-- Data loading stalls
-- Memory pressure
+   analysis = analyze_bottleneck(result)   # BottleneckAnalysis
+   # analysis.bottleneck_type: BottleneckType (MEMORY, NETWORK, PIPELINE, COMPUTE, ...)
+   # analysis.score, analysis.details
 
 Recommendations
 ---------------
 
-Get optimization suggestions:
-
 .. code-block:: python
 
-   from distensor.profiling import get_recommendations
+   from distensor.profiling import generate_recommendations, apply_recommendations
 
-   recs = get_recommendations(result)
-
+   recs = generate_recommendations(result)     # list[Recommendation]
    for rec in recs:
-       print(f"{rec.title}")
-       print(f"  Current: {rec.current_value}")
-       print(f"  Suggested: {rec.suggested_value}")
+       print(rec.type, rec.description, rec.automatic)
+
+   # Automatically apply safe config changes:
+   new_model = apply_recommendations(dist_model, recs)
 
 See Also
 --------
 
-- :doc:`graph-analysis` - Model analysis
-- :doc:`/runbooks/advanced/profiling` - Profiling guide
-- :doc:`/runbooks/advanced/performance-tuning` - Tuning guide
+- :doc:`graph-analysis` - Static model analysis
+- :doc:`/architecture/optimization/opportunities` - Optimization catalogue

@@ -1,295 +1,281 @@
-Creating and Managing Runs
-==========================
+Cloud HTTP API
+==============
 
-This guide covers the full lifecycle of training runs using the Python API
-with proper cloud authentication.
+Reference for the disTensor Cloud HTTP API served by ``distensor.cloud.api``.
+The API exposes dashboards, SDK integrations, and billing endpoints. It is
+deliberately *not* on the training critical path — worker orchestration goes
+through the Hub gRPC service (``:50051``), while this HTTP API (``:8000``)
+serves reads and write-back metadata on top of the shared Postgres/Redis
+stores.
 
-API Reference
--------------
-
-Key functions and classes used in this guide:
-
-- :func:`distensor.init` - Initialize session with mode and credentials
-- :func:`distensor.query_mesh` - Query available mesh resources
-- :func:`distensor.check_availability` - Check worker availability
-- :func:`distensor.request_allocation` - Request worker allocation
-- :func:`distensor.release_allocation` - Release allocated workers
-- :func:`distensor.estimate_cost` - Estimate training costs
-- :class:`distensor.ParallelConfig` - Parallelism configuration
-- :class:`distensor.AllocationConstraints` - Allocation requirements
-- :class:`distensor.training.Trainer` - Training orchestrator
-
-Authentication Setup
+Base URL and Routers
 --------------------
 
-API keys are loaded automatically from environment or credentials file:
+The default development base URL is ``http://localhost:8000``. Routers are
+mounted under these prefixes (see ``distensor.cloud.api.main.create_app``):
 
-.. code-block:: bash
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
 
-   # Option 1: Environment variable
-   export DISTENSOR_API_KEY="dt_u_your_api_key_here"
+   * - Prefix
+     - Purpose
+   * - ``/auth``
+     - Account registration, API keys, ``/me`` profile, provider role
+   * - ``/auth`` (OAuth)
+     - Google OAuth sign-in flow
+   * - ``/runs``
+     - Training run lifecycle
+   * - ``/workers``
+     - Provider-scoped worker reads (registration is Hub gRPC only)
+   * - ``/allocations``
+     - Worker allocations for a run
+   * - ``/usage``
+     - Usage events and accounting summaries
+   * - ``/admin``
+     - Admin-only operations
+   * - ``/install``
+     - Installer script and PEP 503 package index
+   * - ``/ws``
+     - WebSocket streams
 
-   # Option 2: Credentials file
-   mkdir -p ~/.distensor
-   echo "dt_u_your_api_key_here" > ~/.distensor/credentials
-   chmod 600 ~/.distensor/credentials
+Authentication
+--------------
 
-For local development with the sandbox:
+All endpoints except OAuth callbacks, ``/install``, and the root/health
+checks require an API key passed via the ``Authorization`` header:
+
+.. code-block:: text
+
+   Authorization: Bearer dt_u_your_api_key_here
+
+Key prefixes encode the owner type: ``dt_u_`` for users (trainers),
+``dt_p_`` for providers, ``dt_a_`` for admins.
+
+For local development, seed dev accounts:
 
 .. code-block:: bash
 
    make sandbox-cloud-up
    make sandbox-cloud-migrate
+   make sandbox-cloud-seed      # prints dev user + provider keys
 
-Initialize Session
+Auth and Account Endpoints
+--------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 35 55
+
+   * - Method
+     - Path
+     - Description
+   * - GET
+     - ``/auth/me``
+     - Return the caller's profile, roles, and scopes
+   * - GET
+     - ``/auth/api-keys``
+     - List API keys owned by the caller (and their linked provider)
+   * - POST
+     - ``/auth/api-keys``
+     - Create a new API key (``owner_type`` is ``user`` or ``provider``)
+   * - DELETE
+     - ``/auth/api-keys/{key_id}``
+     - Revoke an API key
+   * - POST
+     - ``/auth/register``
+     - Register a trainer account. Open in ``dev``; admin-only in
+       ``staging``/``prod``
+   * - POST
+     - ``/auth/providers``
+     - Register a provider account (admin-only)
+   * - POST
+     - ``/auth/add-provider-role``
+     - Attach the provider role to the current user
+
+Run Lifecycle Endpoints
+-----------------------
+
+Runs are owned by the authenticated user. All endpoints require a user
+API key.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 35 55
+
+   * - Method
+     - Path
+     - Description
+   * - POST
+     - ``/runs``
+     - Create a run (body: ``total_steps``, ``parallel_config``, ``storage``,
+       ``metadata``)
+   * - GET
+     - ``/runs``
+     - List runs; filter with ``?status=running`` (repeatable),
+       ``limit``, ``offset``
+   * - GET
+     - ``/runs/{run_id}``
+     - Get run details
+   * - PATCH
+     - ``/runs/{run_id}/progress``
+     - Update ``step`` and optional ``checkpoint_uri``
+   * - PATCH
+     - ``/runs/{run_id}/status``
+     - Update ``status`` and optional ``error_message``
+   * - POST
+     - ``/runs/{run_id}/cancel``
+     - Cancel a run
+   * - GET
+     - ``/runs/{run_id}/metrics``
+     - Latest telemetry metrics for a run
+   * - GET
+     - ``/runs/{run_id}/artifacts``
+     - Checkpoint and log URIs for the run
+
+Create a run:
+
+.. code-block:: bash
+
+   curl -X POST http://localhost:8000/runs \
+     -H "Authorization: Bearer dt_u_..." \
+     -H "Content-Type: application/json" \
+     -d '{
+       "total_steps": 10000,
+       "parallel_config": {
+         "data_parallel": 2,
+         "tensor_parallel": 2,
+         "pipeline_parallel": 2
+       },
+       "metadata": {"project": "llama-7b"}
+     }'
+
+The response is a ``RunResponse`` with ``id``, ``status``, ``current_step``,
+``progress``, ``parallel_config``, and timestamps.
+
+Allocation Endpoints
+--------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 40 50
+
+   * - Method
+     - Path
+     - Description
+   * - POST
+     - ``/allocations``
+     - Request workers for a run
+   * - GET
+     - ``/allocations/run/{run_id}``
+     - List allocations for a run
+   * - POST
+     - ``/allocations/{allocation_id}/claim?worker_id=...``
+     - Worker claims an allocation (internal use)
+   * - POST
+     - ``/allocations/{allocation_id}/activate``
+     - Mark allocation active (internal use)
+   * - POST
+     - ``/allocations/{allocation_id}/release``
+     - Release a single allocation
+   * - POST
+     - ``/allocations/{allocation_id}/extend?duration_seconds=...``
+     - Extend the lease
+   * - POST
+     - ``/allocations/run/{run_id}/release-all``
+     - Release every allocation for a run
+
+Request body for ``POST /allocations``:
+
+.. code-block:: json
+
+   {
+     "run_id": "run_abc123",
+     "worker_count": 8,
+     "compute_backends": ["cuda"],
+     "min_gpu_memory_gb": 40.0,
+     "regions": ["us-west-2"],
+     "min_trust_score": 0.5,
+     "lease_duration_seconds": 3600
+   }
+
+Each item in the response list contains ``id``, ``run_id``, ``worker_id``,
+``node_id``, ``endpoint``, ``p2p_endpoint``, ``status``, ``lease_expires_at``,
+``role``, and ``dp_rank``/``tp_rank``/``pp_rank``.
+
+Worker Endpoints (Provider-Scoped)
+----------------------------------
+
+Worker *registration* and heartbeats are Hub gRPC only
+(``MeshService.RegisterNode``, ``MeshService.HeartbeatNode``). The HTTP
+router exposes only reads plus provider-initiated removal.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 35 55
+
+   * - Method
+     - Path
+     - Description
+   * - GET
+     - ``/workers``
+     - List workers owned by the authenticated provider
+   * - GET
+     - ``/workers/{node_id}``
+     - Worker details (ownership-checked)
+   * - GET
+     - ``/workers/{node_id}/metrics``
+     - Time-series metrics (``?since=<ts>&limit=<n>``, up to 360 points)
+   * - DELETE
+     - ``/workers/{node_id}``
+     - Decommission a worker (mark inactive)
+
+Usage and Accounting
+--------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 35 55
+
+   * - Method
+     - Path
+     - Description
+   * - POST
+     - ``/usage/events``
+     - Record a usage event (internal, worker-signed)
+   * - GET
+     - ``/usage/run/{run_id}``
+     - Usage summary for a run
+   * - GET
+     - ``/usage/run/{run_id}/events``
+     - Raw events for a run (``?event_types=...&limit=...``)
+   * - POST
+     - ``/usage/events/{event_id}/acknowledge``
+     - Trainer acknowledges a usage event
+   * - GET
+     - ``/usage/provider``
+     - Provider usage summary (``?start=<iso>&end=<iso>``, default last 30
+       days). Requires a provider API key.
+
+WebSocket and Install
+---------------------
+
+- ``/ws`` exposes real-time channels used by the console.
+- ``/install/install.sh`` serves the rendered bash installer for the node
+  app; ``/install/simple/`` hosts a PEP 503 package index for wheels.
+
+Python SDK Context
 ------------------
 
-Use :func:`distensor.init` to start a session:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   # Production mode (requires API key)
-   ds.init(mode="cloud")
-
-   # Or sandbox mode for testing
-   ds.init(mode="sandbox")
-
-   # Explicit API key (overrides env/file)
-   ds.init(mode="cloud", api_key="dt_u_...")
-
-Query Available Resources
--------------------------
-
-Use :func:`distensor.query_mesh` and :func:`distensor.check_availability`
-to inspect resources before allocating:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   ds.init(mode="cloud")
-
-   # Query the mesh
-   mesh = ds.query_mesh()
-   print(f"Available workers: {mesh.available_workers}")
-   print(f"Total GPU memory: {mesh.total_gpu_memory_gb:.1f} GB")
-   print(f"GPU types: {mesh.gpu_types}")
-
-   # Check availability for your config
-   config = ds.ParallelConfig(
-       data_parallel=4,
-       tensor_parallel=2,
-       pipeline_parallel=2,
-   )
-
-   availability = ds.check_availability(config)
-   print(f"Can allocate: {availability.can_allocate}")
-   print(f"Wait time estimate: {availability.estimated_wait_seconds}s")
-
-Request Worker Allocation
--------------------------
-
-Use :func:`distensor.request_allocation` with :class:`distensor.AllocationConstraints`:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   ds.init(mode="cloud")
-
-   # Define parallelism configuration
-   config = ds.ParallelConfig(
-       data_parallel=2,
-       tensor_parallel=2,
-       pipeline_parallel=2,
-   )
-
-   # Request allocation with constraints
-   allocation = ds.request_allocation(
-       constraints=ds.AllocationConstraints(
-           worker_count=config.total_workers,
-           min_gpu_memory_gb=40,
-           preferred_gpu_types=["A100", "H100"],
-           max_cost_per_hour=20.0,
-           region="us-west",
-           lease_duration_seconds=3600,
-       ),
-   )
-
-   print(f"Allocation ID: {allocation.allocation_id}")
-   print(f"Job ID: {allocation.job_id}")
-   print(f"Hub endpoint: {allocation.hub_endpoint}")
-
-   # Access allocated workers
-   for worker in allocation.workers:
-       print(f"  {worker.node_id}: {worker.endpoint}")
-       print(f"    GPU: {worker.gpu_type} ({worker.gpu_memory_gb}GB)")
-       print(f"    Position: DP={worker.dp_rank}, TP={worker.tp_rank}, PP={worker.pp_rank}")
-
-The :class:`distensor.AllocationResult` includes:
-
-- ``allocation_id`` - Unique allocation identifier
-- ``job_id`` - Job ID for the training run
-- ``hub_endpoint`` - Hub gRPC endpoint
-- ``topology`` - Pre-built topology assignment
-- ``worker_endpoints`` - Dict of node_id to endpoint mappings
-- ``workers`` - List of :class:`distensor.AllocatedWorker` details
-
-Create Trainer with Allocation
-------------------------------
-
-Use :class:`distensor.training.Trainer` with the allocation:
-
-.. code-block:: python
-
-   from distensor.nn import DistributedModel
-   from distensor.optim import DistributedOptimizer
-   from distensor.training import Trainer
-
-   # ... model setup ...
-
-   trainer = Trainer(
-       model=dist_model,
-       optimizer=dist_optimizer,
-       hub_endpoint=allocation.hub_endpoint,
-       job_id=allocation.job_id,
-       topology=allocation.topology,
-       node_endpoints=allocation.worker_endpoints,
-   )
-
-   # Run training
-   try:
-       result = trainer.run(data_loader, epochs=10)
-   finally:
-       ds.release_allocation(allocation.allocation_id)
-
-Estimate Costs
---------------
-
-Use :func:`distensor.estimate_cost` before allocating:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   ds.init(mode="cloud")
-
-   config = ds.ParallelConfig(
-       data_parallel=4,
-       tensor_parallel=2,
-       pipeline_parallel=2,
-   )
-
-   cost = ds.estimate_cost(
-       parallel_config=config,
-       estimated_hours=4.0,
-   )
-
-   print(f"Total estimated cost: ${cost.total:.2f}")
-   print(f"Cost breakdown:")
-   print(f"  Compute: ${cost.compute:.2f}")
-   print(f"  Network: ${cost.network:.2f}")
-   print(f"  Storage: ${cost.storage:.2f}")
-
-Extend Leases
--------------
-
-Use :func:`distensor.extend_allocation` before lease expires:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   # Extend by 30 minutes
-   ds.extend_allocation(
-       allocation_id=allocation.allocation_id,
-       additional_seconds=1800,
-   )
-
-Release Workers
----------------
-
-Use :func:`distensor.release_allocation` when done:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   # Release allocation (stops billing)
-   ds.release_allocation(allocation.allocation_id)
-
-   # Or use context manager for automatic cleanup
-   with ds.allocate(constraints=constraints) as allocation:
-       trainer = Trainer(...)
-       trainer.run(data_loader, epochs=10)
-   # Automatically released on exit
-
-Complete Example
-----------------
-
-.. code-block:: python
-
-   import distensor as ds
-   import torch
-
-   from distensor.nn import DistributedModel
-   from distensor.optim import DistributedOptimizer
-   from distensor.training import Trainer
-
-   # Initialize with cloud authentication
-   ds.init(mode="cloud")
-
-   # Define model and parallelism
-   model = YourModel()
-   config = ds.ParallelConfig(
-       data_parallel=2,
-       tensor_parallel=2,
-       pipeline_parallel=2,
-   )
-
-   # Wrap model
-   dist_model = DistributedModel(
-       model=model,
-       parallel_config=config,
-       stage_mapping=stage_mapping,
-       tensor_parallel_spec=tp_spec,
-   )
-
-   dist_optimizer = DistributedOptimizer(
-       base_optimizer=torch.optim.AdamW(dist_model.parameters(), lr=1e-4),
-       model=dist_model,
-   )
-
-   # Allocate and train
-   allocation = ds.request_allocation(
-       constraints=ds.AllocationConstraints(
-           worker_count=config.total_workers,
-           min_gpu_memory_gb=24,
-       ),
-   )
-
-   try:
-       trainer = Trainer(
-           model=dist_model,
-           optimizer=dist_optimizer,
-           hub_endpoint=allocation.hub_endpoint,
-           job_id=allocation.job_id,
-           topology=allocation.topology,
-           node_endpoints=allocation.worker_endpoints,
-       )
-
-       result = trainer.run(data_loader, epochs=10)
-       print(f"Training complete! Loss: {result.final_loss:.4f}")
-
-   finally:
-       ds.release_allocation(allocation.allocation_id)
+The Python SDK (:func:`distensor.request_allocation`,
+:func:`distensor.release_allocation`, :func:`distensor.plan_and_allocate`)
+talks to the **Hub gRPC** service, not this HTTP API. Use the HTTP API
+for dashboard reads, billing, run metadata, and API key management. See
+:doc:`worker-allocation` for the Python allocation surface.
 
 See Also
 --------
 
-- :doc:`worker-allocation` - Detailed allocation options
-- :doc:`monitoring` - Monitoring runs and workers
-- :doc:`/runbooks/training-lifecycle/training-loop` - Training loop integration
-- :doc:`/architecture/control-plane/cloud` - Cloud architecture
+- :doc:`worker-allocation` — Python allocation API
+- :doc:`monitoring` — Monitoring runs and workers
+- :doc:`/architecture/control-plane/cloud` — Cloud architecture

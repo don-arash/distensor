@@ -74,7 +74,11 @@ Manages training job lifecycle:
    job_id = hub.job_registry.create(
        user_id="user123",
        total_steps=10000,
-       parallel_config={"dp": 2, "tp": 1, "pp": 2},
+       parallel_config={
+           "data_parallel": 2,
+           "tensor_parallel": 1,
+           "pipeline_parallel": 2,
+       },
    )
 
 TopologyRegistry

@@ -1,7 +1,7 @@
 Graph Analysis
 ==============
 
-Model analysis and partitioning.
+Model tracing and analysis built on ``torch.fx``.
 
 .. seealso::
 
@@ -10,139 +10,159 @@ Model analysis and partitioning.
 Overview
 --------
 
-The graph module analyzes PyTorch models for optimal partitioning:
+The ``distensor.graph`` package traces a PyTorch model, classifies nodes,
+estimates per-node FLOPs and memory, and exposes the analyzed graph for
+downstream partitioning and sharding validation.
 
 .. mermaid::
 
    flowchart TB
-       subgraph Analysis["Graph Analysis"]
+       subgraph Analysis["distensor.graph"]
            PM[PyTorch Model]
-           GT[GraphTracer]
-           CG[Computation Graph]
+           TM["trace_model()<br/>(torch.fx.symbolic_trace)"]
+           FX[fx.GraphModule]
            GA[GraphAnalyzer]
-           
+           AG[AnalyzedGraph]
+
            subgraph Metrics
-               PC[Parameter counts]
-               FL[FLOP estimates]
-               ME[Memory estimates]
-               CP[Communication patterns]
+               PC[total_params]
+               FL[total_flops]
+               ME[peak_memory_bytes]
+               NL[nodes: NodeInfo]
            end
-           
-           PP[PartitionPlan]
-           SA[Stage assignments]
-           TS[TP sharding]
-           
-           PM --> GT
-           GT --> CG
-           CG --> GA
-           GA --> Metrics
-           Metrics --> PP
-           PP --> SA
-           PP --> TS
+
+           PM --> TM --> FX --> GA --> AG --> Metrics
        end
-       
+
        style Analysis fill:#e3f2fd
        style Metrics fill:#fff3e0
 
-GraphTracer
+trace_model
 -----------
 
-Traces model to extract computation graph:
+Strict FX tracing with actionable diagnostics on failure:
 
 .. code-block:: python
 
-   from distensor.graph import GraphTracer
+   from distensor.graph import trace_model, is_traceable, get_graph_signature
 
-   tracer = GraphTracer()
-   graph = tracer.trace(model, example_input)
+   if not is_traceable(model):
+       ...
 
-   # Graph contains nodes for each operation
-   for node in graph.nodes:
-       print(f"{node.name}: {node.op_type}, inputs={node.inputs}")
+   traced = trace_model(model, concrete_args=None)  # fx.GraphModule
+   signature = get_graph_signature(traced)          # {"inputs", "outputs", "num_nodes"}
+
+``trace_model`` raises ``distensor.core.exceptions.TraceabilityError`` with
+model class, problematic module (when identifiable), and a suggestion for
+fixing the common failure modes (data-dependent control flow, dynamic
+``getattr``, unsupported ops, meta-device tensors).
 
 GraphAnalyzer
 -------------
 
-Analyzes graph for partitioning decisions:
+Traces the model and produces an ``AnalyzedGraph``:
 
 .. code-block:: python
 
+   import torch
    from distensor.graph import GraphAnalyzer
 
-   analyzer = GraphAnalyzer(graph)
-
-   # Per-layer statistics
-   stats = analyzer.get_layer_stats()
-   for layer, s in stats.items():
-       print(f"{layer}: params={s.param_count}, flops={s.flops}")
-
-   # Memory requirements
-   mem = analyzer.estimate_memory(batch_size=32, sequence_length=512)
-   print(f"Activation memory: {mem.activations_gb:.2f}GB")
-   print(f"Peak memory: {mem.peak_gb:.2f}GB")
-
-PartitionPlan
--------------
-
-Generates optimal partitioning:
-
-.. code-block:: python
-
-   from distensor.graph import create_partition_plan
-
-   plan = create_partition_plan(
-       graph=graph,
-       num_stages=4,
-       tp_degree=2,
-       balance_strategy="flops",  # or "memory", "params"
+   analyzer = GraphAnalyzer(model, concrete_args=None)
+   result = analyzer.analyze(
+       example_input=torch.randn(1, 512),  # optional; enables shape inference
+       dtype=torch.float32,
    )
 
-   print(plan.stage_mapping)
-   print(plan.tp_spec)
+   print(result.total_params, result.total_flops, result.peak_memory_bytes)
+   for node in result.nodes:
+       print(node.name, node.category, node.estimated_flops)
 
-**Balance Strategies**:
+``AnalyzedGraph`` fields:
 
-- ``flops``: Balance compute across stages
-- ``memory``: Balance activation memory
-- ``params``: Balance parameter count
+- ``fx_graph``: the traced ``fx.Graph``
+- ``nodes``: ``list[NodeInfo]`` (name, category, module_name, target,
+  estimated_flops, estimated_memory_bytes, input_shapes, output_shape)
+- ``total_params``, ``total_flops``, ``peak_memory_bytes``
+- ``module_list``: module names in execution order
+- ``parameter_shapes``: ``{param_name: shape}``
 
-Estimator
----------
-
-Estimates execution time and resources:
+Additional analyzer helpers:
 
 .. code-block:: python
 
-   from distensor.graph import Estimator
+   critical_path = analyzer.get_critical_path()         # list[NodeInfo]
+   flop_share = analyzer.get_compute_distribution()      # {module: fraction}
+   mem_bytes = analyzer.get_memory_distribution()        # {module: bytes}
 
-   estimator = Estimator(graph, device_profile="A100")
+Resource Estimation
+-------------------
 
-   # Forward time per stage
-   times = estimator.estimate_stage_times(plan)
-   for stage, t in times.items():
-       print(f"Stage {stage}: {t.forward_ms:.1f}ms fwd, {t.backward_ms:.1f}ms bwd")
+Low-level helpers used by the analyzer are exported for direct use:
 
-   # Communication overhead
-   comm = estimator.estimate_communication(plan)
-   print(f"TP AllReduce: {comm.tp_bytes_per_step / 1e6:.1f}MB/step")
-   print(f"PP Transfer: {comm.pp_bytes_per_step / 1e6:.1f}MB/step")
+.. code-block:: python
+
+   from distensor.graph import (
+       estimate_linear_flops,
+       estimate_matmul_flops,
+       estimate_attention_flops,
+       estimate_conv2d_flops,
+       estimate_embedding_flops,
+       estimate_norm_flops,
+       estimate_activation_flops,
+       estimate_tensor_memory,
+       estimate_node_resources,
+       get_dtype_bytes,
+   )
+
+Partition and Sharding Types
+----------------------------
+
+The graph package owns the canonical types used by the partition plan and
+tensor-parallel specification at the graph level:
+
+.. code-block:: python
+
+   from distensor.graph import (
+       PartitionPlan,
+       StageDefinition,
+       StageMapping,
+       TensorParallelSpec,
+       TensorShardSpec,
+       ShardDimension,
+       GatherMode,
+       WorkerAssignment,
+   )
+
+These are distinct from the user-facing ``distensor.nn.sharding`` spec and
+stage mapping; see :doc:`/architecture/training-stack/model-distribution`.
+
+Validation
+----------
+
+.. code-block:: python
+
+   from distensor.graph import (
+       validate_stage_mapping,
+       validate_tensor_spec,
+       detect_tied_weights,
+       ValidationError,
+   )
 
 Visualization
 -------------
 
-Visualize the computation graph:
+Render the traced graph for inspection:
 
 .. code-block:: python
 
-   from distensor.graph import visualize_graph
+   from distensor.graph import generate_graph_dot, generate_graph_mermaid
 
-   visualize_graph(graph, output_path="graph.html")
-
-   # With partition overlay
-   visualize_graph(graph, partition_plan=plan, output_path="partitioned_graph.html")
+   dot_source = generate_graph_dot(result)
+   mermaid_source = generate_graph_mermaid(result)
 
 See Also
 --------
 
-- :doc:`mesh-profiling` - Mesh feasibility analysis
-- :doc:`/architecture/training-stack/model-distribution` - Distribution implementation
+- :doc:`mesh-profiling` - Mesh feasibility and runtime profiling
+- :doc:`/architecture/training-stack/model-distribution` - User-facing
+  ``StageMapping`` / ``ShardingSpec`` and how shards are built

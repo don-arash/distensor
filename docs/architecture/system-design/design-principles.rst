@@ -14,7 +14,7 @@ Guiding Principles
      - Implementation
      - Benefit
    * - **Explicit 4D Parallelism**
-     - ``ParallelConfig(dp=4, tp=2, pp=4, sp=1)``
+     - ``ParallelConfig(data_parallel=4, tensor_parallel=2, pipeline_parallel=4, sequence_parallel=1)``
      - User controls all distribution axes
    * - **Driver-Mediated**
      - Data loading and orchestration in user process

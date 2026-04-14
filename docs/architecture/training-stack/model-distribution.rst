@@ -1,7 +1,7 @@
 Model Distribution
 ==================
 
-How models are distributed across workers.
+How user-supplied models are partitioned and distributed across workers.
 
 .. seealso::
 
@@ -16,212 +16,177 @@ Overview
 .. mermaid::
 
    flowchart TB
-       subgraph Distribution["Model Distribution"]
+       subgraph User["User API (distensor.nn)"]
            PM[PyTorch Model]
+           SM[StageMapping]
+           SS[ShardingSpec]
            DM[DistributedModel]
-           SM[Stage Mapping]
-           TS[TP Spec]
-           PS[Pipeline Stages]
-           WS[Weight Sharding]
-           SL[ShardLoader]
-           
            PM --> DM
-           DM --> SM
-           DM --> TS
-           SM --> PS
-           TS --> WS
-           WS --> SL
+           SM --> DM
+           SS --> DM
        end
-       
-       subgraph Workers["Worker Shards"]
-           S1[ModelShard<br/>pp=0, tp=0]
-           S2[ModelShard<br/>pp=0, tp=1]
-           S3[ModelShard<br/>pp=1, tp=0]
+
+       subgraph System["distensor.training / distensor.node"]
+           PP[PartitionPlan]
+           SL[ShardLoader]
+           MS[(ModelShard<br/>on each worker)]
+           DM --> PP --> SL --> MS
        end
-       
-       SL --> S1
-       SL --> S2
-       SL --> S3
-       
-       style Distribution fill:#e3f2fd
-       style Workers fill:#e8f5e9
+
+       style User fill:#e3f2fd
+       style System fill:#e8f5e9
 
 DistributedModel
 ----------------
 
-Wraps a PyTorch model with distribution configuration:
+Central user abstraction. The user provides a ``StageMapping`` (always)
+and a ``ShardingSpec`` (only when ``tensor_parallel > 1``):
 
 .. code-block:: python
+
+   import torch.nn as nn
+   from distensor.core.config import ParallelConfig
+   from distensor.nn import DistributedModel, StageMapping
+   from distensor.nn.sharding import ShardingSpec, Shard, Replicate
+
+   model = MyModel()
+   config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
+
+   stage_mapping = StageMapping.from_dict({
+       0: ["embed_tokens", "layers.0:6"],
+       1: ["layers.6:12", "norm", "lm_head"],
+   })
+
+   tensor_parallel_spec = ShardingSpec.from_dict({
+       "layers.*.self_attn.q_proj.weight": Shard(dim=0),
+       "layers.*.self_attn.k_proj.weight": Shard(dim=0),
+       "layers.*.self_attn.v_proj.weight": Shard(dim=0),
+       "layers.*.self_attn.o_proj.weight": Shard(dim=1),
+       "layers.*.mlp.gate_proj.weight":    Shard(dim=0),
+       "layers.*.mlp.up_proj.weight":      Shard(dim=0),
+       "layers.*.mlp.down_proj.weight":    Shard(dim=1),
+       "layers.*.input_layernorm.weight":  Replicate(),
+   })
 
    dist_model = DistributedModel(
        model=model,
        parallel_config=config,
        stage_mapping=stage_mapping,
-       tensor_parallel_spec=tp_spec,
+       tensor_parallel_spec=tensor_parallel_spec,
    )
 
-Key responsibilities:
+Responsibilities:
 
-- Validate model structure against distribution config
-- Provide parameter iteration for optimizer
-- Track which layers are on which workers
+- Validate the sharding configuration against the traced model
+  (``distensor.graph.trace_model`` + ``distensor.nn.analysis``).
+- Build an immutable ``PartitionPlan``.
+- Expose ``forward_backward()`` which drives the ``PipelineScheduler``.
+- Expose ``parameters()`` for the optimizer.
 
-Stage Mapping
--------------
+StageMapping
+------------
 
-Maps layer prefixes to pipeline stages:
+Declares which modules belong to which pipeline stage. Range syntax is
+supported:
 
 .. code-block:: python
 
-   stage_mapping = {
-       "embedding": 0,
-       "layers.0": 0,
-       "layers.1": 0,
-       "layers.2": 1,
-       "layers.3": 1,
-       "head": 1,
-   }
+   StageMapping.from_dict({
+       0: ["embed_tokens", "layers.0:8"],   # layers.0 ... layers.7
+       1: ["layers.8:16", "norm", "lm_head"],
+   })
 
-**Algorithm**:
+Rules:
 
-1. Traverse ``model.named_modules()``
-2. Match each module path against stage_mapping prefixes
-3. Assign to the first matching stage
-4. Validate all modules are assigned
+- Every module must be assigned to exactly one stage.
+- Stages must be contiguous integers starting at 0.
+- The number of stages must equal ``parallel_config.pipeline_parallel``.
 
-TensorParallelSpec
-------------------
+ShardingSpec
+------------
 
-Defines sharding strategy for tensor parallelism:
+Declares *how* each parameter is sharded across the tensor-parallel group.
+Patterns are glob-style (``*`` matches a single path segment) and the
+first match wins:
 
 .. code-block:: python
 
-   tp_spec = TensorParallelSpec(
-       column_parallel=["layers.*.mlp.fc1", "layers.*.attn.qkv"],
-       row_parallel=["layers.*.mlp.fc2", "layers.*.attn.proj"],
-   )
+   from distensor.nn.sharding import ShardingSpec, Shard, Replicate
 
-**Column-parallel** (shard output dimension):
+   spec = ShardingSpec.from_dict({
+       "layers.*.mlp.gate_proj.weight": Shard(dim=0),   # output-dim shard
+       "layers.*.mlp.down_proj.weight": Shard(dim=1),   # input-dim shard
+       "layers.*.input_layernorm.weight": Replicate(),
+   })
+
+- ``Shard(dim=N)`` splits the tensor along dimension ``N`` evenly across
+  the TP group. The sharded dimension size must be divisible by
+  ``tensor_parallel``.
+- ``Replicate()`` keeps a full copy of the parameter on every TP rank.
+
+Validation happens against observed parameter shapes
+(``ShardingSpec.validate_against_params``); unmatched patterns and
+non-divisible shard dims produce ``ConfigurationError`` at construction.
+
+**Shard(dim=0)** - output-dimension sharding (no intra-layer sync on
+input, AllReduce or AllGather used at the module boundary depending on the
+surrounding pattern):
 
 .. mermaid::
 
    flowchart LR
-       subgraph Original
-           O1["[hidden, 4*hidden]"]
-       end
-       subgraph Sharded["Sharded (no sync needed)"]
-           S1["Rank 0: [hidden, 4*hidden/tp]"]
-           S2["Rank 1: [hidden, 4*hidden/tp]"]
-       end
-       O1 --> S1
-       O1 --> S2
+       O1["weight [out, in]"] --> S1["Rank 0: [out/tp, in]"]
+       O1 --> S2["Rank 1: [out/tp, in]"]
 
-**Row-parallel** (shard input dimension):
+**Shard(dim=1)** - input-dimension sharding (partial sums on each rank,
+AllReduce after the matmul):
 
 .. mermaid::
 
    flowchart LR
-       subgraph Original
-           O1["[4*hidden, hidden]"]
-       end
-       subgraph Sharded["Sharded (AllReduce after)"]
-           S1["Rank 0: [4*hidden/tp, hidden]"]
-           S2["Rank 1: [4*hidden/tp, hidden]"]
-       end
-       subgraph Sync
-           AR[AllReduce]
-       end
-       O1 --> S1
-       O1 --> S2
-       S1 --> AR
+       O1["weight [out, in]"] --> S1["Rank 0: [out, in/tp]"]
+       O1 --> S2["Rank 1: [out, in/tp]"]
+       S1 --> AR[AllReduce]
        S2 --> AR
 
-ShardLoader
------------
+ShardLoader and ModelShard
+--------------------------
 
-Distributes model shards to workers:
+The training stack compiles the ``DistributedModel`` into a
+``PartitionPlan`` and hands it to ``distensor.training.ShardLoader``, which
+for each ``(pp_stage, tp_rank)`` position:
 
-.. code-block:: python
+1. Extracts the subset of modules assigned to the stage.
+2. Slices each matching parameter according to ``ShardingSpec`` (for
+   ``Shard(dim=N)``, keeps ``tensor[..., rank*chunk:(rank+1)*chunk, ...]``
+   on dimension ``N``; for ``Replicate()``, copies the full tensor).
+3. Issues a gRPC ``LoadShard`` RPC to the target worker.
 
-   from distensor.training import ShardLoader
+On the worker, ``distensor.node.ModelShard`` holds the loaded submodule
+plus the local optimizer and is driven by ``ComputeService`` commands.
 
-   loader = ShardLoader(
-       model=dist_model,
-       worker_endpoints=endpoints,
-       topology=topology,
-   )
-
-   await loader.load_all()
-
-**Process**:
-
-1. For each ``(pp_stage, tp_rank)`` position:
-2. Extract layers belonging to that stage
-3. Slice parameters according to TP spec
-4. Build sync configuration (peer endpoints)
-5. Send shard via gRPC ``LoadShardRequest``
-
-Weight Slicing
---------------
-
-For TP, weights are sliced before sending:
-
-**Column-parallel (Linear)**:
-
-- ``weight: [out_features, in_features]`` → Shard dim 0: ``weight[tp_rank*chunk : (tp_rank+1)*chunk, :]``
-- ``bias: [out_features]`` → Shard: ``bias[tp_rank*chunk : (tp_rank+1)*chunk]``
-
-**Row-parallel (Linear)**:
-
-- ``weight: [out_features, in_features]`` → Shard dim 1: ``weight[:, tp_rank*chunk : (tp_rank+1)*chunk]``
-- ``bias``: No sharding (replicated, or only on rank 0)
-
-ModelShard
-----------
-
-Worker-side representation of a model portion:
-
-.. code-block:: python
-
-   from distensor.node import ModelShard
-
-   shard = ModelShard(
-       metadata=ShardMetadata(stage_id=0, is_last_stage=False),
-       module=loaded_module,
-       device="cuda:0",
-       tp_executor=tp_executor,
-   )
-
-**Responsibilities**:
-
-- Execute forward/backward for assigned layers
-- Trigger TP AllReduce at sync points
-- Store activations for pipeline scheduling
-- Apply optimizer updates
-
-Meta Device Loading
+Meta-Device Loading
 -------------------
 
-For large models, use meta device to avoid OOM:
+For large models, construct on the meta device so the full weights never
+land in host memory; ``ShardLoader`` materializes only the slice each
+worker needs (see ``distensor.nn.large_model``):
 
 .. code-block:: python
 
+   import torch
    with torch.device("meta"):
        model = LargeModel()
 
-   # Model exists but tensors have no memory
-   # ShardLoader materializes only needed shards
-
-**Process**:
-
-1. Model created on meta device (no memory)
-2. ShardLoader identifies shard boundaries
-3. Only materialize parameters for each shard
-4. Load weights from checkpoint/HuggingFace
+   dist_model = DistributedModel(model, config, stage_mapping, tensor_parallel_spec)
+   # ShardLoader pulls per-shard weights from a WeightsSource (checkpoint,
+   # HuggingFace, safetensors) at load time.
 
 See Also
 --------
 
 - :doc:`training-module` - Training orchestration
-- :doc:`/architecture/data-plane/sync-patterns` - TP/PP sync
+- :doc:`/architecture/data-plane/sync-patterns` - TP / PP sync semantics
+- :doc:`/architecture/supporting-systems/graph-analysis` - Tracing and
+  graph-level sharding types
 - :doc:`/runbooks/training-lifecycle/model-setup` - User guide

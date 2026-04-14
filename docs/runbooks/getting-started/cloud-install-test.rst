@@ -1,5 +1,5 @@
 Cloud Install Test Plan
-======================
+=======================
 
 End-to-end validation that the disTensor packages install from the cloud
 PEP 503 index and that a trainer can connect to a provider through the hub.

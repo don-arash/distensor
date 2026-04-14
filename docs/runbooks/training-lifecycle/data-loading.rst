@@ -10,43 +10,48 @@ Configure data pipelines for distributed training.
 DataLoader Overview
 -------------------
 
-disTensor's ``DataLoader`` handles global batching and DP-aware splitting:
+:class:`~distensor.data.DataLoader` iterates a
+:class:`~distensor.data.DataSource`, collates samples into global
+batches, and exposes the gradient-accumulation layout derived from
+``global_batch_size``, ``micro_batch_size``, and ``dp_degree``:
 
 .. code-block:: python
 
    from distensor.data import DataLoader, FileSource
 
-   # Define data source
-   source = FileSource(
-       paths=["data/train/*.jsonl"],
-       shuffle=True,
-       seed=42,
-   )
+   source = FileSource("/data/train", pattern="*.pt", shuffle=True, seed=42)
 
-   # Create loader with global batch size
    loader = DataLoader(
        source=source,
-       global_batch_size=256,      # Total batch across all DP replicas
-       micro_batch_size=32,        # Per-worker micro-batch
-       num_workers=4,
+       global_batch_size=256,   # total samples per optimizer step
+       micro_batch_size=32,     # samples per forward pass
+       dp_degree=4,             # data-parallel replicas
+       prefetch_batches=4,
    )
+
+   print(loader.samples_per_dp)        # 64
+   print(loader.gradient_accum_steps)  # 2
+
+The loader validates that ``global_batch_size`` is divisible by
+``dp_degree``, and that ``samples_per_dp`` (``global_batch_size //
+dp_degree``) is divisible by ``micro_batch_size``.
 
 Batch Splitting
 ---------------
 
-The global batch is automatically split across DP replicas:
+``DataLoader`` yields global batches. The split across DP replicas and
+micro-batches is performed downstream by ``forward_backward`` /
+``PipelineScheduler``:
 
 .. code-block:: text
 
    Global Batch (256 samples)
-        ├── DP Replica 0: 128 samples
+        ├── DP Replica 0: 64 samples
         │       ├── Micro-batch 0: 32 samples
-        │       ├── Micro-batch 1: 32 samples
-        │       ├── Micro-batch 2: 32 samples
-        │       └── Micro-batch 3: 32 samples
-        └── DP Replica 1: 128 samples
-                ├── Micro-batch 0: 32 samples
-                └── ...
+        │       └── Micro-batch 1: 32 samples
+        ├── DP Replica 1: 64 samples
+        ├── DP Replica 2: 64 samples
+        └── DP Replica 3: 64 samples
 
 Data Sources
 ------------
@@ -54,93 +59,101 @@ Data Sources
 FileSource
 ^^^^^^^^^^
 
-Read from local files or cloud storage:
+:class:`~distensor.data.FileSource` reads from a single local
+directory. Files are discovered with a glob pattern and sorted for
+reproducibility; shuffle randomizes file order per epoch.
+
+Supported extensions: ``.pt`` / ``.pth``, ``.safetensors``, ``.npy``,
+``.jsonl``.
 
 .. code-block:: python
 
    from distensor.data import FileSource
 
    source = FileSource(
-       paths=["s3://bucket/data/*.jsonl"],
-       format="jsonl",
+       path="/data/train",
+       pattern="shard_*.pt",
        shuffle=True,
        seed=42,
    )
 
+   print(source.num_files)
+
+Cloud object stores are not first-class sources. Mirror or mount them to
+a local path first.
+
 SyntheticSource
 ^^^^^^^^^^^^^^^
 
-Generate synthetic data for testing:
+:class:`~distensor.data.SyntheticSource` generates deterministic
+``input_ids`` / ``labels`` pairs for toy and integration tests:
 
 .. code-block:: python
 
    from distensor.data import SyntheticSource
 
    source = SyntheticSource(
-       num_samples=10000,
-       sequence_length=512,
-       vocab_size=32000,
+       total_samples=10_000,
+       seq_len=512,
+       vocab_size=32_000,
+       seed=0,
    )
 
-Streaming
----------
+Prefetching
+-----------
 
-For large datasets, use streaming mode to avoid loading all data into memory:
+``DataLoader`` prefetches batches in background worker threads to hide
+I/O latency. Set ``prefetch_batches=0`` to disable:
 
 .. code-block:: python
 
    loader = DataLoader(
        source=source,
        global_batch_size=256,
-       streaming=True,           # Stream from source
-       prefetch_batches=4,       # Prefetch for latency hiding
+       micro_batch_size=32,
+       dp_degree=4,
+       prefetch_batches=4,     # batches to prefetch
+       num_workers=2,          # background I/O workers
+       pin_memory=False,
    )
 
 Stateful Resume
 ---------------
 
-Data loader state is saved with checkpoints for exact resume:
+Both ``DataLoader`` and its underlying ``DataSource`` implement
+``state_dict`` / ``load_state_dict``. Persist the loader's state dict
+alongside model and optimizer state for exact resume:
 
 .. code-block:: python
 
-   from distensor.checkpoint import save_checkpoint, load_checkpoint
+   # Save
+   state = {
+       "model":    dist_model.state_dict(),
+       "optim":    optimizer.state_dict(),
+       "loader":   loader.state_dict(),
+   }
+   torch.save(state, "checkpoint/step_1000.pt")
 
-   # Save includes data position
-   save_checkpoint(
-       model=model,
-       optimizer=optimizer,
-       path="checkpoint/step_1000",
-       data_loader=loader,
-   )
+   # Restore
+   state = torch.load("checkpoint/step_1000.pt", weights_only=True)
+   dist_model.load_state_dict(state["model"])
+   optimizer.load_state_dict(state["optim"])
+   loader.load_state_dict(state["loader"])
 
-   # Resume from exact position
-   load_checkpoint(
-       model=model,
-       optimizer=optimizer,
-       path="checkpoint/step_1000",
-       data_loader=loader,
-   )
+Call ``loader.set_epoch(epoch)`` between epochs when using shuffling so
+the underlying source reseeds deterministically.
 
-Custom Collation
-----------------
+Sample Format
+-------------
 
-Provide a custom collate function:
-
-.. code-block:: python
-
-   def collate_fn(batch):
-       input_ids = torch.stack([b["input_ids"] for b in batch])
-       labels = torch.stack([b["labels"] for b in batch])
-       return {"input_ids": input_ids, "labels": labels}
-
-   loader = DataLoader(
-       source=source,
-       global_batch_size=256,
-       collate_fn=collate_fn,
-   )
+Every source yields ``dict[str, torch.Tensor]`` samples. The default
+collator (:func:`~distensor.data.collate_samples`) stacks same-keyed
+tensors into a batch dict. Custom collation is not a ``DataLoader``
+constructor parameter — preprocess the samples in your source (or wrap
+it) before they reach the loader.
 
 See Also
 --------
 
-- :doc:`training-loop` - Using data with the Trainer
-- :doc:`/runbooks/fault-management/checkpointing` - Saving data position
+- :doc:`training-loop` — feeding batches to the trainer
+- :doc:`/runbooks/fault-management/checkpointing` — checkpoint layout

@@ -76,17 +76,21 @@ Multi-process with local socket communication:
 Local Workers Mode
 ------------------
 
-Real worker daemons on localhost:
+Real worker daemons on localhost. The hub listens on gRPC ``:50051`` and each
+node listens on gRPC ``:50052`` (compute) plus ``:50053`` (P2P) by default.
 
 .. code-block:: bash
 
    # Terminal 1: Start Hub
-   python -m distensor.hub --port 50051
+   python -m distensor.hub.server --port 50051 --no-auth
 
-   # Terminal 2-5: Start workers
-   python -m distensor.node --port 50060 --hub localhost:50051
-   python -m distensor.node --port 50061 --hub localhost:50051
+   # Terminal 2+: Start nodes (each must have a unique --port / --p2p-port)
+   python -m distensor.node.server --hub localhost:50051 --port 50052 --p2p-port 50053
+   python -m distensor.node.server --hub localhost:50051 --port 50062 --p2p-port 50063
    # ...
+
+The equivalent console entry points (installed by ``pip install -e .``) are
+``distensor-hub`` and ``distensor-node``.
 
 .. code-block:: python
 
@@ -105,13 +109,19 @@ Real worker daemons on localhost:
 Sandbox Mode
 ------------
 
-Cloud infrastructure at limited scale:
+Cloud infrastructure at limited scale. The sandbox-cloud stack runs the hub,
+Cloud API, Postgres, Redis, MinIO, and worker containers under Docker Compose.
 
 .. code-block:: bash
 
    # Start sandbox
    make sandbox-cloud-up
    make sandbox-cloud-migrate
+   make sandbox-cloud-seed     # prints dev API keys (dt_u_... / dt_p_...)
+
+API keys use the v2 scheme: ``dt_u_<32 chars>`` for user/trainer keys and
+``dt_p_<32 chars>`` for provider keys. A legacy ``dst_(live|test|dev)_...``
+format is still accepted by the auth interceptor for backwards compatibility.
 
 .. code-block:: python
 
@@ -119,7 +129,7 @@ Cloud infrastructure at limited scale:
        mode="sandbox",
        hub_endpoint="localhost:50051",
        api_endpoint="http://localhost:8000",
-       api_key="dst_dev_key",
+       api_key="dt_u_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
    )
 
 **Characteristics**:
@@ -129,8 +139,8 @@ Cloud infrastructure at limited scale:
 - End-to-end testing
 - Network communication
 
-Production Mode
----------------
+Cloud Mode
+----------
 
 Full cloud infrastructure:
 
@@ -147,10 +157,10 @@ Full cloud infrastructure:
 
 **Characteristics**:
 
-- Production Hub + Cloud deployment
+- Production Hub (gRPC :50051) + Cloud API (HTTP :8000)
 - TLS encryption
-- Full authentication
-- Millions of workers supported
+- API key authentication (``dt_u_...`` / ``dt_p_...``)
+- Horizontally scalable worker fleet
 
 Mode Selection
 --------------
@@ -166,7 +176,7 @@ The mode is auto-detected based on configuration:
    distensor.init(mode="sandbox")
 
    # Override via environment variable
-   # DISTENSOR_MODE=production
+   # DISTENSOR_MODE=cloud
 
 Testing with Modes
 ------------------

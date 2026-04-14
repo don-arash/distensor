@@ -54,6 +54,6 @@ For cloud deployments, configure these environment variables:
 Next Steps
 ----------
 
-- :doc:`training_loop` - Wrap your existing training code
-- :doc:`jobs` - Create and manage runs via the Cloud API
-- :doc:`monitoring` - Monitor progress and metrics
+- :doc:`../training-lifecycle/training-loop` - Wrap your existing training code
+- :doc:`../job-management/cloud-api` - Create and manage runs via the Cloud API
+- :doc:`../job-management/monitoring` - Monitor progress and metrics
