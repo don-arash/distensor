@@ -3,13 +3,14 @@
 import argparse
 import logging
 import os
+from pathlib import Path
 
+from distensor.comm import TLSConfig
 from distensor.node.config import NodeConfig
 from distensor.node.server import Node
 
 
-def main() -> None:
-    """Run the compute node server."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="disTensor Compute Node")
     parser.add_argument("--hub", type=str, default="localhost:50051", help="Hub endpoint")
     parser.add_argument("--port", type=int, default=50052, help="gRPC port")
@@ -35,6 +36,35 @@ def main() -> None:
         help="GPU memory in GB: -1 to auto-detect (default: -1)",
     )
     parser.add_argument("--api-key", type=str, default=None, help="API key for auth")
+    parser.add_argument(
+        "--tls",
+        action="store_true",
+        default=_env_truthy("DISTENSOR_HUB_TLS"),
+        help="Connect to the hub over TLS using the system trust store. "
+        "Required for HTTPS-fronted hubs (e.g. Railway, Cloudflare).",
+    )
+    parser.add_argument(
+        "--tls-ca",
+        type=str,
+        default=os.environ.get("DISTENSOR_HUB_TLS_CA"),
+        help="Path to a custom CA bundle (PEM) for verifying the hub. Implies --tls.",
+    )
+    return parser
+
+
+def _env_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _build_tls_config(args: argparse.Namespace) -> TLSConfig | None:
+    if not args.tls and not args.tls_ca:
+        return None
+    return TLSConfig(root_certs_path=Path(args.tls_ca) if args.tls_ca else None)
+
+
+def main() -> None:
+    """Run the compute node server."""
+    parser = _build_parser()
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -74,6 +104,7 @@ def main() -> None:
         gpu_type=gpu_type,
         gpu_memory_gb=gpu_memory_gb,
         api_key=args.api_key,
+        tls_config=_build_tls_config(args),
     )
 
     node = Node(config)

@@ -54,6 +54,8 @@ class ServerConfig:
     cloud_api_endpoint: str = ""
     node_port: int = 50052
     p2p_port: int = 50053
+    tls: bool = False
+    tls_ca: str | None = None
 
 
 def load_config(
@@ -64,6 +66,8 @@ def load_config(
     status_port: int | None = None,
     log_file: str | None = None,
     config_file: str | None = None,
+    tls: bool | None = None,
+    tls_ca: str | None = None,
 ) -> ServerConfig:
     """Load configuration with precedence: CLI > env > file > defaults.
 
@@ -92,6 +96,9 @@ def load_config(
 
     resolved_config_file = Path(config_file) if config_file else DEFAULT_CONFIG_FILE
 
+    tls_resolved = _resolve(tls, "DISTENSOR_HUB_TLS", "tls", False)
+    tls_ca_resolved = _resolve(tls_ca, "DISTENSOR_HUB_TLS_CA", "tls_ca", None)
+
     return ServerConfig(
         hub_endpoint=_resolve(hub, "DISTENSOR_HUB_ENDPOINT", "hub_endpoint", DEFAULT_HUB_ENDPOINT),
         device=_resolve(device, "DISTENSOR_DEVICE", "device", DEFAULT_DEVICE),
@@ -109,7 +116,17 @@ def load_config(
         ),
         node_port=int(_resolve(None, "DISTENSOR_NODE_PORT", "node_port", 50052)),
         p2p_port=int(_resolve(None, "DISTENSOR_P2P_PORT", "p2p_port", 50053)),
+        tls=_coerce_bool(tls_resolved) or bool(tls_ca_resolved),
+        tls_ca=tls_ca_resolved,
     )
+
+
+def _coerce_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
 
 
 def _load_config_file(path: Path) -> dict:

@@ -42,6 +42,19 @@ def main(argv: list[str] | None = None) -> None:
     run_p.add_argument("--status-port", type=int, help="Status HTTP port")
     run_p.add_argument("--log-file", type=str, help="Log file path")
     run_p.add_argument("--config", type=str, help="Config file path")
+    run_p.add_argument(
+        "--tls",
+        action="store_true",
+        default=None,
+        help="Connect to the hub over TLS using the system trust store "
+        "(required for HTTPS-fronted hubs like Railway).",
+    )
+    run_p.add_argument(
+        "--tls-ca",
+        type=str,
+        default=None,
+        help="Path to a custom CA bundle (PEM) for verifying the hub. Implies --tls.",
+    )
 
     # --- setup ---
     setup_p = sub.add_parser("setup", help="Store provider API key")
@@ -95,6 +108,9 @@ def _cmd_run(args: argparse.Namespace) -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
 
+    from pathlib import Path
+
+    from distensor.comm import TLSConfig
     from distensor.node.config import NodeConfig
 
     from distensor_server.config import ServerConfig
@@ -109,6 +125,8 @@ def _cmd_run(args: argparse.Namespace) -> None:
         status_port=args.status_port,
         log_file=args.log_file,
         config_file=args.config,
+        tls=args.tls,
+        tls_ca=args.tls_ca,
     )
 
     # Resolve credentials — refuse to start without one
@@ -124,6 +142,12 @@ def _cmd_run(args: argparse.Namespace) -> None:
         )
         sys.exit(1)
 
+    tls_config: TLSConfig | None = None
+    if config.tls or config.tls_ca:
+        tls_config = TLSConfig(
+            root_certs_path=Path(config.tls_ca) if config.tls_ca else None,
+        )
+
     node_config = NodeConfig(
         hub_endpoint=config.hub_endpoint,
         device=config.device,
@@ -131,6 +155,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
         port=config.node_port,
         p2p_port=config.p2p_port,
         api_key=api_key,
+        tls_config=tls_config,
     )
 
     log_capture = LogCapture(config.log_file)
