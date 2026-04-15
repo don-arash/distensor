@@ -67,7 +67,7 @@ export default function RunsListRoute() {
                         style={{
                           fontFamily: "var(--font-mono)",
                           fontSize: 11,
-                          color: "var(--text-muted)",
+                          color: "var(--text-faint)",
                           width: 40,
                           textAlign: "right",
                         }}

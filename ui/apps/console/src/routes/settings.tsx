@@ -64,14 +64,28 @@ function ProfileCard() {
           <img
             src={profile?.avatar_url ?? identity?.avatar_url}
             alt=""
-            style={{ width: 48, height: 48, borderRadius: "50%" }}
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+            style={{
+              width: 48,
+              height: 48,
+              minWidth: 48,
+              minHeight: 48,
+              flexShrink: 0,
+              display: "block",
+              objectFit: "cover",
+              borderRadius: "50%",
+              background: "var(--surface-raised)",
+            }}
           />
         )}
         <div>
-          <div style={{ fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 15 }}>
+          <div style={{ fontFamily: "var(--font-body)", fontWeight: 600, fontSize: 15 }}>
             {profile?.name ?? identity?.name ?? "—"}
           </div>
-          <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--text-muted)" }}>
+          <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--text-faint)" }}>
             {profile?.email ?? identity?.email ?? "—"}
           </div>
         </div>
@@ -96,7 +110,7 @@ function ProfileCard() {
         <div style={{ marginTop: 12 }}>
           <p
             style={{
-              color: "var(--text-dim)",
+              color: "var(--text-muted)",
               fontSize: 12,
               lineHeight: 1.7,
               marginBottom: 8,
@@ -147,7 +161,7 @@ function ApiKeysCard() {
       </div>
 
       {showForm && (
-        <div style={{ marginBottom: 16, padding: 16, background: "var(--surface-2)", borderRadius: 6 }}>
+        <div style={{ marginBottom: 16, padding: 16, background: "var(--surface-raised)", borderRadius: 6 }}>
           <div className="field">
             <label>Name (optional)</label>
             <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. ci-pipeline" />
@@ -175,7 +189,7 @@ function ApiKeysCard() {
 
       {issuedKey && (
         <div style={{ marginBottom: 16 }}>
-          <p style={{ color: "var(--text-dim)", fontSize: 12, lineHeight: 1.7, marginBottom: 8 }}>
+          <p style={{ color: "var(--text-muted)", fontSize: 12, lineHeight: 1.7, marginBottom: 8 }}>
             New key — shown only once. Copy it now.
           </p>
           <div className="code">{issuedKey}</div>

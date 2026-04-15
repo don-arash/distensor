@@ -1,0 +1,38 @@
+Architecture Decision Records
+=============================
+
+ADRs capture **non-obvious design decisions** and the reasoning behind them,
+so future contributors don't re-litigate settled questions. Each ADR is
+immutable once accepted: new context produces a new ADR that supersedes the
+old one, with a link back.
+
+When to write one:
+
+- A decision has multiple defensible options and we picked one deliberately.
+- The answer would surprise a reader who hasn't watched the project evolve.
+- Reversing the choice would be expensive (cross-cutting, API-visible,
+  wire-format, or operational).
+
+When **not** to write one:
+
+- Style, naming, or code-organization choices (use the coding guidelines).
+- Small local refactors.
+- Decisions fully derivable from an existing ADR or the public API.
+
+Format: copy :doc:`template` and number sequentially. Keep the body under
+two pages — longer ADRs rot faster.
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Accepted
+
+   0001-driver-mediated-execution
+   0002-explicit-sharding
+   0003-hub-cloud-split
+   0004-hybrid-node-registry
+   0005-immutable-execution-plans
+
+.. toctree::
+   :hidden:
+
+   template

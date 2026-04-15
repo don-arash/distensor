@@ -1,292 +1,259 @@
 Worker Allocation
 =================
 
-Request and manage worker leases for training jobs using the Python API.
+Request and release worker leases for training runs using the Python SDK.
+These calls go to the Hub via gRPC (``MeshService.RequestAllocation`` and
+``MeshService.ReleaseAllocation``).
 
 API Reference
 -------------
 
-Key functions and classes used in this guide:
+- :func:`distensor.request_allocation` — Request workers for a run
+- :func:`distensor.release_allocation` — Release workers
+- :func:`distensor.plan_and_allocate` — Plan parallelism and allocate in one call
+- :func:`distensor.plan_parallelism` — Derive parallelism from mesh and model
+- :func:`distensor.analyze_config_feasibility` — Offline feasibility check
+- :func:`distensor.query_mesh` — Inspect mesh state
+- :func:`distensor.check_availability` — Real-time availability for a config
+- :class:`distensor.AllocationConstraints` — Allocation request inputs
+- :class:`distensor.AllocationResult` — Allocation response
+- :class:`distensor.AllocatedWorker` — Per-worker details
+- :class:`distensor.TrainingAllocation` — Combined planner + allocation result
+- :class:`distensor.ModelSpecs` — Model spec for the planner
 
-- :func:`distensor.request_allocation` - Request worker allocation
-- :func:`distensor.release_allocation` - Release allocated workers
-- :func:`distensor.extend_allocation` - Extend allocation lease
-- :func:`distensor.analyze_config_feasibility` - Check config feasibility
-- :func:`distensor.plan_and_allocate` - Auto-plan and allocate
-- :class:`distensor.AllocationConstraints` - Allocation requirements
-- :class:`distensor.AllocationResult` - Allocation response
-- :class:`distensor.AllocatedWorker` - Worker details
-- :class:`distensor.FeasibilityReport` - Feasibility analysis result
+Initialize a Session
+--------------------
+
+.. code-block:: python
+
+   import distensor as ds
+
+   ds.init(mode="cloud")          # uses DISTENSOR_API_KEY or ~/.distensor/credentials
+   # or
+   ds.init(mode="sandbox")        # local sandbox hub
 
 Allocation Constraints
 ----------------------
 
-The :class:`distensor.AllocationConstraints` class defines requirements:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   ds.init(mode="cloud")
-
-   constraints = ds.AllocationConstraints(
-       # Required workers
-       worker_count=16,
-
-       # GPU requirements
-       min_gpu_memory_gb=40,
-       preferred_gpu_types=["H100", "A100"],
-
-       # Cost limits
-       max_cost_per_hour=50.0,
-
-       # Geographic constraints
-       region="us-west",
-       locality="same_region",  # or "same_zone", "any"
-
-       # Lease duration
-       lease_duration_seconds=7200,  # 2 hours
-   )
-
-   allocation = ds.request_allocation(constraints=constraints)
-
-Constraint Options
-^^^^^^^^^^^^^^^^^^
+:class:`distensor.AllocationConstraints` expresses Hub-side matching
+constraints. All fields are optional except ``worker_count``:
 
 .. list-table::
    :header-rows: 1
-   :widths: 25 15 60
+   :widths: 25 20 55
 
-   * - Parameter
+   * - Field
      - Type
      - Description
    * - ``worker_count``
-     - int
-     - Number of workers to allocate
+     - ``int``
+     - Number of workers to allocate (default 1)
+   * - ``compute_backends``
+     - ``list[str] | None``
+     - Acceptable backends (e.g. ``["cuda", "mps"]``)
+   * - ``regions``
+     - ``list[str] | None``
+     - Acceptable regions (e.g. ``["us-west-2"]``)
    * - ``min_gpu_memory_gb``
-     - float
+     - ``float | None``
      - Minimum GPU memory per worker
-   * - ``preferred_gpu_types``
-     - list[str]
-     - GPU types in preference order (e.g., ["H100", "A100"])
-   * - ``max_cost_per_hour``
-     - float
-     - Maximum hourly cost for entire allocation
-   * - ``region``
-     - str
-     - Geographic region (e.g., "us-west", "eu-central")
-   * - ``locality``
-     - str
-     - Network locality: "same_zone", "same_region", or "any"
+   * - ``min_trust_score``
+     - ``float``
+     - Minimum provider trust score (default 0.5)
    * - ``lease_duration_seconds``
-     - int
-     - Initial lease duration (default: 3600)
+     - ``int``
+     - Initial lease TTL (default 3600)
+   * - ``tp_degree``
+     - ``int``
+     - Tensor parallel degree hint for rank assignment (default 1)
+   * - ``pp_degree``
+     - ``int``
+     - Pipeline parallel degree hint for rank assignment (default 1)
 
-Checking Feasibility
---------------------
+Request an Allocation
+---------------------
 
-Use :func:`distensor.analyze_config_feasibility` before allocating:
+Pass a ``run_id`` identifying the run and the constraints:
 
 .. code-block:: python
 
    import distensor as ds
-   from distensor.hub.planner import ModelSpecs
 
    ds.init(mode="cloud")
 
-   config = ds.ParallelConfig(
-       data_parallel=4,
-       tensor_parallel=2,
-       pipeline_parallel=2,
-   )
-
-   feasibility = ds.analyze_config_feasibility(
-       model_specs=ModelSpecs(
-           num_params=70_000_000_000,  # 70B parameters
-           hidden_size=8192,
-           num_layers=80,
-           vocab_size=32000,
-       ),
-       parallel_config=config,
-   )
-
-   if feasibility.is_feasible:
-       print("Configuration is feasible!")
-       print(f"Memory per worker: {feasibility.memory_per_worker_gb:.1f} GB")
-   else:
-       print(f"Not feasible: {feasibility.reason}")
-       print("Suggested alternatives:")
-       for alt in feasibility.alternatives:
-           print(f"  - {alt}")
-
-Allocation Response
--------------------
-
-The :class:`distensor.AllocationResult` provides everything needed for training:
-
-.. code-block:: python
-
-   allocation = ds.request_allocation(constraints=constraints)
-
-   # Core identifiers
-   print(f"Allocation ID: {allocation.allocation_id}")
-   print(f"Job ID: {allocation.job_id}")
-   print(f"Hub endpoint: {allocation.hub_endpoint}")
-
-   # Pre-built topology for Trainer
-   topology = allocation.topology
-   endpoints = allocation.worker_endpoints
-
-   # Individual worker details (AllocatedWorker objects)
-   for worker in allocation.workers:
-       print(f"\nWorker: {worker.node_id}")
-       print(f"  Endpoint: {worker.endpoint}")
-       print(f"  P2P Endpoint: {worker.p2p_endpoint}")
-       print(f"  GPU: {worker.gpu_type} ({worker.gpu_memory_gb}GB)")
-       print(f"  Position: DP={worker.dp_rank}, TP={worker.tp_rank}, PP={worker.pp_rank}")
-       print(f"  Lease expires: {worker.lease_expires_at}")
-
-Creating Trainer from Allocation
---------------------------------
-
-Use :class:`distensor.training.Trainer` with the allocation:
-
-.. code-block:: python
-
-   from distensor.training import Trainer
-
-   trainer = Trainer(
-       model=dist_model,
-       optimizer=dist_optimizer,
-       hub_endpoint=allocation.hub_endpoint,
-       job_id=allocation.job_id,
-       topology=allocation.topology,
-       node_endpoints=allocation.worker_endpoints,
-   )
-
-Lease Management
-----------------
-
-Extending Leases
-^^^^^^^^^^^^^^^^
-
-Use :func:`distensor.extend_allocation` before expiry:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   # Check remaining time
-   remaining = allocation.lease_remaining_seconds
-   print(f"Lease expires in: {remaining}s")
-
-   # Extend by 30 minutes
-   ds.extend_allocation(
-       allocation_id=allocation.allocation_id,
-       additional_seconds=1800,
-   )
-
-   # Or extend to a specific duration
-   ds.extend_allocation(
-       allocation_id=allocation.allocation_id,
-       total_seconds=7200,  # Extend to 2 hours total
-   )
-
-Releasing Workers
-^^^^^^^^^^^^^^^^^
-
-Use :func:`distensor.release_allocation` when done:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   # Explicit release
-   ds.release_allocation(allocation.allocation_id)
-
-Using Context Manager
-^^^^^^^^^^^^^^^^^^^^^
-
-For automatic cleanup, use the context manager:
-
-.. code-block:: python
-
-   import distensor as ds
-   from distensor.training import Trainer
-
-   ds.init(mode="cloud")
-
+   config = ds.ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
    constraints = ds.AllocationConstraints(
-       worker_count=8,
-       min_gpu_memory_gb=40,
+       worker_count=config.total_workers,
+       compute_backends=["cuda"],
+       min_gpu_memory_gb=40.0,
+       tp_degree=config.tensor_parallel,
+       pp_degree=config.pipeline_parallel,
+       lease_duration_seconds=3600,
    )
 
-   # Allocation is automatically released on exit
-   with ds.allocate(constraints=constraints) as allocation:
-       trainer = Trainer(
-           model=dist_model,
-           optimizer=dist_optimizer,
-           hub_endpoint=allocation.hub_endpoint,
-           job_id=allocation.job_id,
-           topology=allocation.topology,
-           node_endpoints=allocation.worker_endpoints,
-       )
-       result = trainer.run(data_loader, epochs=10)
+   result = ds.request_allocation(run_id="run_abc123", constraints=constraints)
 
-   # Workers released here, even on exception
+   if not result.success:
+       raise RuntimeError(f"Allocation failed: {result.error}")
 
-Querying Allocations
---------------------
+   print(f"Allocated {result.allocated_count}/{result.requested_count} workers")
+   for w in result.workers:
+       print(f"  {w.node_id} @ {w.endpoint}  "
+             f"(DP={w.dp_rank}, TP={w.tp_rank}, PP={w.pp_rank})")
 
-List and inspect existing allocations:
+The returned :class:`distensor.AllocationResult` exposes:
+
+- ``success`` (``bool``)
+- ``run_id`` (``str``)
+- ``workers`` (``list[AllocatedWorker]``)
+- ``requested_count``, ``allocated_count`` (``int``)
+- ``error`` (``str | None``)
+
+Each :class:`distensor.AllocatedWorker` carries ``allocation_id``,
+``node_id``, ``endpoint``, ``p2p_endpoint``, ``public_endpoint``,
+``gpu_type``, ``gpu_memory_gb``, ``compute_backend``, ``region``,
+``dp_rank``, ``tp_rank``, ``pp_rank``, and ``lease_expires_at``
+(Unix timestamp, float).
+
+Release Workers
+---------------
+
+Release all allocations for a run, or a specific subset:
 
 .. code-block:: python
 
-   import distensor as ds
+   # Release every allocation for the run
+   ds.release_allocation(run_id="run_abc123")
 
-   ds.init(mode="cloud")
+   # Or release specific allocations
+   ds.release_allocation(
+       run_id="run_abc123",
+       allocation_ids=[w.allocation_id for w in result.workers[:2]],
+   )
 
-   # List active allocations
-   allocations = ds.list_allocations(status="active")
-   for alloc in allocations:
-       print(f"{alloc.allocation_id}: {len(alloc.workers)} workers")
+Always release in a ``finally`` block to avoid paying for idle leases:
 
-   # Get specific allocation
-   allocation = ds.get_allocation(allocation_id="alloc_abc123")
+.. code-block:: python
+
+   result = ds.request_allocation(run_id="run_abc123", constraints=constraints)
+   try:
+       # ... training ...
+       pass
+   finally:
+       ds.release_allocation("run_abc123")
+
+Lease extension is available on the HTTP API
+(``POST /allocations/{allocation_id}/extend?duration_seconds=...``); there
+is no Python SDK wrapper. See :doc:`cloud-api`.
 
 Plan and Allocate
 -----------------
 
-Use :func:`distensor.plan_and_allocate` for automatic optimization:
+:func:`distensor.plan_and_allocate` derives the parallelism config from a
+:class:`distensor.ModelSpecs`, then requests matching workers in a single
+call:
 
 .. code-block:: python
 
    import distensor as ds
-   from distensor.hub.planner import ModelSpecs
 
    ds.init(mode="cloud")
 
-   result = ds.plan_and_allocate(
-       model_specs=ModelSpecs(
-           num_params=7_000_000_000,
-           hidden_size=4096,
-           num_layers=32,
-           vocab_size=32000,
-       ),
-       budget_per_hour=30.0,
-       target_batch_size=256,
+   model_specs = ds.ModelSpecs(
+       num_params=7_000_000_000,
+       dtype="bf16",
+       optimizer_strategy="zero3",
+       hidden_size=4096,
+       num_layers=32,
    )
 
-   print(f"Recommended config: {result.recommended_config}")
-   print(f"Estimated throughput: {result.estimated_tokens_per_second}")
+   alloc = ds.plan_and_allocate(
+       run_id="run_abc123",
+       model_specs=model_specs,
+       target_global_batch=128,
+       compute_backends=["cuda"],
+       memory_headroom=1.2,
+       lease_duration_seconds=3600,
+   )
 
-   # Allocation is included
-   allocation = result.allocation
+   print(f"Derived: DP={alloc.parallel_config.data_parallel} "
+         f"TP={alloc.parallel_config.tensor_parallel} "
+         f"PP={alloc.parallel_config.pipeline_parallel}")
+   print(f"Workers: {len(alloc.workers)}")
+   print(f"Micro-batch: {alloc.batch_recommendation.micro_batch_size}")
+   print(f"Memory per rank: {alloc.memory_per_rank_gb:.1f} GB")
+   print(f"Worker endpoints (rank order): {alloc.worker_endpoints()}")
+
+:class:`distensor.TrainingAllocation` properties:
+
+- ``parallel_config`` — derived :class:`distensor.ParallelConfig`
+- ``workers`` — list of :class:`distensor.AllocatedWorker`
+- ``batch_recommendation`` — :class:`distensor.BatchRecommendation`
+- ``memory_per_rank_gb`` — ``float``
+- ``worker_endpoints()`` — endpoints sorted by ``(dp_rank, pp_rank, tp_rank)``
+
+Accepted kwargs: ``target_global_batch``, ``compute_backends``, ``regions``,
+``min_tp_degree``, ``min_pp_degree``, ``max_tp_degree``, ``max_pp_degree``,
+``memory_headroom``, ``lease_duration_seconds``. There are no budget or
+target-batch-size shortcuts beyond these.
+
+Inspecting the Mesh
+-------------------
+
+Use :func:`distensor.query_mesh` to see what's available before committing:
+
+.. code-block:: python
+
+   mesh = ds.query_mesh()
+   print(f"Total workers: {mesh.total_workers}")
+   print(f"Available: {mesh.available_workers}")
+   print(f"GPU breakdown: {mesh.gpu_breakdown}")      # {"H100": 16, "A100": 32, ...}
+   print(f"Region breakdown: {mesh.region_breakdown}")
+
+:func:`distensor.check_availability` validates a specific config against
+current mesh state (no caching):
+
+.. code-block:: python
+
+   avail = ds.check_availability(config)
+   if not avail.feasible:
+       print(f"Workers required: {avail.workers_required}, "
+             f"available: {avail.workers_available}")
+       for issue in avail.issues:
+           print(f"  - {issue}")
+
+Offline Feasibility
+-------------------
+
+:func:`distensor.analyze_config_feasibility` runs a static memory/feasibility
+check from a model profile (no mesh query):
+
+.. code-block:: python
+
+   profile = ds.profile_model(model)
+   report = ds.analyze_config_feasibility(
+       model_profile=profile,
+       parallel_config=config,
+       available_gpu_memory_gb=80.0,
+   )
+
+   print(f"Feasible: {report.feasible}")
+   print(f"Memory fits: {report.memory_fits}")
+   print(f"Memory per stage (GB): {report.estimated_memory_per_stage}")
+   for issue in report.issues:
+       print(f"  issue: {issue}")
+
+Creating a Trainer
+------------------
+
+Pass the allocation's workers and endpoints into the trainer setup. Field
+names match the :class:`distensor.AllocatedWorker` dataclass — consult the
+Trainer API for the exact constructor signature.
 
 See Also
 --------
 
-- :doc:`cloud-api` - Run lifecycle management
-- :doc:`monitoring` - Monitoring allocations
-- :doc:`/runbooks/fault-management/recovery` - Handling worker failures
-- :doc:`/architecture/control-plane/cloud` - Cloud architecture
+- :doc:`cloud-api` — HTTP Cloud API (lease extension, run metadata)
+- :doc:`monitoring` — Monitoring runs and workers
+- :doc:`/runbooks/fault-management/recovery` — Handling worker failures
+- :doc:`/architecture/control-plane/cloud` — Cloud architecture

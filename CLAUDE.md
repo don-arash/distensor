@@ -331,6 +331,14 @@ plan/              # Development roadmap and implementation plans
 - Concise: explain *what* and *why*, not *how*
 - Private helpers need docstrings only if non-obvious
 
+### Architecture Documentation
+- **C4 zoom hierarchy**: `architecture/system-design/context.rst` is the outermost view (actors + external systems); `overview.rst` zooms in to containers (Hub, Cloud, Mesh); each subsystem page (control-plane, data-plane, training-stack, worker-nodes, supporting-systems) is the component zoom. Each page picks **one** zoom level — don't try to explain the whole system on any single page.
+- **One source of truth per fact**: ports, service names, proto methods, wire formats live on one page. Everywhere else links to it. Restating facts across pages is the #1 cause of doc drift.
+- **ADRs for load-bearing decisions**: any choice that would surprise a new contributor or be expensive to reverse gets an ADR in `docs/architecture/decisions/`. Copy `template.md`, number sequentially, keep under two pages. ADRs are immutable once accepted — supersede with a new one, don't edit.
+- **ADR triggers**: alters a load-bearing invariant (driver-mediated execution, explicit sharding, hub/cloud split, immutable ExecutionPlan, hybrid registry), changes a wire protocol or stored schema, shifts responsibility between Hub/Cloud/Worker/Trainer, or breaks public API.
+- **Update diagrams in the same PR** as the code they describe. The PR template's "Architecture impact" section enforces this.
+- **No aspirational APIs**: every code snippet, signature, and field name in docs must match real source. Document what exists; don't document TODOs.
+
 ### Type Hints
 - Complete type annotations for public functions
 - Modern Python typing (`list`, `dict`, `X | None`)

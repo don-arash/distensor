@@ -8,8 +8,8 @@ Hub-backed state.
 
    Full implementation guide: :doc:`/modules/cloud`
 
-Hub ↔ Cloud Separation
-----------------------
+Hub <-> Cloud Separation
+------------------------
 
 .. list-table::
    :header-rows: 1
@@ -38,22 +38,22 @@ Data Flow
        subgraph Workers
            W[Workers]
        end
-       
+
        subgraph Hub["Hub (gRPC :50051)"]
            REG["RegisterNode<br/>(version validation)"]
            HB["HeartbeatNode<br/>(HOT PATH)"]
        end
-       
+
        subgraph Storage
-           REDIS["REDIS<br/>worker:{id} → endpoint, status<br/>workers:active → Set of ids<br/>heartbeat:{id} → TTL expiry"]
+           REDIS["Redis<br/>worker:{id} -> endpoint, status<br/>workers:active -> Set of ids<br/>heartbeat:{id} -> TTL expiry"]
            PG[Postgres<br/>Worker row]
        end
-       
+
        subgraph Clients
            UI[UI/SDK]
            CLOUD["Cloud API<br/>(HTTP :8000)"]
        end
-       
+
        W --> REG
        W --> HB
        REG --> REDIS
@@ -62,7 +62,7 @@ Data Flow
        UI --> CLOUD
        CLOUD -->|read| REDIS
        CLOUD -->|read| PG
-       
+
        style Hub fill:#e8f5e9
        style Storage fill:#fff3e0
        style Clients fill:#e3f2fd
@@ -70,7 +70,7 @@ Data Flow
 Separation Benefits
 -------------------
 
-- **Failure isolation**: HTTP API down → training continues
+- **Failure isolation**: HTTP API down -> training continues
 - **Independent scaling**: Different traffic patterns
 - **Clean auth models**: Worker credentials vs user API keys
 - **Performance**: Heartbeats hit Redis only (no database writes)
@@ -78,40 +78,72 @@ Separation Benefits
 Services
 --------
 
-- **AuthService**: API key management and validation
-- **RunService**: Run lifecycle (create, progress, cancel)
-- **AllocationService**: Matchmaking and lease management
-- **AccountingService**: Usage tracking and billing ledger
-- **TelemetryService**: Metrics and logs ingestion
+The ``distensor.cloud.services`` package contains the business-logic layer
+consumed by the FastAPI routers:
 
-API Endpoints
--------------
+- **AuthService** (``auth.py``): API key issuance and validation (``dt_u_``,
+  ``dt_p_``, and legacy ``dst_*`` formats), role scoping.
+- **OAuthService** (``oauth.py``): Google OAuth sign-in flow and account linking.
+- **OnboardingService** (``onboarding.py``): First-run onboarding for trainers
+  and providers.
+- **RunService** (``run.py``): Run lifecycle (create, progress, cancel, query).
+- **AllocationService** (``allocation.py``): Matchmaking, lease acquisition and
+  renewal.
+- **WorkerRegistryService** (``worker_registry.py``): Read-only views over the
+  Hub-written worker state in Redis + Postgres.
+- **AccountingService** (``accounting.py``): Usage tracking and the billing
+  ledger.
+- **TelemetryService** (``telemetry.py``): Metrics and log ingestion from
+  workers.
 
-Trainer Endpoints
-^^^^^^^^^^^^^^^^^
+API Routers
+-----------
 
-- ``POST /runs`` - Create a run
-- ``GET /runs`` - List runs
-- ``GET /runs/{id}`` - Run details
-- ``PATCH /runs/{id}/progress`` - Update progress
-- ``POST /runs/{id}/cancel`` - Cancel run
+Routers are mounted by ``distensor.cloud.api.main.create_app`` and live in
+``distensor/cloud/api/routers/``:
 
-Provider Endpoints (Read-Only)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- ``auth`` (``/auth``) - API key management, login, whoami.
+- ``oauth`` (``/auth``) - Google OAuth callback and session exchange.
+- ``runs`` (``/runs``) - Trainer-facing run CRUD and progress updates.
+- ``workers`` (``/workers``) - Provider-facing read-only worker views.
+- ``allocations`` (``/allocations``) - Lease creation, renewal, release.
+- ``usage`` (``/usage``) - Usage reports, invoices, credit balance.
+- ``admin`` (``/admin``) - Operator endpoints (providers, revocation, audit).
+- ``install`` (``/install``) - Rendered installer script and PEP 503 package
+  index for the provider node app.
+- WebSocket router (``/ws``) - Live updates for dashboards.
 
-- ``GET /workers`` - List workers for provider
-- ``GET /workers/{id}`` - Worker details
+Representative endpoints
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Trainer:
+
+- ``POST /runs`` - create a run
+- ``GET /runs`` - list runs
+- ``GET /runs/{id}`` - run details
+- ``PATCH /runs/{id}/progress`` - update progress
+- ``POST /runs/{id}/cancel`` - cancel run
+
+Provider (read-only):
+
+- ``GET /workers`` - list workers for provider
+- ``GET /workers/{id}`` - worker details
 
 .. note::
 
    Worker registration and heartbeats go through Hub gRPC, not Cloud HTTP.
+   The ``workers`` router only serves views built from Hub-written state.
 
-Admin Endpoints
-^^^^^^^^^^^^^^^
+Admin:
 
-- ``GET /admin/providers`` - List providers
-- ``POST /admin/workers/{id}/revoke`` - Revoke worker
-- ``GET /admin/runs/{id}/audit`` - Export audit trail
+- ``GET /admin/providers`` - list providers
+- ``POST /admin/workers/{id}/revoke`` - revoke worker
+- ``GET /admin/runs/{id}/audit`` - export audit trail
+
+Install:
+
+- ``GET /install/install.sh`` - rendered installer for the provider node app
+- ``GET /install/simple/`` - PEP 503 package index for distensor wheels
 
 API Reference
 -------------

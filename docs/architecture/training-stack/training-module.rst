@@ -16,7 +16,7 @@ Overview
    flowchart TB
        subgraph Driver["User Process (Driver)"]
            subgraph TrainerBox["Trainer"]
-               T["High-level API: fit(), train_step()<br/>Manages training loop, checkpointing, callbacks<br/>Coordinates topology assignment via Hub"]
+               T["High-level API: run(), train_step()<br/>Manages training loop, checkpointing, callbacks<br/>Coordinates topology assignment via Hub"]
            end
            
            PS["PipelineScheduler<br/>GPipe / 1F1B"]

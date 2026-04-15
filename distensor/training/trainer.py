@@ -520,8 +520,8 @@ class Trainer:
         using rank-labeled placeholder worker IDs.
 
         Returns:
-            Mermaid flowchart text (including the ```mermaid fence) suitable for
-            embedding in docs or pasting into Mermaid renderers.
+            Mermaid flowchart text (including the leading ``mermaid`` fence)
+            suitable for embedding in docs or pasting into Mermaid renderers.
 
         Example:
             >>> from distensor.training import Trainer

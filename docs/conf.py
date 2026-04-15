@@ -28,12 +28,13 @@ myst_enable_extensions = [
     "tasklist",
 ]
 myst_heading_anchors = 3
+myst_fence_as_directive = ["mermaid"]
 
 # Mermaid configuration
 mermaid_version = "10.6.1"
 
 templates_path: list[str] = []
-exclude_patterns = ["_build"]
+exclude_patterns = ["_build", "superpowers"]
 
 root_doc = "index"
 
@@ -50,7 +51,8 @@ html_theme_options = {
     "navbar_end": ["search-field"],
     "show_prev_next": False,
     "secondary_sidebar_items": ["page-toc"],
-    "pygment_light_style": "monokai",
-    "pygment_dark_style": "monokai",
-    "default_mode": "dark",
+    "pygments_light_style": "monokai",
+    "pygments_dark_style": "monokai",
 }
+
+html_context = {"default_mode": "dark"}

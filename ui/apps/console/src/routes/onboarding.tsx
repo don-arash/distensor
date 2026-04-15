@@ -74,7 +74,7 @@ export default function OnboardingRoute() {
                 >
                   <span
                     style={{
-                      fontFamily: "var(--font-display)",
+                      fontFamily: "var(--font-body)",
                       fontSize: 15,
                       fontWeight: 600,
                       color: "var(--text)",
@@ -96,7 +96,7 @@ export default function OnboardingRoute() {
                   style={{
                     fontFamily: "var(--font-mono)",
                     fontSize: 11,
-                    color: "var(--text-muted)",
+                    color: "var(--text-faint)",
                   }}
                 >
                   Submit runs, define parallelism, monitor loss curves
@@ -126,7 +126,7 @@ export default function OnboardingRoute() {
                 >
                   <span
                     style={{
-                      fontFamily: "var(--font-display)",
+                      fontFamily: "var(--font-body)",
                       fontSize: 15,
                       fontWeight: 600,
                       color: "var(--text)",
@@ -150,7 +150,7 @@ export default function OnboardingRoute() {
                   style={{
                     fontFamily: "var(--font-mono)",
                     fontSize: 11,
-                    color: "var(--text-muted)",
+                    color: "var(--text-faint)",
                   }}
                 >
                   Contribute GPUs, earn per compute-hour, track your fleet
@@ -174,7 +174,7 @@ export default function OnboardingRoute() {
             <h2 style={{ marginTop: 8 }}>Save your provider key</h2>
             <p
               style={{
-                color: "var(--text-dim)",
+                color: "var(--text-muted)",
                 fontSize: 12,
                 lineHeight: 1.7,
               }}

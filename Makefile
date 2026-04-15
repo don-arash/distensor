@@ -257,6 +257,8 @@ ui-build: console-build
 # ============================================================================
 
 docs-build:
+	@echo "Syncing design tokens into docs CSS..."
+	@python3 scripts/sync_design_tokens.py
 	uv run python -m sphinx -b html docs docs/_build/html
 
 docs-serve: docs-build
@@ -290,8 +292,21 @@ sandbox-scenario:
 # Sandbox with Cloud Control Plane
 # ============================================================================
 
+# Force container-network URLs so that compose substitution ignores any
+# host-local values in .env (which uses `localhost` for dev processes running
+# outside Docker). Shell env takes precedence over the auto-loaded .env file.
+#
+# Note: intentionally NOT passing --project-directory. In compose v2+ the
+# project directory defaults to the directory of the compose file (docker/),
+# so `build.context: ..` resolves to the repo root. Passing `--project-directory .`
+# would break context resolution under compose v5.
+SANDBOX_CLOUD_COMPOSE = env \
+	DATABASE_URL=postgresql://distensor:distensor@postgres:5432/distensor \
+	REDIS_URL=redis://redis:6379/0 \
+	docker compose -p distensor-cloud -f docker/docker-compose.yml
+
 sandbox-cloud-up:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml up -d --build
+	$(SANDBOX_CLOUD_COMPOSE) up -d --build
 	@echo "Waiting for services to be healthy..."
 	@sleep 5
 	@echo ""
@@ -305,21 +320,21 @@ sandbox-cloud-up:
 	@echo "Run scenarios with: make sandbox-cloud-scenario SCENARIO=dp_only"
 
 sandbox-cloud-down:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml down -v --remove-orphans
+	$(SANDBOX_CLOUD_COMPOSE) down -v --remove-orphans
 
 sandbox-cloud-logs:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml logs -f
+	$(SANDBOX_CLOUD_COMPOSE) logs -f
 
 sandbox-cloud-scenario:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)
+	$(SANDBOX_CLOUD_COMPOSE) exec runner python -m sandbox.runner --scenario $(SCENARIO)
 
 sandbox-cloud-migrate:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
+	$(SANDBOX_CLOUD_COMPOSE) exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
 
 # Seed dev trainer + provider accounts inside the sandbox cloud DB and
 # print API keys you can paste into the console.
 sandbox-cloud-seed:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api python /app/scripts/seed_dev_accounts.py
+	$(SANDBOX_CLOUD_COMPOSE) exec api python /app/scripts/seed_dev_accounts.py
 
 # Run the console dev server pointed at the sandbox cloud API on
 # localhost:8000. Open http://localhost:5173 and sign in with one of the

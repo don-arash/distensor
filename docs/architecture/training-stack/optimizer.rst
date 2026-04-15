@@ -13,45 +13,81 @@ Overview
 .. mermaid::
 
    flowchart TB
-       subgraph DistOpt["Distributed Optimizer"]
+       subgraph DistOpt["distensor.optim"]
            DO[DistributedOptimizer]
+           BO[base_optimizer<br/>torch.optim.Optimizer]
            GS[GradientSynchronizer]
-           GC[GradientClipper]
-           BO[Base Optimizer]
-           AR[AllReduce<br/>DP groups]
-           NC[Norm clipping]
-           PU[Parameter updates]
-           
+           CL["clip_grad_norm /<br/>clip_grad_value"]
+           AR["AllReduce<br/>(ring/tree/...)"]
+           SS[SyncStats]
+
            DO --> GS
-           DO --> GC
+           DO --> CL
            DO --> BO
            GS --> AR
-           GC --> NC
-           BO --> PU
+           GS --> SS
        end
-       
+
        style DistOpt fill:#e3f2fd
+
+DistributedOptimizer
+--------------------
+
+Wraps a PyTorch optimizer, adds DP gradient sync, clipping, accumulation,
+and NaN handling:
+
+.. code-block:: python
+
+   import torch
+   from distensor.core.config import ParallelConfig
+   from distensor.nn import DistributedModel, StageMapping
+   from distensor.optim import DistributedOptimizer
+
+   dist_model = DistributedModel(
+       model, ParallelConfig(data_parallel=4), StageMapping.from_dict({0: ["0"]})
+   )
+
+   base = torch.optim.AdamW(dist_model.parameters(), lr=1e-4)
+   optimizer = DistributedOptimizer(
+       base_optimizer=base,
+       model=dist_model,
+       grad_clip=1.0,
+       grad_clip_type="norm",        # or "value"
+       sync_frequency=1,              # >1 enables gradient accumulation
+       skip_on_nan=False,
+       allreduce_algorithm=None,      # defaults to config
+       bucket_size_mb=25.0,
+       dp_context=None,               # optional collective context
+   )
 
 GradientSynchronizer
 --------------------
 
-Coordinates gradient averaging across DP replicas:
+Owns the AllReduce of parameter gradients across DP replicas. Buckets
+parameters into flat buffers to amortize AllReduce latency.
 
 .. code-block:: python
 
-   from distensor.optim import GradientSynchronizer
+   from distensor.optim import GradientSynchronizer, create_dp_context
 
-   sync = GradientSynchronizer(
-       algorithm="ring",
-       bucket_size_mb=25.0,
-   )
+   sync = GradientSynchronizer(algorithm="ring", bucket_size_mb=25.0)
 
-   # Sync all gradients
-   stats = sync.sync_gradients(model.parameters(), dp_group)
+   # With an explicit CollectiveContext:
+   stats = sync.sync_gradients(model.parameters(), context)
 
-**Bucketing**:
+   # Or directly from a WorkerTopology DPGroup:
+   stats = sync.sync_gradients_from_dp_group(model.parameters(), dp_group)
 
-Gradients are grouped into buckets for efficient AllReduce:
+``algorithm`` is forwarded to ``distensor.primitives.create_allreduce`` and
+may be any registered backend (``ring``, ``tree``, ``direct``, ...).
+Setting ``bucket_size_mb=0`` disables bucketing and falls back to
+per-parameter AllReduce.
+
+``SyncStats`` returns ``grad_norm_before``, ``grad_norm_after``,
+``num_params``, ``total_elements``, and ``sync_time_ms``.
+
+Bucketing
+~~~~~~~~~
 
 .. mermaid::
 
@@ -63,151 +99,109 @@ Gradients are grouped into buckets for efficient AllReduce:
            g4["g4: 8MB"]
            g5["g5: 3MB"]
        end
-       
-       subgraph Bucket1["Bucket 1: 16MB"]
-           b1["g1 + g2 + g3"]
+       subgraph B1["Bucket 1"]
+           b1["g1+g2+g3"]
        end
-       
-       subgraph Bucket2["Bucket 2: 11MB"]
-           b2["g4 + g5"]
+       subgraph B2["Bucket 2"]
+           b2["g4+g5"]
        end
-       
        g1 --> b1
        g2 --> b1
        g3 --> b1
        g4 --> b2
        g5 --> b2
-       
        b1 --> AR1[AllReduce]
        b2 --> AR2[AllReduce]
 
-Benefits:
+Gradient Averaging
+------------------
 
-- Fewer AllReduce calls
-- Better bandwidth utilization
-- Amortize latency overhead
-
-Gradient Scaling
-----------------
-
-After AllReduce, gradients are scaled by ``1/dp_degree``:
-
-.. mermaid::
-
-   flowchart LR
-       subgraph Workers["Local Gradients"]
-           W0["Worker 0: 4.0"]
-           W1["Worker 1: 6.0"]
-           W2["Worker 2: 2.0"]
-       end
-       
-       AR["AllReduce<br/>(SUM): 12.0"]
-       SC["Scale: 12.0 / 3 = 4.0<br/>(average)"]
-       
-       W0 --> AR
-       W1 --> AR
-       W2 --> AR
-       AR --> SC
-
-This ensures correct learning regardless of DP degree.
+``GradientSynchronizer`` constructs the AllReduce with
+``ReduceOp.AVG`` - the primitive averages across participants, so no
+explicit post-AllReduce scale-by-``1/dp_degree`` is applied in user code.
 
 Gradient Clipping
 -----------------
 
-Clip gradients before optimizer step:
+.. code-block:: python
+
+   from distensor.optim import (
+       clip_grad_norm,
+       clip_grad_value,
+       compute_grad_norm,
+       compute_global_grad_norm,
+       check_grad_health,
+   )
+
+   # Distributed-aware norm clipping (global norm when context is provided)
+   total_norm = clip_grad_norm(
+       model.parameters(),
+       max_norm=1.0,
+       norm_type=2.0,
+       context=dp_context,   # None for single-worker / local mode
+   )
+
+   clip_grad_value(model.parameters(), clip_value=5.0)
+
+   healthy, stats = check_grad_health(model.parameters())
+   # stats: {"nan_count", "inf_count", "total_params"}
+
+``compute_global_grad_norm`` AllReduces local ``norm^p`` values across the
+DP group and takes the p-th root, so the returned norm matches a
+single-process reference.
+
+ZeRO-3 Sharding
+---------------
+
+``distensor.optim.zero3`` exposes the ZeRO-3 handle used by the model for
+full parameter sharding:
 
 .. code-block:: python
 
-   from distensor.optim import clip_grad_norm
+   from distensor.optim import (
+       ParamShardSpec,
+       Zero3ShardHandle,
+       create_zero3_handle,
+       estimate_optimizer_state_size,
+   )
 
-   # After sync, before optimizer.step()
-   total_norm = clip_grad_norm(model.parameters(), max_norm=1.0)
+See :doc:`/architecture/data-plane/sync-patterns` for the AllGather /
+ReduceScatter flows driven by the handle.
 
-For distributed training, norms are computed across all workers.
+LR Schedulers
+-------------
 
-OptimizerStrategy
------------------
-
-Different strategies for optimizer state distribution:
-
-.. mermaid::
-
-   flowchart TB
-       subgraph Classic["Classic DP"]
-           C1["Full parameters"]
-           C2["Full optimizer state"]
-           C3["AllReduce gradients"]
-       end
-       
-       subgraph Z1["ZeRO-1"]
-           Z1a["Full parameters"]
-           Z1b["Partitioned optimizer (1/N)"]
-           Z1c["AllReduce + AllGather"]
-       end
-       
-       subgraph Z2["ZeRO-2"]
-           Z2a["Full parameters"]
-           Z2b["Partitioned optimizer"]
-           Z2c["ReduceScatter gradients"]
-       end
-       
-       subgraph Z3["ZeRO-3"]
-           Z3a["Partitioned parameters"]
-           Z3b["Partitioned optimizer"]
-           Z3c["AllGather per layer"]
-       end
-       
-       Classic --> Z1
-       Z1 --> Z2
-       Z2 --> Z3
-       
-       style Classic fill:#ffebee
-       style Z1 fill:#fff3e0
-       style Z2 fill:#e8f5e9
-       style Z3 fill:#e3f2fd
-
-Memory Comparison
------------------
-
-For a model with:
-
-- Parameters: P bytes
-- Optimizer state: 2P bytes (AdamW: momentum + variance)
-- Gradients: P bytes
-
-.. list-table::
-   :header-rows: 1
-
-   * - Strategy
-     - Per-Worker Memory
-     - Communication
-   * - Classic DP
-     - 4P
-     - AllReduce(P)
-   * - ZeRO-1
-     - P + 2P/N + P = 2P + 2P/N
-     - AllReduce(P) + AllGather(P)
-   * - ZeRO-2
-     - P + 2P/N + P/N = P + 3P/N
-     - ReduceScatter(P) + AllGather(P)
-   * - ZeRO-3
-     - P/N + 2P/N + P/N = 4P/N
-     - AllGather(P) per layer
-
-Optimizer Step Distribution
----------------------------
-
-Optimizer step is executed on each worker:
+All schedulers are distributed-state-dict aware (``DistributedLRScheduler``):
 
 .. code-block:: python
 
-   # Driver sends OptimizerStepCommand
-   for worker in workers:
-       worker.optimizer_step()
+   from distensor.optim import (
+       create_cosine_annealing_lr,
+       create_linear_warmup_lr,
+       create_one_cycle_lr,
+       create_step_lr,
+       create_warmup_cosine_lr,
+   )
 
-   # Each worker applies update locally
-   shard.optimizer.step()
-   shard.optimizer.zero_grad()
+   scheduler = create_warmup_cosine_lr(
+       optimizer, warmup_steps=1000, total_steps=10_000
+   )
+
+State Dict
+----------
+
+.. code-block:: python
+
+   from distensor.optim import (
+       DistributedOptimizerState,
+       OptimizerStateMetadata,
+       build_param_id_mapping,
+       extract_state_dict,
+       restore_state_dict,
+   )
+
+Used by the checkpoint subsystem to persist optimizer state across
+distributed workers.
 
 Integration with Training
 -------------------------
@@ -217,13 +211,11 @@ Integration with Training
    sequenceDiagram
        participant T as Trainer
        participant W as Workers
-       
        Note over W: Backward pass completes
        T->>W: SyncGradients
-       Note over W: AllReduce (DP group)
-       Note over W: Scale by 1/dp_degree
+       Note over W: AllReduce(AVG) via GradientSynchronizer
        T->>W: OptimizerStep
-       Note over W: Apply updates + zero_grad
+       Note over W: base_optimizer.step() + zero_grad()
 
 See Also
 --------

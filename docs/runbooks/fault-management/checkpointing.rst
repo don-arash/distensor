@@ -143,29 +143,41 @@ correct post-step weights, see the sandbox
 Checkpoint Storage
 ------------------
 
-Checkpoints can be stored locally or in cloud storage:
+The storage backend is derived from the ``path`` argument passed to
+``trainer.save_checkpoint(path)`` / ``trainer.load_checkpoint(path)``.
+``distensor.checkpoint.get_storage_backend`` parses the URI scheme:
 
 .. code-block:: python
 
    # Local filesystem
-   trainer = Trainer(..., checkpoint_dir="/local/path")
+   trainer.save_checkpoint("/local/path/step_1000")
+   trainer.save_checkpoint("file:///local/path/step_1000")
 
-   # S3 (requires distensor[cloud])
-   trainer = Trainer(..., checkpoint_dir="s3://bucket/checkpoints")
+   # AWS S3 (requires boto3)
+   trainer.save_checkpoint("s3://my-bucket/checkpoints/step_1000")
 
-   # GCS
-   trainer = Trainer(..., checkpoint_dir="gs://bucket/checkpoints")
+   # Google Cloud Storage (requires google-cloud-storage)
+   trainer.save_checkpoint("gs://my-bucket/checkpoints/step_1000")
+
+Backends are implemented in ``distensor.checkpoint.storage``
+(``LocalStorage``, ``S3Storage``, ``GCSStorage``).
 
 Failure Recovery
 ----------------
 
-When a worker fails during training:
+Recovery today is **driver-side** — there is no automatic pause / replace
+/ resume flow in the ``Trainer``. The building blocks below are in
+place; orchestration on top of them is the caller's responsibility:
 
-1. The hub detects the failure via missed heartbeats
-2. Training pauses automatically
-3. A replacement worker is allocated (if available)
-4. The trainer restores the failed worker's shard from the latest checkpoint
-5. Training resumes
+1. The hub detects the failure via missed worker heartbeats.
+2. ``trainer.run()`` raises ``TrainingError`` (or ``CommunicationError``)
+   and tears down worker connections.
+3. The driver catches the exception, requests replacement workers, and
+   rebuilds ``Trainer`` with a fresh topology + endpoint map.
+4. ``trainer.run(..., resume_from=path)`` triggers ``load_checkpoint``
+   and reloads every worker's shard from the checkpoint directory.
+
+See :doc:`recovery` for the full pattern.
 
 Best Practices
 --------------
@@ -173,11 +185,9 @@ Best Practices
 1. **Checkpoint frequency**: Balance between recovery time and storage/overhead.
    Recommended: every 500-1000 steps for large models.
 
-2. **Checkpoint retention**: Keep the last N checkpoints to limit storage.
-   The trainer auto-prunes older checkpoints by default.
+2. **Checkpoint retention**: Prune old checkpoints from your driver or
+   scheduler — the library does not auto-prune.
 
-3. **Async checkpointing**: Checkpointing runs asynchronously to minimize
-   training overhead. The trainer ensures consistency.
-
-4. **Validate on restore**: The trainer validates topology matches when
-   resuming. Mismatched topologies require re-sharding.
+3. **Validate on restore**: Each worker's shard is matched by topology
+   coordinate (``dp``/``tp``/``pp``) from the manifest. Mismatched
+   topologies require re-sharding before resume.

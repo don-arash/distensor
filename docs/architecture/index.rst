@@ -8,6 +8,7 @@ This section covers system design, implementation details, and optimization oppo
    :maxdepth: 2
    :caption: System Design
 
+   system-design/context
    system-design/overview
    system-design/design-principles
    system-design/execution-modes
@@ -66,7 +67,12 @@ This section covers system design, implementation details, and optimization oppo
 
 .. toctree::
    :maxdepth: 1
+   :caption: Decisions
+
+   decisions/index
+
+.. toctree::
+   :maxdepth: 1
    :caption: Reference
 
    components
-   /modules/index

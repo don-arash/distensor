@@ -97,7 +97,7 @@ export default function WorkerDetailRoute() {
         style={{
           fontFamily: "var(--font-mono)",
           fontSize: 11,
-          color: "var(--text-muted)",
+          color: "var(--text-faint)",
           marginBottom: 24,
           display: "flex",
           gap: 16,
@@ -173,11 +173,11 @@ export default function WorkerDetailRoute() {
                 />
                 <XAxis
                   dataKey="time"
-                  stroke="var(--text-muted)"
+                  stroke="var(--text-faint)"
                   hide
                 />
                 <YAxis
-                  stroke="var(--text-muted)"
+                  stroke="var(--text-faint)"
                   domain={[0, 100]}
                   unit="%"
                   fontSize={10}
@@ -196,8 +196,8 @@ export default function WorkerDetailRoute() {
                 <Area
                   type="monotone"
                   dataKey="mem"
-                  stroke="var(--blue)"
-                  fill="var(--blue-dim)"
+                  stroke="var(--accent)"
+                  fill="var(--accent-dim)"
                   strokeWidth={2}
                   name="Memory %"
                 />

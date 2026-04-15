@@ -14,38 +14,49 @@ Or with options::
     distensor --host 127.0.0.1:50054   # Override status endpoint
     distensor --log-level DEBUG         # TUI debug logging
 
-Screens
--------
+Layout
+------
 
-Navigate between screens using the key shown in the footer.
+The app runs a persistent sidebar on the left and swaps content panels
+on the right via a ``ContentSwitcher``. The footer shows the active
+keybindings for the current panel.
+
+Global keybindings:
+
+.. list-table::
+   :widths: 12 50
+   :header-rows: 1
+
+   * - Key
+     - Action
+   * - ``d``
+     - Switch to Dashboard panel
+   * - ``h``
+     - Switch to Health panel
+   * - ``l``
+     - Switch to Logs panel
+   * - ``s``
+     - Switch to Settings panel
+   * - ``↑`` / ``↓``
+     - Move focus to previous/next sidebar item (also switches panel)
+   * - ``q``
+     - Quit
+
+Panels
+------
 
 Dashboard (default)
 ^^^^^^^^^^^^^^^^^^^
 
-The landing screen. Shows:
+Landing panel. Composed of:
 
-- **Status bar** — connection dot (green/red), node ID, backend, uptime.
-- **Active Work panel** — loaded shards by job, pipeline stage, DP/TP
-  rank, and layer count. Shows "idle" when no work is assigned.
-- **Metrics panel** — GPU memory usage, CPU utilization, heartbeat age.
-- **Session stats** — shard count, last loss, last gradient norm.
+- **Metric cards** — GPU memory, CPU utilization, shard count.
+- **Active Work table** — loaded shards per job (pipeline stage,
+  DP/TP rank, layer count). Empty when no work is assigned.
+- **Health strip** — compact summary of the latest ``/health`` checks.
 
-All values come from ``/status`` and ``/metrics`` endpoints, polled
+Values come from ``/status``, ``/metrics``, and ``/health``, polled
 every 0.5 seconds. Nothing is synthetic or mocked.
-
-Keybindings:
-
-.. list-table::
-   :widths: 10 50
-
-   * - ``h``
-     - Switch to Health screen
-   * - ``l``
-     - Switch to Logs screen
-   * - ``s``
-     - Switch to Settings screen
-   * - ``q``
-     - Quit
 
 Health
 ^^^^^^
@@ -57,27 +68,20 @@ Environment sanity checks from the ``/health`` endpoint:
 - disTensor library version
 - torch MPS availability
 - MLX import check
-- Hub reachability (TCP connect + protocol version)
+- Hub reachability
 - Keychain backend present and writable
 
-Each row shows green **✓** or red **✗** with the underlying detail.
+Each row reports ``ok`` / not-ok plus the underlying detail string
+returned by the server.
 
-Keybindings:
-
-.. list-table::
-   :widths: 10 50
-
-   * - ``r``
-     - Re-run all checks
-   * - ``d``
-     - Back to Dashboard
+Panel-specific key: ``r`` re-runs the checks immediately.
 
 Logs
 ^^^^
 
 Live tail of the supervisor's log file, pulled from ``/logs?tail=N``.
 
-Keybindings:
+Panel-specific keys:
 
 .. list-table::
    :widths: 10 50
@@ -86,15 +90,13 @@ Keybindings:
      - Toggle follow mode (auto-scroll on/off)
    * - ``c``
      - Clear the displayed log lines
-   * - ``d``
-     - Back to Dashboard
 
 Settings
 ^^^^^^^^
 
-Read-only display of current configuration:
+Read-only display of current configuration (from ``/config`` plus
+``/status``):
 
-- API key presence (masked — never shows the secret)
 - Hub endpoint
 - Cloud API endpoint
 - Device selection
@@ -102,6 +104,7 @@ Read-only display of current configuration:
 - Status port
 - Log file path
 - Config file path
+- API key presence (never shows the secret)
 
 Actions (rotate key, restart, quit) land in a future milestone.
 
@@ -113,12 +116,12 @@ does not exist or no credentials are stored, the onboarding modal
 appears:
 
 1. **Welcome** — explains what the TUI is about to do.
-2. **API key input** — masked field. Validates against the cloud API
-   (``GET /auth/me``).
-3. **Store credential** — calls ``distensor-server setup --api-key STDIN``.
-4. **Start the server** — shells out to ``distensor-server start``.
-5. **Wait** — polls the status endpoint for up to 15 seconds.
-6. **Dashboard** — the modal dismisses and the live dashboard appears.
+2. **API key input** — masked field. Validated against the cloud API.
+3. **Connecting** — stores credentials via
+   ``distensor-server setup --api-key STDIN``, starts the server via
+   ``distensor-server start``, then polls the status endpoint until
+   it responds.
+4. **Dashboard** — the modal dismisses and the live dashboard appears.
 
 Subsequent launches skip onboarding and go straight to the Dashboard.
 

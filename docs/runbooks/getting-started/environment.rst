@@ -56,19 +56,17 @@ For end-to-end testing with cloud infrastructure:
 Production
 ----------
 
-For production deployments:
+For production deployments, point the trainer at your hub and supply
+the API key issued by the cloud control plane:
 
 .. code-block:: bash
 
-   # TLS configuration (recommended)
-   export DISTENSOR_TLS_CERT=/path/to/cert.pem
-   export DISTENSOR_TLS_KEY=/path/to/key.pem
-
-   # Authentication
    export DISTENSOR_API_KEY=dt_u_your_prod_key
-
-   # Endpoints — set to your hub server address.
    export DISTENSOR_HUB_ENDPOINT=<your-hub-server>:50051
+
+TLS for worker/hub gRPC is configured via the ``--tls-cert`` /
+``--tls-ca`` CLI flags on ``distensor-node`` and the hub server — not
+through environment variables.
 
 See Also
 --------

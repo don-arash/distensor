@@ -309,10 +309,15 @@ class TopologyRegistry:
         provided, enabling topology-aware placement from a planner.
 
         The node_ids are consumed in this order:
+
         - For each DP replica (dp_rank 0 to dp_degree-1):
+
           - For each PP stage (pp_stage 0 to pp_degree-1):
+
             - For each TP rank (tp_rank 0 to tp_degree-1):
+
               - For each SP rank (sp_rank 0 to sp_degree-1):
+
                 - Assign next node from node_ids
 
         This matches the planner's PlacementMapping.node_order format where

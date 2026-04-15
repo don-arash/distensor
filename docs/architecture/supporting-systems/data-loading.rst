@@ -14,41 +14,42 @@ Overview
 
    flowchart LR
        subgraph Pipeline["Data Loading Pipeline"]
-           DS["DataSource<br/>(Files, S3/GCS, Stream)"]
-           DL["DataLoader<br/>(Batching, Shuffle, Prefetch)"]
-           BS["BatchSplitter<br/>(DP Split, Micro-batching)"]
-           DP["DP Replicas"]
-           
+           DS["DataSource<br/>(FileSource, SyntheticSource)"]
+           DL["DataLoader<br/>(Prefetch, Shuffle, State)"]
+           BS["BatchSplitter<br/>(DP split, Micro-batches)"]
+           SM["StreamManager<br/>(gRPC to Stage 0)"]
+           DP["Stage 0 Workers"]
+
            DS --> DL
            DL --> BS
-           BS --> DP
+           BS --> SM
+           SM --> DP
        end
-       
+
        style Pipeline fill:#e3f2fd
 
 DataSource
 ----------
 
-Abstract data source interface:
+Abstract data source interface (``distensor.data.sources``):
 
 .. code-block:: python
 
    class DataSource(ABC):
-       def __iter__(self) -> Iterator[dict]: ...
+       def __iter__(self) -> DataSourceIterator: ...
        def __len__(self) -> int: ...
-       def get_state(self) -> dict: ...
-       def set_state(self, state: dict) -> None: ...
+       def state_dict(self) -> dict[str, Any]: ...
+       def load_state_dict(self, state: dict[str, Any]) -> None: ...
 
-Implementations:
+Implementations shipped in ``distensor.data``:
 
-- ``FileSource``: Read from files (local, S3, GCS)
-- ``SyntheticSource``: Generate synthetic data
-- ``StreamingSource``: Stream from remote endpoint
+- ``FileSource``: Read local files (``.pt``, ``.pth``, ``.safetensors``, ``.npy``, ``.jsonl``)
+- ``SyntheticSource``: Deterministic token-like samples for tests
 
 DataLoader
 ----------
 
-Main data loading interface:
+Main data loading interface (``distensor.data.loader.DataLoader``):
 
 .. code-block:: python
 
@@ -56,10 +57,14 @@ Main data loading interface:
        source=source,
        global_batch_size=256,
        micro_batch_size=32,
+       dp_degree=4,
+       prefetch_batches=4,
+       num_workers=2,
        shuffle=True,
        seed=42,
-       num_workers=4,
-       prefetch_batches=4,
+       drop_last=True,
+       pin_memory=False,
+       stream_manager=None,  # Optional StreamManager for gRPC streaming to Stage 0
    )
 
 **Batch Flow**:
@@ -110,38 +115,29 @@ Data loader state is serializable for exact resume:
 
 .. code-block:: python
 
-   # Get current state
-   state = loader.get_state()
-   # Returns: {"source_position": 1000, "shuffle_seed": 42, ...}
+   # Get current state (epoch, batch_index, source state, RNG)
+   state = loader.state_dict()
 
    # Restore state
-   loader.set_state(state)
+   loader.load_state_dict(state)
 
-Integrated with checkpointing:
+Integrated with checkpointing via ``distensor.checkpoint``:
 
 .. code-block:: python
+
+   from distensor.checkpoint import load_checkpoint, save_checkpoint
 
    save_checkpoint(model, optimizer, path, data_loader=loader)
    load_checkpoint(model, optimizer, path, data_loader=loader)
 
-Streaming Mode
---------------
+Streaming to Workers
+--------------------
 
-For large datasets, stream without loading all data:
-
-.. code-block:: python
-
-   loader = DataLoader(
-       source=source,
-       global_batch_size=256,
-       streaming=True,
-   )
-
-**Benefits**:
-
-- Constant memory usage
-- No upfront data loading
-- Works with infinite streams
+The optional ``stream_manager`` argument attaches a ``StreamManager`` that
+serializes each global batch and streams it to Stage 0 workers over gRPC
+(see ``distensor.data.streaming``). There is no ``streaming=True`` flag;
+large datasets are handled by keeping ``FileSource`` lazy and relying on
+``PrefetchQueue`` to overlap I/O with training.
 
 Prefetching
 -----------

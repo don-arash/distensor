@@ -23,6 +23,7 @@ WORKDIR /ui
 COPY ui/package.json ui/pnpm-workspace.yaml ui/pnpm-lock.yaml ./
 COPY ui/apps/console/package.json ./apps/console/
 COPY ui/packages/api-client/package.json ./packages/api-client/
+COPY ui/packages/design-tokens/package.json ./packages/design-tokens/
 
 RUN pnpm install --frozen-lockfile
 
