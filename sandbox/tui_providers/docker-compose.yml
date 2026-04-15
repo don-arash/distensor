@@ -1,0 +1,40 @@
+x-tui-provider: &tui-provider
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: distensor-tui-provider:local
+  environment:
+    DISTENSOR_HUB_ENDPOINT: yamabiko.proxy.rlwy.net:33131
+    DISTENSOR_DEVICE: cpu
+    DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_p_local_smoke}
+    DISTENSOR_STATUS_PORT: "50054"
+  tty: true
+  stdin_open: true
+  restart: unless-stopped
+
+services:
+  tui_provider_a:
+    <<: *tui-provider
+    container_name: distensor_tui_provider_a
+    hostname: tui-provider-a
+    environment:
+      DISTENSOR_HUB_ENDPOINT: yamabiko.proxy.rlwy.net:33131
+      DISTENSOR_DEVICE: cpu
+      DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_p_local_smoke}
+      DISTENSOR_STATUS_PORT: "50054"
+      DISTENSOR_NODE_ID: tui-provider-a
+    ports:
+      - "50154:50054"
+
+  tui_provider_b:
+    <<: *tui-provider
+    container_name: distensor_tui_provider_b
+    hostname: tui-provider-b
+    environment:
+      DISTENSOR_HUB_ENDPOINT: yamabiko.proxy.rlwy.net:33131
+      DISTENSOR_DEVICE: cpu
+      DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_p_local_smoke}
+      DISTENSOR_STATUS_PORT: "50054"
+      DISTENSOR_NODE_ID: tui-provider-b
+    ports:
+      - "50155:50054"
