@@ -292,10 +292,18 @@ sandbox-scenario:
 # Sandbox with Cloud Control Plane
 # ============================================================================
 
-# Unset host-local URLs so docker-compose.yml defaults (postgres:5432,
-# redis:6379) take effect inside the container network.
-SANDBOX_CLOUD_COMPOSE = env -u DATABASE_URL -u REDIS_URL \
-	docker compose -p distensor-cloud --project-directory . -f docker/docker-compose.yml
+# Force container-network URLs so that compose substitution ignores any
+# host-local values in .env (which uses `localhost` for dev processes running
+# outside Docker). Shell env takes precedence over the auto-loaded .env file.
+#
+# Note: intentionally NOT passing --project-directory. In compose v2+ the
+# project directory defaults to the directory of the compose file (docker/),
+# so `build.context: ..` resolves to the repo root. Passing `--project-directory .`
+# would break context resolution under compose v5.
+SANDBOX_CLOUD_COMPOSE = env \
+	DATABASE_URL=postgresql://distensor:distensor@postgres:5432/distensor \
+	REDIS_URL=redis://redis:6379/0 \
+	docker compose -p distensor-cloud -f docker/docker-compose.yml
 
 sandbox-cloud-up:
 	$(SANDBOX_CLOUD_COMPOSE) up -d --build
