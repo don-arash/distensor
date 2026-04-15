@@ -118,8 +118,7 @@ class TestDPSyncExecutorDistributed(absltest.TestCase):
         from distensor.node.server import TensorBuffer
 
         workers = tuple(
-            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0)
-            for i in range(2)
+            WorkerPosition(worker_id=f"w{i}", dp_rank=i, tp_rank=0, pp_stage=0) for i in range(2)
         )
         dp_group = DPGroup(tp_rank=0, pp_stage=0, workers=workers)
 

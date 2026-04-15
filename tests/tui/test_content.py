@@ -17,11 +17,11 @@ class DashboardTestApp(App):
 
 
 class TestDashboardContent(IsolatedAsyncioTestCase):
-
     async def test_renders_metric_cards(self) -> None:
         app = DashboardTestApp()
         async with app.run_test():
             from distensor_tui.widgets.metric_card import MetricCard
+
             cards = app.query(MetricCard)
             self.assertEqual(len(cards), 3)
 
@@ -40,7 +40,11 @@ class TestDashboardContent(IsolatedAsyncioTestCase):
                     },
                 },
                 metrics={
-                    "memory": {"allocated_bytes": 6_442_450_944, "total_bytes": 8_589_934_592, "utilization": 0.75},
+                    "memory": {
+                        "allocated_bytes": 6_442_450_944,
+                        "total_bytes": 8_589_934_592,
+                        "utilization": 0.75,
+                    },
                     "cpu": {"utilization": 0.34},
                     "heartbeat": {"age_seconds": 1.2, "last_ok": True},
                 },
@@ -54,17 +58,18 @@ class HealthTestApp(App):
 
 
 class TestHealthContent(IsolatedAsyncioTestCase):
-
     async def test_update_from_health(self) -> None:
         app = HealthTestApp()
         async with app.run_test():
             content = app.query_one(HealthContent)
-            content.update_from_health({
-                "checks": [
-                    {"name": "PyTorch", "ok": True, "detail": "2.2.0"},
-                    {"name": "NVLink", "ok": False, "detail": "not detected"},
-                ]
-            })
+            content.update_from_health(
+                {
+                    "checks": [
+                        {"name": "PyTorch", "ok": True, "detail": "2.2.0"},
+                        {"name": "NVLink", "ok": False, "detail": "not detected"},
+                    ]
+                }
+            )
 
 
 class LogsTestApp(App):
@@ -73,7 +78,6 @@ class LogsTestApp(App):
 
 
 class TestLogsContent(IsolatedAsyncioTestCase):
-
     async def test_update_from_logs(self) -> None:
         app = LogsTestApp()
         async with app.run_test():
@@ -87,7 +91,6 @@ class SettingsTestApp(App):
 
 
 class TestSettingsContent(IsolatedAsyncioTestCase):
-
     async def test_update_from_config(self) -> None:
         app = SettingsTestApp()
         async with app.run_test():

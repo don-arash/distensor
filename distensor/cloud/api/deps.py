@@ -166,8 +166,12 @@ async def get_current_user(
         claims = oauth_svc.validate_jwt(token)
         if claims:
             scopes = [
-                "runs:read", "runs:write", "workers:read",
-                "allocations:read", "allocations:write", "usage:read",
+                "runs:read",
+                "runs:write",
+                "workers:read",
+                "allocations:read",
+                "allocations:write",
+                "usage:read",
             ]
             if claims.get("provider_id"):
                 scopes.append("workers:write")

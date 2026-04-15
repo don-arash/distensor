@@ -94,7 +94,9 @@ class User(Base):
 
     # Dual-role: optional link to a Provider identity
     provider_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("providers.id"), unique=True,
+        UUID(as_uuid=True),
+        ForeignKey("providers.id"),
+        unique=True,
     )
 
     # Relationships
