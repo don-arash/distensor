@@ -100,9 +100,7 @@ class DPSyncExecutor:
                 raise RuntimeError(f"DP allreduce send failed: sync_id={chunk_sync_id}")
 
         def recv_chunk(chunk_sync_id: str, timeout_seconds: float) -> bytes | None:
-            return self.tensor_buffer.get_allreduce_chunk(
-                chunk_sync_id, timeout=timeout_seconds
-            )
+            return self.tensor_buffer.get_allreduce_chunk(chunk_sync_id, timeout=timeout_seconds)
 
         return ring_allreduce(
             tensor,

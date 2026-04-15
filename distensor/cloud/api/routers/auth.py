@@ -107,9 +107,7 @@ async def add_provider_role(
         raise HTTPException(status_code=409, detail="Provider role already added")
 
     # Check if a Provider with matching email already exists (admin-created)
-    existing = db.execute(
-        select(Provider).where(Provider.email == user.email)
-    ).scalar_one_or_none()
+    existing = db.execute(select(Provider).where(Provider.email == user.email)).scalar_one_or_none()
 
     if existing:
         provider = existing
@@ -155,7 +153,7 @@ async def list_api_keys(auth: RequireUser, db: DBSession) -> list[ApiKeyInfo]:
     stmt = select(APIKey).where(
         APIKey.is_active.is_(True),
         (APIKey.user_id.in_([uuid.UUID(i) for i in owner_ids]))
-        | (APIKey.provider_id.in_([uuid.UUID(i) for i in owner_ids]))
+        | (APIKey.provider_id.in_([uuid.UUID(i) for i in owner_ids])),
     )
     keys = db.execute(stmt).scalars().all()
     return [

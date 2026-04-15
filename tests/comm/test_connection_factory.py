@@ -14,6 +14,7 @@ from distensor.proto.services_pb2_grpc import (
 
 class _DummyP2PService(P2PServiceServicer):
     """Minimal P2P service for connection testing."""
+
     pass
 
 

@@ -55,7 +55,7 @@ def _base_url(request: Request) -> str:
     base = str(request.base_url).rstrip("/")
     proto = request.headers.get("x-forwarded-proto")
     if proto and base.startswith("http://"):
-        base = f"{proto}://" + base[len("http://"):]
+        base = f"{proto}://" + base[len("http://") :]
     return base
 
 
@@ -167,7 +167,7 @@ async def simple_index() -> Response:
 
 
 @router.get("/simple/{package}/")
-async def package_index(package: str, request: Request) -> Response:
+async def package_index(package: str) -> Response:
     """PEP 503 per-package index page.
 
     Scans the wheels directory for matching .whl files and returns

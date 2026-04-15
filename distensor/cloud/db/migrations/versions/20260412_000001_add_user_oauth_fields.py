@@ -31,9 +31,7 @@ def upgrade() -> None:
     op.add_column(
         "users", sa.Column("email_verified", sa.Boolean(), nullable=False, server_default="false")
     )
-    op.create_index(
-        "ix_users_oauth", "users", ["oauth_provider", "oauth_subject"], unique=True
-    )
+    op.create_index("ix_users_oauth", "users", ["oauth_provider", "oauth_subject"], unique=True)
 
 
 def downgrade() -> None:

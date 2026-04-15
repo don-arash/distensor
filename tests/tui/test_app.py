@@ -13,7 +13,6 @@ from distensor_tui.widgets.sidebar import Sidebar
 
 
 class TestAppLayout(IsolatedAsyncioTestCase):
-
     async def test_has_sidebar(self) -> None:
         app = ProviderApp(host_override="http://127.0.0.1:1")
         async with app.run_test():

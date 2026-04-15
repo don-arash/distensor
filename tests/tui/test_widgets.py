@@ -18,7 +18,6 @@ class SidebarTestApp(App):
 
 
 class TestSidebar(IsolatedAsyncioTestCase):
-
     async def test_sidebar_renders_logo(self) -> None:
         app = SidebarTestApp()
         async with app.run_test():
@@ -60,7 +59,6 @@ class MetricCardTestApp(App):
 
 
 class TestMetricCard(IsolatedAsyncioTestCase):
-
     async def test_renders_label(self) -> None:
         app = MetricCardTestApp()
         async with app.run_test():
@@ -92,7 +90,6 @@ class WorkTableTestApp(App):
 
 
 class TestWorkTable(IsolatedAsyncioTestCase):
-
     async def test_idle_state(self) -> None:
         app = WorkTableTestApp()
         async with app.run_test():
@@ -105,10 +102,12 @@ class TestWorkTable(IsolatedAsyncioTestCase):
         app = WorkTableTestApp()
         async with app.run_test():
             table = app.query_one("#work", WorkTable)
-            table.update_from_shards([
-                {"job_id": "llama-7b", "pp_stage": 1, "dp_rank": 0, "tp_rank": 0},
-                {"job_id": "llama-7b", "pp_stage": 2, "dp_rank": 0, "tp_rank": 1},
-            ])
+            table.update_from_shards(
+                [
+                    {"job_id": "llama-7b", "pp_stage": 1, "dp_rank": 0, "tp_rank": 0},
+                    {"job_id": "llama-7b", "pp_stage": 2, "dp_rank": 0, "tp_rank": 1},
+                ]
+            )
             text = table.render()
             self.assertIn("llama-7b", text)
             self.assertIn("running", text)
@@ -120,15 +119,16 @@ class HealthStripTestApp(App):
 
 
 class TestHealthStrip(IsolatedAsyncioTestCase):
-
     async def test_renders_checks(self) -> None:
         app = HealthStripTestApp()
         async with app.run_test():
             strip = app.query_one("#hs", HealthStrip)
-            strip.update_checks([
-                {"name": "PyTorch", "ok": True},
-                {"name": "NVLink", "ok": False},
-            ])
+            strip.update_checks(
+                [
+                    {"name": "PyTorch", "ok": True},
+                    {"name": "NVLink", "ok": False},
+                ]
+            )
             text = strip.render()
             self.assertIn("PyTorch", text)
             self.assertIn("NVLink", text)
@@ -148,15 +148,16 @@ class LogViewerTestApp(App):
 
 
 class TestLogViewer(IsolatedAsyncioTestCase):
-
     async def test_renders_lines(self) -> None:
         app = LogViewerTestApp()
         async with app.run_test():
             viewer = app.query_one("#lv", LogViewer)
-            viewer.update_lines([
-                "2026-04-13 14:22:01 INFO Supervisor started",
-                "2026-04-13 14:22:02 WARN Slow heartbeat",
-            ])
+            viewer.update_lines(
+                [
+                    "2026-04-13 14:22:01 INFO Supervisor started",
+                    "2026-04-13 14:22:02 WARN Slow heartbeat",
+                ]
+            )
             text = viewer.render()
             self.assertIn("Supervisor started", text)
             self.assertIn("Slow heartbeat", text)
