@@ -521,196 +521,431 @@ function useReveal<T extends HTMLElement>() {
   return ref;
 }
 
-/* ── 3D tree topology (Act 3) ── */
-interface TreeNode {
+/* ── Computation graph: code → shard → mesh animation (Act 3) ── */
+type RunPhase = "fwd" | "bwd" | "tp" | "idle";
+type AnimPhase = "parse" | "detect" | "shard" | "run" | "reset";
+
+interface FlightTile {
   id: string;
-  gpu: string;
-  vram: number;
-  backend: string;
   stage: number;
-  tpRank: number;
-  shardLabel: string;
+  tp: 0 | 1;
+  launched: boolean;
 }
 
-const TREE_NODES: TreeNode[] = [
-  { id: "n0", gpu: "A100",     vram: 80, backend: "cuda", stage: 0, tpRank: 0, shardLabel: "embed" },
-  { id: "n1", gpu: "RTX 4090", vram: 24, backend: "cuda", stage: 1, tpRank: 0, shardLabel: "layers.0-5" },
-  { id: "n2", gpu: "M2 Ultra", vram: 64, backend: "mps",  stage: 2, tpRank: 0, shardLabel: "layers.6-11" },
-  { id: "n3", gpu: "RTX 3090", vram: 24, backend: "cuda", stage: 3, tpRank: 0, shardLabel: "norm · head" },
-  { id: "n4", gpu: "A100",     vram: 80, backend: "cuda", stage: 0, tpRank: 1, shardLabel: "embed" },
-  { id: "n5", gpu: "RTX 4090", vram: 24, backend: "cuda", stage: 1, tpRank: 1, shardLabel: "layers.0-5" },
-  { id: "n6", gpu: "M4 Max",   vram: 48, backend: "mlx",  stage: 2, tpRank: 1, shardLabel: "layers.6-11" },
-  { id: "n7", gpu: "RTX 3090", vram: 24, backend: "cuda", stage: 3, tpRank: 1, shardLabel: "norm · head" },
+const MODEL_SRC: string[] = [
+  "class TinyTransformer(nn.Module):",
+  "    def __init__(self, cfg):",
+  "        super().__init__()",
+  "        self.embed = nn.Embedding(",
+  "            cfg.vocab, cfg.dim)",
+  "        self.layers = nn.ModuleList([",
+  "            Block(cfg) for _ in range(6)",
+  "        ])",
+  "        self.norm = nn.LayerNorm(cfg.dim)",
+  "        self.lm_head = nn.Linear(",
+  "            cfg.dim, cfg.vocab)",
 ];
 
-type Phase = "fwd" | "bwd" | "tp" | "idle";
+interface StageDef {
+  label: string;
+  short: string;
+  range: [number, number];
+}
 
-function TopologyTree() {
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [activeStage, setActiveStage] = useState(-1);
+const STAGES: StageDef[] = [
+  { label: "embed",          short: "embed",  range: [3, 4]  },
+  { label: "layers[0:3]",    short: "L[0:3]", range: [5, 7]  },
+  { label: "layers[3:6]",    short: "L[3:6]", range: [5, 7]  },
+  { label: "norm · lm_head", short: "head",   range: [8, 10] },
+];
+
+const VB_W = 960;
+const VB_H = 560;
+const CODE_X = 24;
+const CODE_Y = 24;
+const CODE_W = 380;
+const CODE_H = 328;
+const LINE_H = 22;
+const LINE_Y0 = 60;
+const CODE_CX = CODE_X + CODE_W / 2;
+
+const HUB = { x: 720, y: 86 };
+const STAGE_Y = [180, 270, 360, 450];
+const STAGE_SPREAD = [100, 180, 260, 340];
+
+function codeOriginY(s: number): number {
+  const [a, b] = STAGES[s].range;
+  const jitter = s === 1 ? -6 : s === 2 ? 6 : 0;
+  return LINE_Y0 + ((a + b) / 2) * LINE_H + jitter;
+}
+
+function nodePos(stage: number, tp: 0 | 1): { x: number; y: number } {
+  const half = STAGE_SPREAD[stage] / 2;
+  return { x: HUB.x + (tp === 0 ? -half : half), y: STAGE_Y[stage] };
+}
+
+interface CodeTok { text: string; type?: string }
+function tokenize(line: string): CodeTok[] {
+  const out: CodeTok[] = [];
+  const re =
+    /(\bclass\b|\bdef\b|\bsuper\b|\bself\b|\bfor\b|\bin\b|\brange\b|\bimport\b|\bfrom\b)|(nn\.[A-Za-z_]\w*)|(cfg\.[A-Za-z_]\w*)|(Block)|(\b\d+\b)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) {
+    if (m.index > last) out.push({ text: line.slice(last, m.index) });
+    if (m[1]) out.push({ text: m[0], type: "kw" });
+    else if (m[2]) out.push({ text: m[0], type: "fn" });
+    else if (m[3]) out.push({ text: m[0], type: "var" });
+    else if (m[4]) out.push({ text: m[0], type: "fn" });
+    else if (m[5]) out.push({ text: m[0], type: "num" });
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) out.push({ text: line.slice(last) });
+  return out;
+}
+
+function ComputationGraphAnim() {
+  const [anim, setAnim] = useState<AnimPhase>("parse");
+  const [typed, setTyped] = useState(0);
+  const [detectIdx, setDetectIdx] = useState(-1);
+  const [sharded, setSharded] = useState<boolean[]>([false, false, false, false]);
+  const [tiles, setTiles] = useState<FlightTile[]>([]);
+  const [runPhase, setRunPhase] = useState<RunPhase>("idle");
+  const [runStage, setRunStage] = useState(-1);
   const ref = useReveal<HTMLDivElement>();
 
   useEffect(() => {
-    const seq: { phase: Phase; stage: number }[] = [
-      { phase: "fwd", stage: 0 },
-      { phase: "fwd", stage: 1 },
-      { phase: "fwd", stage: 2 },
-      { phase: "fwd", stage: 3 },
-      { phase: "tp", stage: -1 },
-      { phase: "bwd", stage: 3 },
-      { phase: "bwd", stage: 2 },
-      { phase: "bwd", stage: 1 },
-      { phase: "bwd", stage: 0 },
-      { phase: "tp", stage: -1 },
-      { phase: "idle", stage: -1 },
-    ];
-    let i = 0;
-    const iv = setInterval(() => {
-      const s = seq[i % seq.length];
-      setPhase(s.phase);
-      setActiveStage(s.stage);
-      i++;
-    }, 650);
-    return () => clearInterval(iv);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const at = (ms: number, fn: () => void) => timers.push(setTimeout(fn, ms));
+
+    function loop() {
+      setAnim("parse");
+      setTyped(0);
+      setDetectIdx(-1);
+      setSharded([false, false, false, false]);
+      setTiles([]);
+      setRunPhase("idle");
+      setRunStage(-1);
+
+      let t = 300;
+      MODEL_SRC.forEach((_, i) => {
+        at(t, () => setTyped(i + 1));
+        t += 85;
+      });
+      t += 300;
+
+      at(t, () => setAnim("detect"));
+      for (let s = 0; s < STAGES.length; s++) {
+        const sc = s;
+        at(t, () => setDetectIdx(sc));
+        t += 550;
+      }
+      at(t, () => setDetectIdx(-1));
+      t += 200;
+
+      at(t, () => setAnim("shard"));
+      for (let s = 0; s < STAGES.length; s++) {
+        const sc = s;
+        at(t, () => {
+          const seed = Date.now() + sc;
+          setTiles((prev) => [
+            ...prev,
+            { id: `t-${sc}-0-${seed}`, stage: sc, tp: 0, launched: false },
+            { id: `t-${sc}-1-${seed}`, stage: sc, tp: 1, launched: false },
+          ]);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              setTiles((prev) =>
+                prev.map((x) =>
+                  x.stage === sc ? { ...x, launched: true } : x,
+                ),
+              );
+            }),
+          );
+        });
+        at(t + 820, () => {
+          setSharded((prev) => prev.map((v, i) => (i === sc ? true : v)));
+          setTiles((prev) => prev.filter((x) => x.stage !== sc));
+        });
+        t += 950;
+      }
+      t += 500;
+
+      at(t, () => setAnim("run"));
+      const seq: { p: RunPhase; s: number }[] = [
+        { p: "fwd", s: 0 }, { p: "fwd", s: 1 }, { p: "fwd", s: 2 }, { p: "fwd", s: 3 },
+        { p: "tp",  s: -1 },
+        { p: "bwd", s: 3 }, { p: "bwd", s: 2 }, { p: "bwd", s: 1 }, { p: "bwd", s: 0 },
+        { p: "tp",  s: -1 },
+      ];
+      seq.forEach((step) => {
+        at(t, () => {
+          setRunPhase(step.p);
+          setRunStage(step.s);
+        });
+        t += 550;
+      });
+      at(t, () => {
+        setRunPhase("idle");
+        setRunStage(-1);
+      });
+      t += 1400;
+
+      at(t, () => setAnim("reset"));
+      at(t + 1000, loop);
+    }
+    loop();
+    return () => {
+      timers.forEach(clearTimeout);
+    };
   }, []);
 
-  // Layout constants. Top-down tree — hub root fans down through pipeline
-  // stages, widening at each depth so leaves (stage 3) sit farthest apart.
-  const stages = [0, 1, 2, 3];
-  const rowY = [140, 240, 340, 440];
-  const stageSpread = [140, 260, 400, 560];
-  const hubX = 460;
-  const hubY = 48;
-  const centerX = 460;
-
-  function pos(n: TreeNode) {
-    const half = stageSpread[n.stage] / 2;
-    const x = centerX + (n.tpRank === 0 ? -half : half);
-    return { x, y: rowY[n.stage] };
+  function statusText(): string {
+    if (anim === "parse") return "parsing model.py…";
+    if (anim === "detect" && detectIdx >= 0)
+      return `detecting shard · ${STAGES[detectIdx].label}`;
+    if (anim === "detect") return "scanning model";
+    if (anim === "shard") {
+      const n = sharded.filter(Boolean).length;
+      return `sharding across mesh · ${n}/${STAGES.length} placed`;
+    }
+    if (anim === "run") {
+      if (runPhase === "fwd") return `forward pass  →  stage ${runStage}`;
+      if (runPhase === "bwd") return `backward pass  ←  stage ${runStage}`;
+      if (runPhase === "tp") return "TP AllReduce  ↕  syncing partials";
+      return "idle · awaiting next batch";
+    }
+    return "resetting…";
   }
 
   return (
-    <div ref={ref} className="topo reveal">
+    <div ref={ref} className="topo cg reveal">
       <div className="topo-header">
         <span className="topo-title">[ computation graph ]</span>
-        <span className="topo-status">
-          {phase === "fwd" && `forward pass  →  stage ${activeStage}`}
-          {phase === "bwd" && `backward pass  ←  stage ${activeStage}`}
-          {phase === "tp" && "TP AllReduce  ↕  syncing partials"}
-          {phase === "idle" && "idle · awaiting next batch"}
-        </span>
+        <span className="topo-status">{statusText()}</span>
       </div>
 
-      <div className="topo-stage3d">
-        <svg viewBox="0 0 920 520" className="topo-svg">
-          {/* Stage labels down the left gutter */}
-          {stages.map((s) => (
-            <text
-              key={`sl${s}`}
-              x={24}
-              y={rowY[s] + 4}
-              textAnchor="start"
-              className="topo-stage-label"
-            >
-              stage {s}
-            </text>
-          ))}
+      <div className="topo-stage3d cg-stage">
+        <svg viewBox={`0 0 ${VB_W} ${VB_H}`} className="topo-svg cg-svg">
+          <rect
+            x={CODE_X}
+            y={CODE_Y}
+            width={CODE_W}
+            height={CODE_H}
+            rx={4}
+            className="cg-code-bg"
+          />
+          <text x={CODE_X + 14} y={CODE_Y + 22} className="cg-code-filename">
+            model.py
+          </text>
+          <line
+            x1={CODE_X}
+            y1={CODE_Y + 34}
+            x2={CODE_X + CODE_W}
+            y2={CODE_Y + 34}
+            className="cg-code-sep"
+          />
 
-          {/* Hub → stage 0: curved branches fanning down */}
-          {TREE_NODES.filter((n) => n.stage === 0).map((n) => {
-            const { x, y } = pos(n);
-            const midY = (hubY + y) / 2;
-            const path = `M ${hubX} ${hubY + 14} C ${hubX} ${midY}, ${x} ${midY}, ${x} ${y - 32}`;
+          {STAGES.map((st, s) => {
+            const isDetect = anim === "detect" && detectIdx === s;
+            const isPlaced =
+              (anim === "shard" && sharded[s]) || anim === "run";
+            if (!isDetect && !isPlaced) return null;
+            const [a, b] = st.range;
+            const y = LINE_Y0 + a * LINE_H - 14;
+            const h = (b - a + 1) * LINE_H + 2;
+            return (
+              <rect
+                key={`rg-${s}`}
+                x={CODE_X + 6}
+                y={y}
+                width={CODE_W - 12}
+                height={h}
+                rx={2}
+                className={`cg-region cg-region-${s} ${isDetect ? "strong" : ""}`}
+              />
+            );
+          })}
+
+          {MODEL_SRC.map((line, i) => {
+            const visible = i < typed;
+            const tokens = tokenize(line);
+            return (
+              <g key={`ln-${i}`} className={`cg-line ${visible ? "on" : ""}`}>
+                <text
+                  x={CODE_X + 16}
+                  y={LINE_Y0 + i * LINE_H}
+                  className="cg-code-ln"
+                >
+                  {(i + 1).toString().padStart(2, " ")}
+                </text>
+                <text
+                  x={CODE_X + 40}
+                  y={LINE_Y0 + i * LINE_H}
+                  className="cg-code-line"
+                >
+                  {tokens.map((tk, ti) => (
+                    <tspan
+                      key={ti}
+                      className={tk.type ? `cg-tok-${tk.type}` : undefined}
+                    >
+                      {tk.text}
+                    </tspan>
+                  ))}
+                </text>
+              </g>
+            );
+          })}
+
+          {[0, 1].map((tp) => {
+            const d = nodePos(0, tp as 0 | 1);
+            const midY = (HUB.y + d.y) / 2;
+            const path = `M ${HUB.x} ${HUB.y + 14} C ${HUB.x} ${midY}, ${d.x} ${midY}, ${d.x} ${d.y - 24}`;
             const active =
-              (phase === "fwd" && activeStage === 0) ||
-              (phase === "bwd" && activeStage === 0);
+              anim === "run" &&
+              (runPhase === "fwd" || runPhase === "bwd") &&
+              runStage === 0;
             return (
               <path
-                key={`b-hub-${n.id}`}
+                key={`bhub-${tp}`}
                 d={path}
                 className={`topo-branch ${active ? "branch-active" : ""}`}
               />
             );
           })}
 
-          {/* Stage i → stage i+1: curved branches, widening the tree */}
-          {TREE_NODES.filter((n) => n.stage < 3).map((from) => {
-            const to = TREE_NODES.find(
-              (n) => n.stage === from.stage + 1 && n.tpRank === from.tpRank,
-            )!;
-            const a = pos(from);
-            const b = pos(to);
-            const midY = (a.y + b.y) / 2;
-            const path = `M ${a.x} ${a.y + 32} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y - 32}`;
-            const isFwd = phase === "fwd" && activeStage === to.stage;
-            const isBwd = phase === "bwd" && activeStage === from.stage;
-            return (
-              <g key={`b-${from.id}-${to.id}`}>
-                <path
-                  d={path}
-                  className={`topo-branch ${isFwd ? "branch-fwd" : ""} ${isBwd ? "branch-bwd" : ""}`}
-                />
-                {(isFwd || isBwd) && (
-                  <circle r={3} className={`flow-dot ${isFwd ? "flow-fwd" : "flow-bwd"}`}>
-                    <animateMotion dur="0.55s" repeatCount="indefinite" path={path} />
-                  </circle>
-                )}
-              </g>
-            );
-          })}
+          {[0, 1, 2].flatMap((s) =>
+            [0, 1].map((tp) => {
+              const a = nodePos(s, tp as 0 | 1);
+              const b = nodePos(s + 1, tp as 0 | 1);
+              const midY = (a.y + b.y) / 2;
+              const path = `M ${a.x} ${a.y + 24} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y - 24}`;
+              const isFwd =
+                anim === "run" && runPhase === "fwd" && runStage === s + 1;
+              const isBwd =
+                anim === "run" && runPhase === "bwd" && runStage === s;
+              return (
+                <g key={`b-${s}-${tp}`}>
+                  <path
+                    d={path}
+                    className={`topo-branch ${isFwd ? "branch-fwd" : ""} ${isBwd ? "branch-bwd" : ""}`}
+                  />
+                  {(isFwd || isBwd) && (
+                    <circle
+                      r={3}
+                      className={`flow-dot ${isFwd ? "flow-fwd" : "flow-bwd"}`}
+                    >
+                      <animateMotion
+                        dur="0.55s"
+                        repeatCount="indefinite"
+                        path={path}
+                      />
+                    </circle>
+                  )}
+                </g>
+              );
+            }),
+          )}
 
-          {/* Dashed TP pair lines (horizontal, connecting sibling ranks) */}
-          {stages.map((s) => {
-            const left = TREE_NODES.find((n) => n.stage === s && n.tpRank === 0)!;
-            const right = TREE_NODES.find((n) => n.stage === s && n.tpRank === 1)!;
-            const y = rowY[s];
-            const active = phase === "tp";
+          {[0, 1, 2, 3].map((s) => {
+            const l = nodePos(s, 0);
+            const r = nodePos(s, 1);
+            const active =
+              anim === "run" && runPhase === "tp" && sharded[s];
             return (
               <line
                 key={`tp-${s}`}
-                x1={pos(left).x + 32}
-                y1={y}
-                x2={pos(right).x - 32}
-                y2={y}
+                x1={l.x + 24}
+                y1={l.y}
+                x2={r.x - 24}
+                y2={l.y}
                 className={`topo-tp-line ${active ? "tp-active" : ""}`}
               />
             );
           })}
 
-          {/* Hub root */}
           <g>
-            <circle cx={hubX} cy={hubY} r={22} className="topo-hub-halo" />
-            <circle cx={hubX} cy={hubY} r={12} className="topo-hub" />
-            <text x={hubX} y={hubY - 22} textAnchor="middle" className="topo-hub-label">
+            <circle cx={HUB.x} cy={HUB.y} r={18} className="topo-hub-halo" />
+            <circle cx={HUB.x} cy={HUB.y} r={10} className="topo-hub" />
+            <text
+              x={HUB.x}
+              y={HUB.y - 22}
+              textAnchor="middle"
+              className="topo-hub-label"
+            >
               hub
             </text>
           </g>
+
+          {[0, 1, 2, 3].flatMap((s) =>
+            [0, 1].map((tp) => {
+              const pos = nodePos(s, tp as 0 | 1);
+              const placed = sharded[s];
+              const active =
+                anim === "run" &&
+                (((runPhase === "fwd" || runPhase === "bwd") &&
+                  runStage === s) ||
+                  runPhase === "tp");
+              return (
+                <g
+                  key={`n-${s}-${tp}`}
+                  className={`cg-node ${placed ? "placed" : ""} ${active ? "active" : ""}`}
+                >
+                  <circle
+                    cx={pos.x}
+                    cy={pos.y}
+                    r={22}
+                    className="cg-node-ring"
+                  />
+                  <text
+                    x={pos.x}
+                    y={pos.y - 1}
+                    textAnchor="middle"
+                    className="cg-node-label"
+                  >
+                    {placed ? STAGES[s].short : "·"}
+                  </text>
+                  <text
+                    x={pos.x}
+                    y={pos.y + 11}
+                    textAnchor="middle"
+                    className="cg-node-sub"
+                  >
+                    tp:{tp}
+                  </text>
+                </g>
+              );
+            }),
+          )}
         </svg>
 
-        {/* Nodes rendered as HTML for crisp text + 3D transforms */}
-        <div className="topo-nodes">
-          {TREE_NODES.map((n) => {
-            const { x, y } = pos(n);
-            const isActive =
-              (phase === "fwd" && n.stage === activeStage) ||
-              (phase === "bwd" && n.stage === activeStage) ||
-              phase === "tp";
-            const tpClass = n.tpRank === 0 ? "node-left" : "node-right";
-            const leaf = n.stage === 3 ? "node-leaf" : "";
+        <div className="cg-tile-layer" aria-hidden="true">
+          {tiles.map((tile) => {
+            const dest = nodePos(tile.stage, tile.tp);
+            const x0p = (CODE_CX / VB_W) * 100;
+            const y0p = (codeOriginY(tile.stage) / VB_H) * 100;
+            const x1p = (dest.x / VB_W) * 100;
+            const y1p = (dest.y / VB_H) * 100;
+            const xm = (x0p + x1p) / 2;
+            const ym = Math.min(y0p, y1p) - 6;
             return (
               <div
-                key={n.id}
-                className={`topo-node ${tpClass} ${leaf} ${isActive ? "node-active" : ""}`}
-                style={{ left: `${(x / 920) * 100}%`, top: `${(y / 520) * 100}%` }}
+                key={tile.id}
+                className={`cg-tile ${tile.launched ? "in-flight" : ""}`}
+                style={
+                  {
+                    left: tile.launched ? `${x1p}%` : `${x0p}%`,
+                    top: tile.launched ? `${y1p}%` : `${y0p}%`,
+                    "--x0": `${x0p}%`,
+                    "--y0": `${y0p}%`,
+                    "--x1": `${x1p}%`,
+                    "--y1": `${y1p}%`,
+                    "--xm": `${xm}%`,
+                    "--ym": `${ym}%`,
+                  } as React.CSSProperties
+                }
               >
-                <div className="node-circle">
-                  <div className="node-gpu">{n.gpu.replace(/^RTX /, "")}</div>
-                  <div className="node-vram">{n.vram}GB</div>
-                </div>
-                <div className="node-caption">
-                  {n.shardLabel} · {n.backend}
-                </div>
-                <div className="node-rank">tp:{n.tpRank}</div>
+                {STAGES[tile.stage].short} · tp:{tile.tp}
               </div>
             );
           })}
@@ -722,26 +957,10 @@ function TopologyTree() {
         <span><span className="dot bwd-dot" /> backward</span>
         <span><span className="dot tp-dot" /> TP sync</span>
         <span className="topo-legend-sep">|</span>
-        <span><span className="dot tp0-dot" /> tp:0 (left)</span>
-        <span><span className="dot tp1-dot" /> tp:1 (right)</span>
+        <span><span className="dot tp0-dot" /> tp:0</span>
+        <span><span className="dot tp1-dot" /> tp:1</span>
       </div>
     </div>
-  );
-}
-
-/* ── Inline code renderer with teal/amber highlighting ── */
-function Code({ children }: { children: string }) {
-  const html = children
-    .replace(/\b(from|import|def|return|class|if|else|for|in|with|as)\b/g,
-      '<span class="kw">$1</span>')
-    .replace(/(#.*$)/gm, '<span class="cm">$1</span>')
-    .replace(/("[^"]*")/g, '<span class="st">$1</span>')
-    .replace(/\b(StageMapping|ShardingSpec|Shard|Replicate)\b/g,
-      '<span class="fn">$1</span>');
-  return (
-    <pre className="code-block">
-      <code dangerouslySetInnerHTML={{ __html: html }} />
-    </pre>
   );
 }
 
@@ -851,8 +1070,7 @@ export default function LandingRoute() {
       <nav className={`landing-nav ${navState}`}>
         <AnimatedLogo className="nav-brand" />
         <div className="nav-links">
-          <a href="#act3">Features</a>
-          <a href="#act3-code">How it works</a>
+          <a href="#act3">How it works</a>
           <a href="/docs/">Docs</a>
           <a href="https://github.com/distensor/distensor">GitHub</a>
           <Link to="/login" className="nav-cta">Console</Link>
@@ -909,41 +1127,7 @@ export default function LandingRoute() {
           </p>
         </div>
 
-        <TopologyTree />
-
-        <div id="act3-code" className="code-grid">
-          <div className="code-col">
-            <Code>{`from distensor.nn import StageMapping
-
-stage_mapping = StageMapping([
-    ["model.embed"],
-    ["model.layers.[0-5]"],
-    ["model.layers.[6-11]"],
-    ["model.norm", "lm_head"],
-])`}</Code>
-            <Code>{`from distensor.nn import ShardingSpec, Shard, Replicate
-
-tp_spec = ShardingSpec({
-    "model.layers.*.self_attn.q_proj.weight": Shard(dim=0),
-    "model.layers.*.self_attn.o_proj.weight": Shard(dim=1),
-    "model.layers.*.mlp.gate_proj.weight": Shard(dim=0),
-    "model.layers.*.mlp.down_proj.weight": Shard(dim=1),
-    "model.layers.*.input_layernorm.weight": Replicate(),
-})`}</Code>
-          </div>
-          <div className="prose-col">
-            <p>
-              Split your model into pipeline stages with regex patterns. Each
-              stage runs on a separate group of workers; activations flow
-              forward, gradients flow back.
-            </p>
-            <p>
-              Define how parameters split across TP ranks. Attention heads
-              shard on dim 0, output projections on dim 1, norms replicate.
-              Everything else stays PyTorch.
-            </p>
-          </div>
-        </div>
+        <ComputationGraphAnim />
       </section>
 
       {/* Act 4 */}
