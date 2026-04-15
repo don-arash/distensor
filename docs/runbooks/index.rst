@@ -11,6 +11,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    getting-started/quickstart
    getting-started/environment
    getting-started/concepts
+   getting-started/cloud-install-test
 
 .. toctree::
    :maxdepth: 2
@@ -40,8 +41,16 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
 
 .. toctree::
    :maxdepth: 2
+   :caption: Providers
+
+   providers/install-macos
+   providers/tui
+
+.. toctree::
+   :maxdepth: 2
    :caption: Advanced Topics
 
    advanced/performance-tuning
    advanced/custom-callbacks
    advanced/profiling
+   advanced/gradient-correctness

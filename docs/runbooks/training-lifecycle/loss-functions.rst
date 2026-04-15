@@ -40,17 +40,23 @@ Built-in Loss Types
      - Description
      - Parameters
    * - ``cross_entropy``
-     - Standard cross-entropy
-     - ``label_smoothing``, ``class_weights``, ``ignore_index``
+     - ``nn.CrossEntropyLoss`` for classification
+     - ``label_smoothing``, ``class_weights``, ``ignore_index``, ``reduction``
    * - ``mse``
-     - Mean squared error
+     - ``nn.MSELoss`` for regression
      - ``reduction``
    * - ``bce``
-     - Binary cross-entropy
-     - ``pos_weight``
-   * - ``bce_with_logits``
-     - BCE with sigmoid
-     - ``pos_weight``
+     - ``nn.BCEWithLogitsLoss`` for binary classification
+     - ``class_weights``, ``reduction``
+   * - ``nll``
+     - ``nn.NLLLoss`` (negative log likelihood)
+     - ``class_weights``, ``ignore_index``, ``reduction``
+   * - ``huber``
+     - ``nn.HuberLoss`` (robust regression)
+     - ``reduction``, ``delta`` (via ``custom_params``)
+   * - ``custom``
+     - User-supplied callable via ``custom_fn`` (local only, not serializable)
+     -
 
 Custom Loss Functions
 ---------------------

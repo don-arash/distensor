@@ -17,6 +17,7 @@ extensions = [
     "sphinx.ext.viewcode",
     "myst_parser",
     "sphinxcontrib.mermaid",
+    "sphinx_design",
 ]
 
 # MyST configuration for Markdown support
@@ -27,12 +28,13 @@ myst_enable_extensions = [
     "tasklist",
 ]
 myst_heading_anchors = 3
+myst_fence_as_directive = ["mermaid"]
 
 # Mermaid configuration
 mermaid_version = "10.6.1"
 
 templates_path: list[str] = []
-exclude_patterns = ["_build"]
+exclude_patterns = ["_build", "superpowers"]
 
 root_doc = "index"
 
@@ -41,11 +43,16 @@ napoleon_google_docstring = True
 napoleon_numpy_docstring = False
 
 html_theme = "pydata_sphinx_theme"
-html_static_path: list[str] = []
+html_static_path = ["_static"]
+html_css_files = ["custom.css"]
 
 html_theme_options = {
     "navbar_start": ["navbar-logo"],
-    "navbar_end": ["theme-switcher", "search-field"],
+    "navbar_end": ["search-field"],
     "show_prev_next": False,
     "secondary_sidebar_items": ["page-toc"],
+    "pygments_light_style": "monokai",
+    "pygments_dark_style": "monokai",
 }
+
+html_context = {"default_mode": "dark"}

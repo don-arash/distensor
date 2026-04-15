@@ -1,0 +1,380 @@
+/* ============================================================================
+   disTensor docs — "Terminal Noir" theme.
+   Forces dark mode across all pydata-sphinx-theme and sphinx-design states.
+   ============================================================================ */
+
+/* Load fonts */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+/* ── Force dark palette on every theme state ── */
+html,
+html[data-theme="light"],
+html[data-theme="dark"] {
+  /* ── BEGIN SYNCED TOKENS ── */
+  /* (primitives synced from ui/packages/design-tokens/tokens.css) */
+  /* ── Tier 1: Primitives ── */
+  
+    /* Teal */
+    --teal-900: #0d3d35;
+    --teal-800: #145c52;
+    --teal-700: #1e8a7a;
+    --teal-600: #28a594;
+    --teal-500: #36b5a0;
+    --teal-400: #5ce0c8;
+    --teal-300: #a0f0e0;
+  
+    /* Gray (warm-cool) */
+    --gray-950: #0e0e11;
+    --gray-900: #131316;
+    --gray-800: #1b1b1f;
+    --gray-700: #242428;
+    --gray-600: #2e2e33;
+    --gray-500: #555555;
+    --gray-400: #888888;
+    --gray-300: #b0b0b0;
+    --gray-200: #d4d4d4;
+    --gray-100: #ececec;
+  
+    /* Green */
+    --green-400: #4ade80;
+    --green-600: #16a34a;
+  
+    /* Amber */
+    --amber-400: #fbbf24;
+    --amber-600: #d97706;
+  
+    /* Red */
+    --red-400: #f87171;
+    --red-600: #dc2626;
+  
+    /* Syntax highlighting (docs + code blocks) */
+    --purple-400: #c084fc;
+    --sky-400: #38bdf8;
+    --pink-400: #f472b6;
+  /* ── END SYNCED TOKENS ── */
+  color-scheme: dark;
+}
+
+/* ── Typography ── */
+body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #d4d4d4 !important;
+}
+
+code, pre, kbd, .sig, .sig-name, .sig-param, dt.field-odd, dt.field-even {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ── Force dark background on all layout regions ── */
+html, body,
+.bd-main, .bd-content, .bd-article-container, .bd-article,
+.bd-sidebar-primary, .bd-sidebar-secondary,
+.bd-header, .bd-header-article,
+.bd-footer, .bd-footer-article {
+  background-color: #0e0e11 !important;
+  color: #d4d4d4 !important;
+}
+
+p, li, dd, dt, td, th, label, span, div {
+  color: inherit;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: #ececec !important;
+}
+
+.bd-header {
+  border-bottom: 1px solid #242428;
+}
+
+/* ── Sidebar ── */
+.bd-sidebar-primary {
+  border-right: 1px solid #242428;
+}
+
+.bd-sidebar-secondary {
+  border-left: 1px solid #242428;
+}
+
+.bd-sidebar-primary .sidebar-primary-items__start a,
+.bd-sidebar-primary .sidebar-primary-items__end a,
+.bd-sidebar-primary nav a,
+.bd-sidebar-secondary a,
+.bd-toc a {
+  color: #d4d4d4 !important;
+}
+
+.bd-sidebar-primary nav a:hover,
+.bd-sidebar-secondary a:hover,
+.bd-toc a:hover {
+  color: #36b5a0 !important;
+}
+
+.bd-sidebar-primary nav a.active,
+.bd-sidebar-primary .current > a {
+  color: #36b5a0 !important;
+}
+
+/* ── Code blocks ── */
+pre {
+  background-color: #0e0e11 !important;
+  border: 1px solid #242428;
+  border-radius: 6px;
+  color: #d4d4d4 !important;
+}
+
+code.literal {
+  background-color: rgba(54, 181, 160, 0.08) !important;
+  border: 1px solid #242428;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 0.85em;
+  color: #5ce0c8 !important;
+}
+
+/* ── Syntax highlighting — vibrant on dark ── */
+
+.highlight .c, .highlight .c1, .highlight .cm,
+.highlight .cs, .highlight .ch, .highlight .cpf {
+  color: #555555;
+  font-style: italic;
+}
+
+.highlight .s, .highlight .s1, .highlight .s2, .highlight .sa,
+.highlight .sb, .highlight .sc, .highlight .sd, .highlight .se,
+.highlight .sh, .highlight .si, .highlight .sx, .highlight .sr,
+.highlight .ss {
+  color: #4ade80;
+}
+
+.highlight .k, .highlight .kc, .highlight .kd, .highlight .kn,
+.highlight .kp, .highlight .kr, .highlight .kt {
+  color: #c084fc;
+  font-weight: 500;
+}
+
+.highlight .nf, .highlight .fm, .highlight .nc {
+  color: #5b9bf5;
+}
+
+.highlight .nd, .highlight .ni, .highlight .ne, .highlight .nb {
+  color: #38bdf8;
+}
+
+.highlight .m, .highlight .mi, .highlight .mf, .highlight .mh,
+.highlight .mo, .highlight .mb, .highlight .il {
+  color: #fbbf24;
+}
+
+.highlight .o, .highlight .ow {
+  color: #f472b6;
+}
+
+.highlight .p {
+  color: #888888;
+}
+
+.highlight .n, .highlight .na, .highlight .nv, .highlight .no,
+.highlight .nn, .highlight .nx {
+  color: #d4d4d4;
+}
+
+.highlight .bp {
+  color: #f472b6;
+}
+
+/* ── sphinx-design buttons ── */
+.sd-btn-outline-secondary {
+  color: #36b5a0 !important;
+  border-color: #36b5a0 !important;
+}
+
+.sd-btn-outline-secondary:hover,
+.sd-btn-outline-secondary:focus {
+  background-color: #36b5a0 !important;
+  color: #0e0e11 !important;
+}
+
+.sd-btn-primary {
+  color: #0e0e11 !important;
+  background-color: #36b5a0 !important;
+  border-color: #36b5a0 !important;
+}
+
+.sd-btn-primary:hover,
+.sd-btn-primary:focus {
+  background-color: #28a594 !important;
+}
+
+/* ── sphinx-design cards ── */
+.sd-card.sd-sphinx-override {
+  background-color: #1b1b1f !important;
+  color: #d4d4d4 !important;
+  border-color: #242428 !important;
+}
+
+.sd-card.sd-sphinx-override .sd-card-header {
+  background-color: #131316 !important;
+  border-bottom-color: #242428 !important;
+  color: #d4d4d4 !important;
+}
+
+.sd-card.sd-sphinx-override .sd-card-body {
+  background-color: #1b1b1f !important;
+  color: #d4d4d4 !important;
+}
+
+.sd-card.sd-sphinx-override .sd-card-footer {
+  background-color: #131316 !important;
+  border-top-color: #242428 !important;
+  color: #d4d4d4 !important;
+}
+
+.sd-card.sd-sphinx-override .sd-card-body p,
+.sd-card.sd-sphinx-override .sd-card-body li,
+.sd-card.sd-sphinx-override .sd-card-title,
+.sd-card.sd-sphinx-override .sd-card-text {
+  color: #d4d4d4 !important;
+}
+
+.sd-card.sd-sphinx-override:hover {
+  border-color: #36b5a0 !important;
+}
+
+.sd-shadow-sm {
+  box-shadow: 0 .125rem .25rem rgba(0, 0, 0, 0.4) !important;
+}
+
+/* ── Admonitions ── */
+.admonition {
+  background-color: #131316 !important;
+  border-left-width: 3px;
+  border-radius: 4px;
+  color: #d4d4d4 !important;
+}
+
+.admonition p {
+  color: #d4d4d4 !important;
+}
+
+.admonition.note { border-left-color: #36b5a0; }
+.admonition.warning { border-left-color: #fbbf24; }
+.admonition.danger, .admonition.error { border-left-color: #f87171; }
+.admonition.tip, .admonition.hint { border-left-color: #4ade80; }
+
+/* ── Tables ── */
+table {
+  border-collapse: collapse;
+}
+
+table th {
+  background-color: #131316;
+  border-bottom: 2px solid #2e2e33;
+  color: #ececec !important;
+}
+
+table td {
+  border-bottom: 1px solid #1b1b1f;
+  color: #d4d4d4 !important;
+}
+
+/* ── Search ── */
+.search-button__default-text {
+  color: #888888;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0e0e11;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2e2e33;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a3a3f;
+}
+
+/* ── Hide theme switcher (force dark) ── */
+.theme-switch-button {
+  display: none !important;
+}
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+  /* Breathing room on small screens */
+  .bd-article-container {
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+
+  .bd-article {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  /* Code blocks: horizontal scroll, no overflow */
+  pre {
+    font-size: 0.78em;
+    overflow-x: auto;
+    white-space: pre;
+    word-break: normal;
+  }
+
+  code.literal {
+    font-size: 0.8em;
+    word-break: break-word;
+  }
+
+  /* Card grid: stack to single column */
+  .sd-row {
+    flex-direction: column !important;
+  }
+
+  .sd-col {
+    max-width: 100% !important;
+    flex: 0 0 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-bottom: 0.75rem;
+  }
+
+  /* Tables: horizontal scroll */
+  table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  /* Headings */
+  h1 { font-size: 1.6rem !important; }
+  h2 { font-size: 1.3rem !important; }
+  h3 { font-size: 1.1rem !important; }
+
+  /* Tighter body text */
+  body {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  /* Mobile nav hamburger — dark background */
+  .navbar-toggler,
+  .bd-header .navbar-toggler {
+    color: #d4d4d4 !important;
+    border-color: #2e2e33 !important;
+  }
+
+  /* Offcanvas sidebar on mobile */
+  .bd-sidebar-primary.offcanvas-start,
+  .offcanvas {
+    background-color: #0e0e11 !important;
+    color: #d4d4d4 !important;
+  }
+}

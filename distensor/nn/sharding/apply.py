@@ -12,14 +12,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import torch
-import torch.nn as nn
-
 from distensor.core.exceptions import ConfigurationError
 from distensor.nn.sharding.spec import Replicate, Shard, ShardingSpec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    import torch
 
 
 def _validate_divisible(value: int, divisor: int, *, context: str) -> None:
@@ -52,66 +51,6 @@ def shard_tensor_for_tp_rank(
     shard = chunks[tp_rank]
     # Avoid view-based shards to keep autograd happy.
     return shard.contiguous()
-
-
-def shard_linear_module(
-    linear: nn.Linear,
-    shard_dim: int,
-    tp_rank: int,
-    tp_degree: int,
-    param_name: str,
-) -> nn.Linear:
-    """Shard an nn.Linear along shard_dim (0=out/features, 1=in/features)."""
-    weight = linear.weight
-    has_bias = linear.bias is not None
-
-    if shard_dim == 0:
-        # Column-parallel: split out_features
-        out_features = weight.size(0)
-        _validate_divisible(out_features, tp_degree, context=param_name)
-        shard_size = out_features // tp_degree
-        start = tp_rank * shard_size
-        end = start + shard_size
-        new_linear = nn.Linear(
-            linear.in_features,
-            shard_size,
-            bias=has_bias,
-            device=weight.device,
-            dtype=weight.dtype,
-        )
-        with torch.no_grad():
-            new_linear.weight.copy_(weight[start:end, :])
-            if has_bias:
-                new_linear.bias.copy_(linear.bias[start:end])
-        return new_linear
-
-    if shard_dim == 1:
-        # Row-parallel: split in_features; bias must be absent
-        if has_bias:
-            raise ConfigurationError(
-                f"Row-parallel sharding (dim=1) requires bias=False for {param_name}",
-                {"param_name": param_name},
-            )
-        in_features = weight.size(1)
-        _validate_divisible(in_features, tp_degree, context=param_name)
-        shard_size = in_features // tp_degree
-        start = tp_rank * shard_size
-        end = start + shard_size
-        new_linear = nn.Linear(
-            shard_size,
-            linear.out_features,
-            bias=False,
-            device=weight.device,
-            dtype=weight.dtype,
-        )
-        with torch.no_grad():
-            new_linear.weight.copy_(weight[:, start:end])
-        return new_linear
-
-    raise ConfigurationError(
-        f"Invalid shard_dim {shard_dim} for nn.Linear (must be 0 or 1)",
-        {"param_name": param_name, "shard_dim": shard_dim},
-    )
 
 
 def apply_tp_spec_to_state_dict(

@@ -101,7 +101,8 @@ TP sync should be <1ms for small tensors.
    from distensor.profiling import profile_training
 
    result = profile_training(trainer, loader, num_steps=100)
-   print(result.tp_sync_times)
+   print(f"communication_overhead: {result.communication_overhead:.2%}")
+   print(f"bottleneck: {result.bottleneck} - {result.bottleneck_details}")
 
 **Solutions:**
 
@@ -118,7 +119,8 @@ High idle time in pipeline stages.
 
 .. code-block:: python
 
-   print(result.stage_idle_times)
+   print(f"pipeline_bubble: {result.pipeline_bubble:.2%}")
+   print(f"stage_utilization: {result.stage_utilization}")
 
 **Solutions:**
 
@@ -162,8 +164,9 @@ Check Worker Health
 
 .. code-block:: bash
 
-   # Via Cloud API
-   curl -sS "$DISTENSOR_API_ENDPOINT/workers" \
+   # Via Cloud API (substitute your cloud API base URL)
+   CLOUD=https://<your-cloud-api>
+   curl -sS "$CLOUD/workers" \
      -H "X-API-Key: $DISTENSOR_API_KEY"
 
 Enable Debug Logging
@@ -183,7 +186,6 @@ Profile Training
 
    result = profile_training(trainer, loader, num_steps=100)
    print(result.summary())
-   result.visualize()  # Opens timeline view
 
 Error Reference
 ---------------
@@ -201,11 +203,11 @@ Error Reference
    * - ``CollectiveError``
      - AllReduce failure, rank mismatch
    * - ``CheckpointError``
-     - Save/load failure, storage access denied
-   * - ``WorkerFailedError``
-     - Worker crashed or timed out
+     - Save/load failure, storage access denied, or per-worker shard
+       write failed inside ``DistributedCheckpointer.save_distributed``
    * - ``TrainingError``
-     - General training failure
+     - Training-step-level failure (worker crash, timeout, loss NaN).
+       The offending worker's id is included in ``details`` when known.
 
 See Also
 --------

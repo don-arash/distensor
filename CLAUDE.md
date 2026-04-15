@@ -52,6 +52,15 @@ make sandbox-scenario SCENARIO=tp_only       # Tensor Parallel (2 workers)
 make sandbox-scenario SCENARIO=dp_tp_pp      # Full 3D (8 workers)
 make sandbox-scenario SCENARIO=user_loop_dp  # User API demo with DP
 make sandbox-scenario SCENARIO=user_loop_3d  # User API demo with 3D
+
+# Sandbox with cloud API stack
+make sandbox-cloud-up             # Start hub + workers + cloud API + Postgres/Redis/MinIO
+make sandbox-cloud-down           # Tear down the entire stack and remove volumes
+make sandbox-cloud-logs           # Tail logs from every sandbox-cloud container
+make sandbox-cloud-scenario SCENARIO=...  # Run a scenario inside the runner container
+make sandbox-cloud-migrate        # Run alembic upgrade head against the sandbox DB
+make sandbox-cloud-seed           # Seed dev trainer + provider accounts and print API keys
+make sandbox-console              # Run the console pointed at the sandbox cloud API
 ```
 
 ### Cloud Control Plane (Docker)
@@ -82,10 +91,48 @@ python -m distensor.node.server --hub localhost:50051 --port 50052
 distensor-node-daemon --hub localhost:50051
 ```
 
+### Node App (Provider)
+```bash
+make install-node-app           # Editable install of server + TUI
+
+# Server (supervisor)
+distensor-server run      # Foreground run (used by LaunchAgent)
+distensor-server start    # Load LaunchAgent; return
+distensor-server stop     # Unload LaunchAgent; return
+distensor-server restart  # Stop then start
+distensor-server status   # One-line status, exit code = state
+distensor-server setup    # Interactive credential setup
+distensor-server logs     # Print log path, optionally tail
+
+# TUI (provider dashboard)
+distensor                 # Launch the terminal dashboard
+
+# macOS packaging
+make package-macos        # Build .pkg installer
+```
+
+### Console (React Web UI)
+```bash
+make console-install      # One-time pnpm install for the ui/ workspace
+make console-dev          # Vite dev server on http://localhost:5173 (proxies /api → :8000)
+make console-build        # Production bundle to ui/apps/console/dist/
+```
+
 ### Documentation (Sphinx)
 ```bash
 make docs-build           # Build to docs/_build/html
 make docs-serve           # Build and serve locally (port 8080)
+make docs-ui              # Copy built docs into the console app under public/docs
+```
+
+### Versioning
+```bash
+make bump-patch           # Bump patch version (X.Y.Z → X.Y.Z+1)
+make bump-minor           # Bump minor version (X.Y.Z → X.Y+1.0)
+make bump-major           # Bump major version (X.Y.Z → X+1.0.0)
+make bump-pre             # Bump pre-release (X.Y.Z → X.Y.Z+1a0)
+make changelog            # Regenerate CHANGELOG.md from commit history
+make hooks-install        # Install the commit-msg hook (conventional commit enforcement)
 ```
 
 ## High-Level Architecture
@@ -149,7 +196,7 @@ Query available compute resources before committing to training:
 
 #### 8. Cloud Control Plane - `distensor.cloud`
 Production infrastructure layer (FastAPI HTTP + persistent storage):
-- **API** (`cloud.api`): FastAPI app with routers for runs, workers, allocations, usage, admin. WebSocket support. Auth via API keys with role-based access (User, Provider, Admin)
+- **API** (`cloud.api`): FastAPI app with routers for auth, oauth, runs, workers, allocations, usage, admin, install. WebSocket support. Auth via API keys with role-based access (User, Provider, Admin). Google OAuth sign-in
 - **Services** (`cloud.services`): AuthService, RunService, AllocationService, WorkerRegistryService, AccountingService, TelemetryService
 - **Database** (`cloud.db`): SQLAlchemy ORM models (User, Provider, Worker, Run, Allocation, LedgerEvent, APIKey) with Alembic migrations. PostgreSQL backend
 - **Registry** (`cloud.registry`): HybridNodeRegistry (Redis for O(1) hot path + Postgres for durable records), PostgresRunRegistry
@@ -158,7 +205,23 @@ Production infrastructure layer (FastAPI HTTP + persistent storage):
 - **gRPC Interceptors** (`cloud.grpc`): AuthInterceptor, MeteringInterceptor
 - **Data flow**: Workers → Hub (gRPC :50051) → Redis/Postgres ← Cloud API (HTTP :8000 reads)
 
-#### 9. Distributed Optimizer - `distensor.optim`
+#### 9. Node App (Provider Surface) - `distributions/`
+Cross-platform product for compute providers, separate from the training library:
+- **Server** (`distributions/server/distensor_server`): Supervisor that runs a `NodeDaemon` in-process, serves a read-only HTTP status endpoint on `127.0.0.1:50054`, manages credentials via `keyring`, captures logs. Entry point: `distensor-server`
+- **TUI** (`distributions/tui/distensor_tui`): Textual terminal dashboard with Dashboard, Health, Logs, Settings screens plus a first-run onboarding modal. Entry point: `distensor`. Does **not** depend on `distensor` — all state comes from the status endpoint
+- **macOS** (`distributions/macos/`): LaunchAgent plist, curl-pipe installer template, uninstall script, `.pkg` builder (paused)
+- **Status Endpoint Contract**: `/status`, `/metrics`, `/health`, `/logs`, `/config` (frozen, additive-only). `POST /cloud/proxy` reserved as stub
+- **Install Router** (`distensor.cloud.api.routers.install`): Serves rendered bash installer and PEP 503 package index from the cloud API
+
+#### 10. Console (Web UI) - `ui/`
+React SPA for trainers, providers, and admins:
+- **App** (`ui/apps/console/`): Vite + React application with routes, components, and API integration
+- **API Client** (`ui/packages/api-client/`): Shared TypeScript client for the cloud HTTP API
+- **Dev**: `make console-dev` runs Vite on `:5173` with `/api` proxied to the cloud API on `:8000`
+- **Build**: `make console-build` produces a production bundle in `ui/apps/console/dist/`
+- **Monorepo**: pnpm workspace managing apps and shared packages
+
+#### 11. Distributed Optimizer - `distensor.optim`
 - **DistributedOptimizer**: Wrapper around PyTorch optimizers for distributed training
 - **ZeRO-3** (`optim.zero3`): Full parameter sharding — AllGather before forward/backward, ReduceScatter gradients, optimizer steps on local shard only
 - **GradientSynchronizer**: DP gradient sync with bucketing and compression
@@ -172,7 +235,7 @@ Production infrastructure layer (FastAPI HTTP + persistent storage):
 - **`local_distributed`**: Multi-process, local sockets (integration tests)
 - **`local_workers`**: Multiple workers, in-process simulation
 - **`sandbox`**: Docker environment (end-to-end testing)
-- **`production`**: Full cloud infrastructure
+- **`cloud`**: Full cloud infrastructure (renamed from `production` in April 2025)
 
 ### Communication Patterns
 
@@ -226,9 +289,22 @@ distensor/
 ├── utils/         # Utilities (visualization)
 └── weights/       # Weight distribution (large model support)
 
+distributions/                      # Provider node app (separate packages)
+├── server/                         # distensor-server supervisor
+│   ├── pyproject.toml
+│   └── distensor_server/           # Supervisor, status endpoint, credentials, log capture
+├── tui/                            # distensor TUI dashboard
+│   ├── pyproject.toml
+│   └── distensor_tui/              # Textual app, screens, status client
+└── macos/                          # macOS distribution (LaunchAgent, installer, .pkg)
+
+ui/                                 # React web console (monorepo)
+├── apps/console/                   # Main console SPA (Vite + React)
+└── packages/api-client/            # Shared API client library
+
 tests/             # Mirror structure of distensor/
 sandbox/           # Docker-based testing environment (scenarios, harness)
-docker/            # Dockerfiles (API, Hub) and Prometheus config
+docker/            # Dockerfiles (API, Hub, Console) and Prometheus config
 docs/              # Sphinx documentation (architecture, modules, runbooks)
 scripts/           # Utilities (proto generation, dev seeding)
 plan/              # Development roadmap and implementation plans
@@ -254,6 +330,14 @@ plan/              # Development roadmap and implementation plans
 - Google-style docstrings (Args, Returns, Raises)
 - Concise: explain *what* and *why*, not *how*
 - Private helpers need docstrings only if non-obvious
+
+### Architecture Documentation
+- **C4 zoom hierarchy**: `architecture/system-design/context.rst` is the outermost view (actors + external systems); `overview.rst` zooms in to containers (Hub, Cloud, Mesh); each subsystem page (control-plane, data-plane, training-stack, worker-nodes, supporting-systems) is the component zoom. Each page picks **one** zoom level — don't try to explain the whole system on any single page.
+- **One source of truth per fact**: ports, service names, proto methods, wire formats live on one page. Everywhere else links to it. Restating facts across pages is the #1 cause of doc drift.
+- **ADRs for load-bearing decisions**: any choice that would surprise a new contributor or be expensive to reverse gets an ADR in `docs/architecture/decisions/`. Copy `template.md`, number sequentially, keep under two pages. ADRs are immutable once accepted — supersede with a new one, don't edit.
+- **ADR triggers**: alters a load-bearing invariant (driver-mediated execution, explicit sharding, hub/cloud split, immutable ExecutionPlan, hybrid registry), changes a wire protocol or stored schema, shifts responsibility between Hub/Cloud/Worker/Trainer, or breaks public API.
+- **Update diagrams in the same PR** as the code they describe. The PR template's "Architecture impact" section enforces this.
+- **No aspirational APIs**: every code snippet, signature, and field name in docs must match real source. Document what exists; don't document TODOs.
 
 ### Type Hints
 - Complete type annotations for public functions
@@ -283,7 +367,9 @@ plan/              # Development roadmap and implementation plans
 - **Observability**: Prometheus, OpenTelemetry
 - **Testing**: absl-py, pytest
 - **Linting/Formatting**: Ruff (line length 100)
-- **Package Manager**: uv (with uv.lock)
+- **Web Console**: React, Vite, TypeScript (pnpm monorepo under `ui/`)
+- **Provider TUI**: Textual (Python terminal UI framework)
+- **Package Manager**: uv (with uv.lock) for Python, pnpm for JS
 - **Build System**: Hatchling
 - **Container Orchestration**: Docker Compose (sandbox + cloud infra)
 - **Documentation**: Sphinx + MyST parser
@@ -336,7 +422,7 @@ tp_spec = ShardingSpec({
 import distensor as ds
 
 # Initialize session with execution mode
-ds.init(mode="production", hub_url="hub.distensor.dev:50051")
+ds.init(mode="cloud", api_key="dt_u_...")
 
 # Training code here
 
@@ -371,9 +457,12 @@ When modifying communication code, understand the distinction:
 The project supports targeted installs via extras:
 - `make install-trainer` — Minimal trainer SDK (no extra deps)
 - `make install-worker` — Worker daemon (adds psutil for telemetry)
+- `make install-worker-cuda` — NVIDIA GPU worker (adds psutil + CUDA torch)
+- `make install-worker-mlx` — Apple Silicon worker (adds psutil + MLX, arm64 darwin only)
 - `make install-cloud` — Cloud/hub (adds FastAPI, SQLAlchemy, Redis, Prometheus, OTel)
 - `make install-dev` — Development (adds ruff, pytest, sphinx, mypy)
 - `make install-sandbox` — Sandbox (adds docker)
+- `make install-node-app` — Provider node app (distensor-server + distensor-tui)
 
 ## Production Considerations
 

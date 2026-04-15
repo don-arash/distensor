@@ -99,8 +99,6 @@ class ModelShard:
         device: str = "cpu",
         tp_executor: TPSyncExecutor | None = None,
         pp_executor: PPTransferExecutor | None = None,
-        sync_point_patterns: list[str] | None = None,
-        allgather_point_patterns: list[str] | None = None,
         optimizer_spec: OptimizerSpec | None = None,
         dp_sync_config: DPSyncConfig | None = None,
     ) -> None:
@@ -110,9 +108,10 @@ class ModelShard:
             metadata: Shard metadata.
             device: Device to place the shard on.
             tp_executor: Optional TPSyncExecutor for TP AllReduce/AllGather during forward.
+                When set, ``forward()`` calls ``wire_tp_executor`` once per
+                micro-batch to bind the FX graph's marker call_function nodes
+                to live executor closures.
             pp_executor: Optional PPTransferExecutor for P2P activation/gradient transfers.
-            sync_point_patterns: Layer name patterns requiring TP AllReduce.
-            allgather_point_patterns: Layer name patterns requiring TP AllGather.
             optimizer_spec: Optimizer configuration for local updates.
             dp_sync_config: DP sync configuration for gradient averaging.
         """
@@ -131,8 +130,6 @@ class ModelShard:
 
         # TP sync configuration
         self._tp_executor = tp_executor
-        self._sync_patterns = sync_point_patterns or []
-        self._allgather_patterns = allgather_point_patterns or []
 
         # PP transfer executor (activations/gradients between stages)
         self._pp_executor = pp_executor
@@ -163,55 +160,31 @@ class ModelShard:
         return self._device
 
     def load_from_bytes(self, data: bytes) -> None:
-        """Load shard from serialized state dict.
+        """Load shard from a serialized FX-graph payload.
 
-        Supports two formats:
-        1. Our format: {state_dict, module_class, module_config, metadata}
-        2. Legacy format: just the state dict
+        The payload must be produced by ``distensor.graph.fx_serde.serialize_stage_as_fx``
+        and torch-saved with ``weights_only=True`` compatibility. Legacy
+        ``layer_specs`` / module-class payloads are no longer accepted.
 
         Args:
-            data: Serialized state dict bytes.
+            data: Serialized FX stage bytes.
+
+        Raises:
+            ValueError: If the payload is not in the ``fx_graph`` format.
         """
+        from distensor.graph.fx_serde import deserialize_fx_stage
+
         buffer = io.BytesIO(data)
         payload = torch.load(buffer, map_location=self._device, weights_only=True)
 
-        if isinstance(payload, dict):
-            if "state_dict" in payload:
-                # Our format
-                state_dict = payload["state_dict"]
-                module_class = payload.get("module_class")
-                module_config = payload.get("module_config", {})
-                layer_specs = payload.get("layer_specs")
+        if not isinstance(payload, dict) or payload.get("format") != "fx_graph":
+            fmt = payload.get("format") if isinstance(payload, dict) else type(payload).__name__
+            raise ValueError(
+                f"Unsupported shard payload format: {fmt!r}. "
+                "Expected an FX graph payload from distensor.graph.fx_serde."
+            )
 
-                # Reconstruct module if we have class info
-                if module_class is not None and self._module is None:
-                    self._module = _reconstruct_module(module_class, module_config)
-
-                # Reconstruct Sequential from layer specs
-                if self._module is None and layer_specs is not None:
-                    self._module = _reconstruct_sequential(layer_specs)
-
-                if self._module is not None:
-                    self._module.load_state_dict(state_dict)
-                    self._module.to(self._device)
-
-                # Load metadata
-                if "metadata" in payload:
-                    meta = payload["metadata"]
-                    self.metadata.stage_id = meta.get("stage_id", self.metadata.stage_id)
-                    self.metadata.layer_names = meta.get("layer_names", self.metadata.layer_names)
-                    self.metadata.is_first_stage = meta.get(
-                        "is_first_stage", self.metadata.is_first_stage
-                    )
-                    self.metadata.is_last_stage = meta.get(
-                        "is_last_stage", self.metadata.is_last_stage
-                    )
-            elif self._module is not None:
-                # Legacy format: just state dict
-                self._module.load_state_dict(payload)
-                self._module.to(self._device)
-            else:
-                logger.warning("Received state dict without module structure")
+        self._module = deserialize_fx_stage(payload, self._device)
 
         self._update_metadata()
         self._create_optimizer()
@@ -581,117 +554,6 @@ class ModelShard:
             if param.grad is not None:
                 param.grad.mul_(scale)
 
-    def to_bytes(self) -> bytes:
-        """Serialize shard to bytes.
-
-        Returns:
-            Serialized shard data.
-        """
-        if self._module is None:
-            return b""
-
-        module_config = _extract_module_config(self._module)
-        payload: dict[str, Any] = {
-            "state_dict": self._module.state_dict(),
-            "module_class": self._module.__class__.__name__,
-            "module_config": module_config,
-            "metadata": {
-                "stage_id": self.metadata.stage_id,
-                "layer_names": self.metadata.layer_names,
-                "param_count": self.metadata.param_count,
-                "param_bytes": self.metadata.param_bytes,
-                "is_first_stage": self.metadata.is_first_stage,
-                "is_last_stage": self.metadata.is_last_stage,
-            },
-        }
-
-        # Include layer_specs for Sequential reconstruction with weights_only=True
-        if "layer_specs" in module_config:
-            payload["layer_specs"] = module_config["layer_specs"]
-
-        buffer = io.BytesIO()
-        torch.save(payload, buffer)
-        return buffer.getvalue()
-
-    def _matches_sync_pattern(self, layer_name: str) -> bool:
-        """Check if a layer matches any TP sync point pattern (AllReduce).
-
-        Uses glob-style pattern matching from tp_sync module.
-
-        Args:
-            layer_name: Name of the layer to check.
-
-        Returns:
-            True if the layer requires TP AllReduce.
-        """
-        if not self._sync_patterns:
-            return False
-        from distensor.sync.tp_sync import _matches_layer
-
-        return any(_matches_layer(layer_name, p) for p in self._sync_patterns)
-
-    def _matches_allgather_pattern(self, layer_name: str) -> bool:
-        """Check if a layer matches any TP AllGather point pattern.
-
-        Used for column-parallel layers (Shard dim=0) that produce sharded outputs.
-
-        Args:
-            layer_name: Name of the layer to check.
-
-        Returns:
-            True if the layer requires TP AllGather.
-        """
-        if not self._allgather_patterns:
-            return False
-        from distensor.sync.tp_sync import _matches_layer
-
-        return any(_matches_layer(layer_name, p) for p in self._allgather_patterns)
-
-    def _forward_with_tp_sync(self, x: Tensor, micro_batch_id: int) -> Tensor:
-        """Execute forward pass with TP sync at detected sync points.
-
-        Iterates through child modules, executing each layer and performing:
-        - TP AllReduce after row-parallel layers (Shard dim=1)
-        - TP AllGather after column-parallel layers (Shard dim=0)
-
-        Args:
-            x: Input tensor.
-            micro_batch_id: Micro-batch identifier for sync_id generation.
-
-        Returns:
-            Output tensor after all layers and syncs.
-        """
-        if self._module is None:
-            raise RuntimeError("No module loaded")
-
-        # For non-container modules, execute directly with sync after
-        if not isinstance(self._module, (nn.Sequential, nn.ModuleList)):
-            output = self._module(x)
-            layer_name = self._module.__class__.__name__
-            if self._tp_executor:
-                if self._matches_sync_pattern(layer_name):
-                    sync_id = f"tp_mb{micro_batch_id}_root"
-                    output = self._tp_executor.allreduce(output, sync_id=sync_id)
-                elif self._matches_allgather_pattern(layer_name):
-                    sync_id = f"tp_ag_mb{micro_batch_id}_root"
-                    output = self._tp_executor.allgather(output, gather_dim=-1, sync_id=sync_id)
-            return output
-
-        # For Sequential/ModuleList, iterate through layers
-        for name, layer in self._module.named_children():
-            x = layer(x)
-            if self._tp_executor:
-                if self._matches_sync_pattern(name):
-                    sync_id = f"tp_mb{micro_batch_id}_{name}"
-                    logger.debug(f"TP AllReduce at layer {name}, sync_id={sync_id}")
-                    x = self._tp_executor.allreduce(x, sync_id=sync_id)
-                elif self._matches_allgather_pattern(name):
-                    sync_id = f"tp_ag_mb{micro_batch_id}_{name}"
-                    logger.debug(f"TP AllGather at layer {name}, sync_id={sync_id}")
-                    x = self._tp_executor.allgather(x, gather_dim=-1, sync_id=sync_id)
-
-        return x
-
     def forward(
         self,
         input_tensor: Tensor | dict[str, Tensor],
@@ -717,6 +579,16 @@ class ModelShard:
         """
         if self._module is None:
             raise RuntimeError("No module loaded")
+
+        # Bind TP marker call_function nodes (tp_allreduce / tp_allgather) in
+        # the FX graph to closures over the live TPSyncExecutor and the
+        # current micro_batch_id. Cheap relative to the actual compute; can
+        # be hoisted out of the per-microbatch path later if profiling
+        # justifies it.
+        if self._tp_executor is not None and isinstance(self._module, torch.fx.GraphModule):
+            from distensor.graph.tp_ops import wire_tp_executor
+
+            wire_tp_executor(self._module, self._tp_executor, micro_batch_id)
 
         # Handle dict vs tensor input
         is_dict_input = isinstance(input_tensor, dict)
@@ -757,11 +629,10 @@ class ModelShard:
             # Save input for backward pass
             self._saved_activations[micro_batch_id] = input_tensor
 
-            # Forward pass - with TP sync if configured
-            if self._tp_executor and (self._sync_patterns or self._allgather_patterns):
-                output = self._forward_with_tp_sync(input_tensor, micro_batch_id)
-            else:
-                output = self._module(input_tensor)
+            # TP sync (if any) is baked into the FX graph as call_function nodes
+            # by StageCompiler/apply_tp_sharding; the worker wires those markers
+            # to the live TPSyncExecutor in Step 4 (wire_tp_executor).
+            output = self._module(input_tensor)
 
         # Save output for backward pass
         self._saved_outputs[micro_batch_id] = output
@@ -1004,96 +875,6 @@ class ModelShard:
             # Store for later when optimizer is created
             self._optimizer_state = state
             self._step_count = state.get("step_count", 0)
-
-
-def _extract_module_config(module: nn.Module) -> dict[str, Any]:
-    """Extract configuration needed to reconstruct a module.
-
-    Args:
-        module: The module to extract config from.
-
-    Returns:
-        Configuration dict.
-    """
-    config: dict[str, Any] = {}
-
-    # Handle common module types
-    if isinstance(module, nn.Linear):
-        config["in_features"] = module.in_features
-        config["out_features"] = module.out_features
-        config["bias"] = module.bias is not None
-    elif isinstance(module, nn.Embedding):
-        config["num_embeddings"] = module.num_embeddings
-        config["embedding_dim"] = module.embedding_dim
-    elif isinstance(module, nn.Sequential):
-        config["is_sequential"] = True
-        layer_specs = []
-        for name, child in module.named_children():
-            spec: dict[str, Any] = {"name": name, "type": child.__class__.__name__}
-            if isinstance(child, nn.Linear):
-                spec["in_features"] = child.in_features
-                spec["out_features"] = child.out_features
-                spec["bias"] = child.bias is not None
-            elif isinstance(child, nn.Embedding):
-                spec["num_embeddings"] = child.num_embeddings
-                spec["embedding_dim"] = child.embedding_dim
-            layer_specs.append(spec)
-        config["layer_specs"] = layer_specs
-
-    return config
-
-
-def _reconstruct_sequential(layer_specs: list[dict[str, Any]]) -> nn.Module | None:
-    """Reconstruct a Sequential module from layer specifications.
-
-    Args:
-        layer_specs: List of dicts describing each layer (name, type, params).
-
-    Returns:
-        Reconstructed Sequential module or None if unsupported layer found.
-    """
-    from collections import OrderedDict
-
-    layers: OrderedDict[str, nn.Module] = OrderedDict()
-    for spec in layer_specs:
-        name = spec["name"]
-        layer_type = spec.get("type", "")
-        if layer_type == "Linear":
-            layers[name] = nn.Linear(
-                spec["in_features"], spec["out_features"], bias=spec.get("bias", True)
-            )
-        elif layer_type == "Embedding":
-            layers[name] = nn.Embedding(spec["num_embeddings"], spec["embedding_dim"])
-        else:
-            logger.warning("Unsupported layer type %s in layer_specs", layer_type)
-            return None
-    return nn.Sequential(layers)
-
-
-def _reconstruct_module(class_name: str, config: dict[str, Any]) -> nn.Module | None:
-    """Reconstruct a module from class name and config.
-
-    Args:
-        class_name: Name of the module class.
-        config: Configuration dict.
-
-    Returns:
-        Reconstructed module or None if not supported.
-    """
-    if class_name == "Linear":
-        return nn.Linear(
-            config["in_features"],
-            config["out_features"],
-            bias=config.get("bias", True),
-        )
-    elif class_name == "Embedding":
-        return nn.Embedding(
-            config["num_embeddings"],
-            config["embedding_dim"],
-        )
-
-    # For complex modules, caller must provide the module
-    return None
 
 
 def serialize_tensor(tensor: Tensor) -> bytes:

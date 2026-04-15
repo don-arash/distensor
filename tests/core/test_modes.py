@@ -3,11 +3,11 @@
 from absl.testing import absltest
 
 from distensor.core.modes import (
+    CloudBackend,
     LocalBackend,
     LocalDistributedBackend,
     LocalWorkersBackend,
     Mode,
-    ProductionBackend,
     SandboxBackend,
     get_backend_for_mode,
 )
@@ -19,7 +19,7 @@ class ModesTest(absltest.TestCase):
         self.assertEqual(Mode.LOCAL_DISTRIBUTED.value, "local_distributed")
         self.assertEqual(Mode.LOCAL_WORKERS.value, "local_workers")
         self.assertEqual(Mode.SANDBOX.value, "sandbox")
-        self.assertEqual(Mode.PRODUCTION.value, "production")
+        self.assertEqual(Mode.CLOUD.value, "cloud")
 
     def test_local_backend(self) -> None:
         backend = LocalBackend()
@@ -41,8 +41,8 @@ class ModesTest(absltest.TestCase):
         self.assertTrue(backend.is_cloud())
         self.assertTrue(backend.requires_api_key())
 
-    def test_production_backend(self) -> None:
-        backend = ProductionBackend()
+    def test_cloud_backend(self) -> None:
+        backend = CloudBackend()
         self.assertTrue(backend.is_cloud())
         self.assertTrue(backend.requires_api_key())
 
@@ -62,9 +62,9 @@ class ModesTest(absltest.TestCase):
         backend = get_backend_for_mode(Mode.SANDBOX)
         self.assertIsInstance(backend, SandboxBackend)
 
-    def test_get_backend_for_mode_production(self) -> None:
-        backend = get_backend_for_mode(Mode.PRODUCTION)
-        self.assertIsInstance(backend, ProductionBackend)
+    def test_get_backend_for_mode_cloud(self) -> None:
+        backend = get_backend_for_mode(Mode.CLOUD)
+        self.assertIsInstance(backend, CloudBackend)
 
 
 if __name__ == "__main__":

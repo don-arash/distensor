@@ -18,6 +18,8 @@ from distensor.primitives import (
 )
 
 if TYPE_CHECKING:
+    from distensor.comm import ClientManager
+    from distensor.node.server import TensorBuffer
     from distensor.sync.groups import DPGroup
 
 
@@ -35,6 +37,9 @@ class DPSyncExecutor:
 
     dp_group: DPGroup
     algorithm: str = "ring"
+    p2p_managers: dict[int, ClientManager] | None = None
+    my_rank: int = 0
+    tensor_buffer: TensorBuffer | None = None
     _context: CollectiveContext | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
@@ -48,6 +53,64 @@ class DPSyncExecutor:
     def dp_degree(self) -> int:
         """Data parallel degree."""
         return self.dp_group.size
+
+    def _distributed_allreduce(
+        self,
+        tensor: torch.Tensor,
+        param_name: str,
+    ) -> torch.Tensor:
+        """Execute AllReduce via P2P communication with peer DP replicas.
+
+        Args:
+            tensor: Local gradient tensor.
+            param_name: Parameter name (used for sync_id).
+
+        Returns:
+            Reduced tensor.
+        """
+        from distensor.comm import P2PTensorTransfer, TransferType, make_version_header
+        from distensor.sync.ring_allreduce import ring_allreduce
+
+        if self.p2p_managers is None:
+            raise RuntimeError("p2p_managers required for distributed DP allreduce")
+        if self.tensor_buffer is None:
+            raise RuntimeError("tensor_buffer required for distributed DP allreduce")
+
+        sync_id = f"dp_grad_{param_name}"
+        my_rank = self.my_rank
+        dp_degree = self.dp_degree
+
+        def send_chunk(
+            target_rank: int, chunk_sync_id: str, payload: bytes, micro_batch_id: int
+        ) -> None:
+            manager = self.p2p_managers.get(target_rank)
+            if manager is None:
+                raise RuntimeError(f"Missing p2p manager for dp_rank={target_rank}")
+            req = P2PTensorTransfer(
+                version=make_version_header(),
+                sync_id=chunk_sync_id,
+                source_worker=str(my_rank),
+                target_worker=str(target_rank),
+                tensor_data=payload,
+                transfer_type=TransferType.TRANSFER_TYPE_ALLREDUCE,
+                micro_batch_id=micro_batch_id,
+            )
+            ack = manager.p2p.transfer_tensor(req)
+            if not ack.success:
+                raise RuntimeError(f"DP allreduce send failed: sync_id={chunk_sync_id}")
+
+        def recv_chunk(chunk_sync_id: str, timeout_seconds: float) -> bytes | None:
+            return self.tensor_buffer.get_allreduce_chunk(chunk_sync_id, timeout=timeout_seconds)
+
+        return ring_allreduce(
+            tensor,
+            group_size=dp_degree,
+            my_rank=my_rank,
+            send_chunk=send_chunk,
+            recv_chunk=recv_chunk,
+            reduce_op=ReduceOp.SUM,
+            sync_id=sync_id,
+        )
 
     def sync_gradients(
         self,
@@ -85,8 +148,10 @@ class DPSyncExecutor:
                     all_tensors=all_gradients[param_name],
                 )
             else:
-                # Real execution mode
-                result = allreduce.execute(grad, self._context)
+                if self.p2p_managers is not None:
+                    result = self._distributed_allreduce(grad, param_name)
+                else:
+                    result = allreduce.execute(grad, self._context)
 
             # Average by DP degree
             synced[param_name] = result / self.dp_degree

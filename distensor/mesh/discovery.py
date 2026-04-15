@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from distensor.core.config import ParallelConfig, Requirements
+from distensor.core.config import ParallelConfig
 from distensor.core.exceptions import MeshError, SessionError
 from distensor.core.modes import Mode
 from distensor.core.session import get_session, is_initialized
@@ -15,7 +15,7 @@ from distensor.mesh.cache import TTLCache, get_mesh_cache
 from distensor.mesh.types import Availability, AvailabilityWindow, MeshInfo
 
 if TYPE_CHECKING:
-    from distensor.core.config import ParallelConfig
+    from distensor.core.config import ParallelConfig, Requirements
     from distensor.hub.planner import BatchRecommendation, ModelSpecs, PlannerResult
 
 # Cache key for mesh info
@@ -23,7 +23,7 @@ _MESH_CACHE_KEY = "mesh_info"
 
 # Default endpoints by mode
 _DEFAULT_SANDBOX_ENDPOINT = "localhost:50051"
-_DEFAULT_PRODUCTION_ENDPOINT = "api.distensor.dev:443"
+_DEFAULT_CLOUD_ENDPOINT = "api.distensor.dev:443"
 
 
 def _resolve_mesh_endpoint(mode: Mode) -> str:
@@ -40,8 +40,8 @@ def _resolve_mesh_endpoint(mode: Mode) -> str:
     """
     if mode == Mode.SANDBOX:
         return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_SANDBOX_ENDPOINT)
-    if mode == Mode.PRODUCTION:
-        return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_PRODUCTION_ENDPOINT)
+    if mode == Mode.CLOUD:
+        return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_CLOUD_ENDPOINT)
     # LOCAL_WORKERS and fallback
     return os.environ.get("DISTENSOR_HUB_ENDPOINT", _DEFAULT_SANDBOX_ENDPOINT)
 
@@ -68,13 +68,13 @@ def _get_simulated_mesh_info() -> MeshInfo:
 def _query_mesh_from_server(requirements: Requirements | None = None) -> MeshInfo:
     """Query mesh info from the server via gRPC."""
     from distensor.comm.converters import mesh_info_from_proto
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import QueryMeshRequest
 
     session = get_session()
     endpoint = _resolve_mesh_endpoint(session.mode)
 
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -209,13 +209,13 @@ def _check_availability_from_server(
         parallel_config_to_proto,
         requirements_to_proto,
     )
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import CheckAvailabilityRequest
 
     session = get_session()
     endpoint = _resolve_mesh_endpoint(session.mode)
 
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -294,7 +294,7 @@ def plan_parallelism(
         ... )
         >>> print(f"Derived: DP={result.parallel_config.data_parallel}")
     """
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.hub.config import NodeInfo
     from distensor.hub.planner import plan_parallelism as _plan_parallelism
     from distensor.proto import ListNodesRequest
@@ -332,7 +332,7 @@ def plan_parallelism(
 
     # Query real nodes from hub with filters
     endpoint = _resolve_mesh_endpoint(session.mode)
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -419,6 +419,7 @@ class AllocatedWorker:
     node_id: str
     endpoint: str
     p2p_endpoint: str
+    public_endpoint: str
     gpu_type: str
     gpu_memory_gb: float
     compute_backend: str
@@ -481,7 +482,7 @@ def request_allocation(
         >>> for w in result.workers:
         ...     print(f"{w.node_id}: DP={w.dp_rank}, TP={w.tp_rank}, PP={w.pp_rank}")
     """
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import AllocationConstraints as ProtoConstraints
     from distensor.proto import RequestAllocationRequest
 
@@ -506,8 +507,10 @@ def request_allocation(
                 compute_backend="cuda",
                 region="local",
                 dp_rank=i // (constraints.tp_degree * constraints.pp_degree),
-                tp_rank=(i % (constraints.tp_degree * constraints.pp_degree)) % constraints.tp_degree,
-                pp_rank=(i % (constraints.tp_degree * constraints.pp_degree)) // constraints.tp_degree,
+                tp_rank=(i % (constraints.tp_degree * constraints.pp_degree))
+                % constraints.tp_degree,
+                pp_rank=(i % (constraints.tp_degree * constraints.pp_degree))
+                // constraints.tp_degree,
                 lease_expires_at=datetime.now().timestamp() + constraints.lease_duration_seconds,
             )
             for i in range(constraints.worker_count)
@@ -521,7 +524,7 @@ def request_allocation(
         )
 
     endpoint = _resolve_mesh_endpoint(session.mode)
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -592,7 +595,7 @@ def release_allocation(
         SessionError: If session is not initialized.
         MeshError: If release fails.
     """
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import ReleaseAllocationRequest
 
     if not is_initialized():
@@ -607,7 +610,7 @@ def release_allocation(
         return len(allocation_ids) if allocation_ids else 0
 
     endpoint = _resolve_mesh_endpoint(session.mode)
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:

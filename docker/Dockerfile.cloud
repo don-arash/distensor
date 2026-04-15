@@ -59,6 +59,15 @@ RUN uv pip install --system --no-cache grpcio-tools mypy-protobuf && \
 
 RUN uv pip install --system --no-deps --no-cache -e .
 
+# 6. Build wheels for the PEP 503 package index served by the install router.
+#    Proto stubs were generated in step 5, and pyproject.toml sets
+#    ignore-vcs = true so they are included in the main wheel.
+COPY distributions/ distributions/
+RUN WHEELS=/app/distensor/cloud/api/assets/wheels && \
+    uv build --wheel --out-dir "$WHEELS" && \
+    uv build --wheel --directory distributions/server --out-dir "$WHEELS" && \
+    uv build --wheel --directory distributions/tui --out-dir "$WHEELS"
+
 # Default env (overridable in compose / Railway)
 ENV DISTENSOR_AUTH_ENABLED=0
 ENV DISTENSOR_API_KEY=

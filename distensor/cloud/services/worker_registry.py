@@ -370,7 +370,10 @@ class WorkerRegistryService:
         Example:
             >>> from sqlalchemy import create_engine
             >>> from sqlalchemy.orm import sessionmaker
-            >>> from distensor.cloud.services.worker_registry import WorkerConstraints, WorkerRegistryService
+            >>> from distensor.cloud.services.worker_registry import (
+            ...     WorkerConstraints,
+            ...     WorkerRegistryService,
+            ... )
             >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
             >>> Session = sessionmaker(bind=engine)
             >>> service = WorkerRegistryService(Session())

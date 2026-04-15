@@ -18,6 +18,7 @@ from distensor.hub.registry.jobs import JobRecord, JobState
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
     pass
 
 logger = logging.getLogger(__name__)

@@ -23,6 +23,7 @@ LOCALHOST_API_URL = f"http://localhost:{API_PORT}"
 CLOUD_COORDINATOR_URL = f"hub.distensor.com:{COORDINATOR_PORT}"
 CLOUD_API_URL = f"https://api.distensor.com:{API_PORT}"
 
+
 @dataclass
 class HarnessConfig:
     """Configuration for MeshHarness.
@@ -341,8 +342,7 @@ class MeshHarness:
                 # Check for postgres and redis containers
                 containers = self._get_containers()
                 infra_containers = [
-                    c for c in containers
-                    if any(name in c.name for name in ["postgres", "redis"])
+                    c for c in containers if any(name in c.name for name in ["postgres", "redis"])
                 ]
 
                 if len(infra_containers) >= 2:

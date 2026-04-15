@@ -52,10 +52,12 @@ class PeerConnection:
             length = struct.pack(">I", len(data))
             try:
                 self.sock.sendall(length + data)
-            except OSError:
+            except OSError as e:
                 if self._closed:
-                    raise CommunicationError("Connection closed", {"peer_id": self.peer_id})
-                raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
+                    raise CommunicationError("Connection closed", {"peer_id": self.peer_id}) from e
+                raise CommunicationError(
+                    "Connection closed by peer", {"peer_id": self.peer_id}
+                ) from e
 
     def receive(self, message_type: type[Message]) -> Message:
         with self._lock:
@@ -67,9 +69,7 @@ class PeerConnection:
             while len(length_bytes) < 4:
                 chunk = self.sock.recv(4 - len(length_bytes))
                 if not chunk:
-                    raise CommunicationError(
-                        "Connection closed by peer", {"peer_id": self.peer_id}
-                    )
+                    raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
                 length_bytes += chunk
             length = struct.unpack(">I", length_bytes)[0]
 
@@ -77,14 +77,12 @@ class PeerConnection:
             while len(data) < length:
                 chunk = self.sock.recv(min(length - len(data), 65536))
                 if not chunk:
-                    raise CommunicationError(
-                        "Connection closed by peer", {"peer_id": self.peer_id}
-                    )
+                    raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
                 data += chunk
-        except OSError:
+        except OSError as e:
             if self._closed:
-                raise CommunicationError("Connection closed", {"peer_id": self.peer_id})
-            raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id})
+                raise CommunicationError("Connection closed", {"peer_id": self.peer_id}) from e
+            raise CommunicationError("Connection closed by peer", {"peer_id": self.peer_id}) from e
 
         msg = message_type()
         msg.ParseFromString(data)
@@ -184,6 +182,36 @@ def query_stun(stun_server: str, local_socket: socket.socket) -> STUNResponse:
         local_ip=local_addr[0],
         local_port=local_addr[1],
     )
+
+
+def discover_public_address(
+    p2p_port: int = 50053,
+    stun_servers: tuple[str, ...] = ("stun.l.google.com:19302",),
+) -> str | None:
+    """Discover this host's public address via STUN.
+
+    Queries STUN servers to learn the public IP, then returns it
+    combined with the configured P2P port as "ip:port".
+
+    Args:
+        p2p_port: The local P2P gRPC port being served.
+        stun_servers: STUN servers to query.
+
+    Returns:
+        "public_ip:p2p_port" string, or None if all STUN queries fail.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("0.0.0.0", 0))
+    try:
+        for server in stun_servers:
+            try:
+                result = query_stun(server, sock)
+                return f"{result.public_ip}:{p2p_port}"
+            except CommunicationError:
+                continue
+        return None
+    finally:
+        sock.close()
 
 
 class P2PManager:

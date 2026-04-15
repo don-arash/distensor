@@ -8,10 +8,12 @@
 
 let baseUrl = "/api";
 let apiKey: string | null = null;
+let bearerToken: string | null = null;
 
-export function configureClient(opts: { baseUrl?: string; apiKey?: string | null }): void {
+export function configureClient(opts: { baseUrl?: string; apiKey?: string | null; token?: string | null }): void {
   if (opts.baseUrl !== undefined) baseUrl = opts.baseUrl;
   if (opts.apiKey !== undefined) apiKey = opts.apiKey;
+  if (opts.token !== undefined) bearerToken = opts.token;
 }
 
 export function getBaseUrl(): string {
@@ -59,8 +61,12 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     "Content-Type": "application/json",
     Accept: "application/json",
   };
-  if (apiKey && !opts.unauthenticated) {
-    headers["X-API-Key"] = apiKey;
+  if (!opts.unauthenticated) {
+    if (apiKey) {
+      headers["X-API-Key"] = apiKey;
+    } else if (bearerToken) {
+      headers["Authorization"] = `Bearer ${bearerToken}`;
+    }
   }
 
   const init: RequestInit = {

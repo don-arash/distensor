@@ -11,32 +11,36 @@ Relationship to disTensor Cloud:
     unavailable, but the hub is on the critical training path.
 
 Example:
-    from distensor.hub import Hub, HubConfig
+    Basic hub startup::
 
-    hub = Hub(HubConfig(port=50051))
-    hub.start()
-    hub.wait_for_termination()
+        from distensor.hub import Hub, HubConfig
 
-With TLS:
-    from pathlib import Path
-    from distensor.hub import Hub, HubConfig, TLSConfig
+        hub = Hub(HubConfig(port=50051))
+        hub.start()
+        hub.wait_for_termination()
 
-    tls = TLSConfig(
-        private_key_path=Path("/path/to/key.pem"),
-        certificate_chain_path=Path("/path/to/cert.pem"),
-    )
-    hub = Hub(HubConfig(port=50051, tls_config=tls))
+    With TLS::
 
-Communicating with nodes:
-    from distensor.hub import Hub, HubConfig, NodeInfo
+        from pathlib import Path
+        from distensor.hub import Hub, HubConfig, TLSConfig
 
-    hub = Hub(HubConfig(port=50051, auth_required=False))
-    hub.register_node(NodeInfo(node_id="node1", endpoint="localhost:50060"))
+        tls = TLSConfig(
+            private_key_path=Path("/path/to/key.pem"),
+            certificate_chain_path=Path("/path/to/cert.pem"),
+        )
+        hub = Hub(HubConfig(port=50051, tls_config=tls))
 
-    # Get a ClientManager for the node
-    client = hub.get_node_client("node1")
-    if client:
-        response = client.worker.heartbeat(HeartbeatRequest())
+    Communicating with nodes::
+
+        from distensor.hub import Hub, HubConfig, NodeInfo
+
+        hub = Hub(HubConfig(port=50051, auth_required=False))
+        hub.register_node(NodeInfo(node_id="node1", endpoint="localhost:50060"))
+
+        # Get a ClientManager for the node
+        client = hub.get_node_client("node1")
+        if client:
+            response = client.worker.heartbeat(HeartbeatRequest())
 """
 
 from distensor.comm.grpc_client import ClientConfig, ClientManager

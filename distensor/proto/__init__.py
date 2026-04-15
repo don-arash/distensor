@@ -177,14 +177,14 @@ from distensor.proto.worker_pb2 import (
 
 __all__ = [
     "ActivationInfo",
+    "AllocatedWorker",
+    "AllocationConstraints",
     "AssignTopologyRequest",
     "AssignTopologyResponse",
     "Attribution",
     "AutoSharding",
     "Availability",
     "AvailabilityWindow",
-    "AllocatedWorker",
-    "AllocationConstraints",
     "BackwardMicrobatch",
     "BatchMetadata",
     "CheckAvailabilityRequest",

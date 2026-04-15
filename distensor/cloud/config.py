@@ -52,6 +52,15 @@ class CloudConfig:
     lease_default_ttl_seconds: int = 3600  # 1 hour
     api_key_hash_rounds: int = 12
 
+    # Google OAuth
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    oauth_redirect_uri: str = "http://localhost:5173/login/callback"
+
+    # JWT session tokens (for OAuth-authenticated web sessions)
+    jwt_secret: str = ""
+    jwt_algorithm: str = "HS256"
+    jwt_expiry_seconds: int = 86400  # 24 hours
 
 
 @dataclass
@@ -60,7 +69,9 @@ class CloudConfigBuilder:
 
     Example:
         >>> from distensor.cloud.config import CloudConfigBuilder
-        >>> builder = CloudConfigBuilder().database_url("postgresql://user:pass@localhost:5432/distensor")
+        >>> builder = CloudConfigBuilder().database_url(
+        ...     "postgresql://user:pass@localhost:5432/distensor"
+        ... )
         >>> config = builder.redis_url("redis://localhost:6379/0").build()
         >>> config.redis_url
         'redis://localhost:6379/0'
@@ -73,7 +84,9 @@ class CloudConfigBuilder:
 
         Example:
             >>> from distensor.cloud.config import CloudConfigBuilder
-            >>> builder = CloudConfigBuilder().database_url("postgresql://user:pass@localhost:5432/distensor")
+            >>> builder = CloudConfigBuilder().database_url(
+            ...     "postgresql://user:pass@localhost:5432/distensor"
+            ... )
             >>> builder.build().database_url
             'postgresql://user:pass@localhost:5432/distensor'
         """
@@ -147,6 +160,11 @@ class CloudConfigBuilder:
             "DISTENSOR_ENV": "environment",
             "API_HOST": "api_host",
             "GRPC_HOST": "grpc_host",
+            "GOOGLE_CLIENT_ID": "google_client_id",
+            "GOOGLE_CLIENT_SECRET": "google_client_secret",
+            "OAUTH_REDIRECT_URI": "oauth_redirect_uri",
+            "JWT_SECRET": "jwt_secret",
+            "JWT_ALGORITHM": "jwt_algorithm",
         }
 
         # Integer environment variables
@@ -156,6 +174,7 @@ class CloudConfigBuilder:
             "HEARTBEAT_TTL_SECONDS": "heartbeat_ttl_seconds",
             "LEASE_DEFAULT_TTL_SECONDS": "lease_default_ttl_seconds",
             "API_KEY_HASH_ROUNDS": "api_key_hash_rounds",
+            "JWT_EXPIRY_SECONDS": "jwt_expiry_seconds",
         }
 
         # Boolean environment variables

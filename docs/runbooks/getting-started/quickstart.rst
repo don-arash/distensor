@@ -6,27 +6,40 @@ Get up and running with disTensor in minutes.
 Installation
 ------------
 
+The package is served from the disTensor cloud API (not PyPI).
+
 .. code-block:: bash
 
-   # Base install
-   pip install distensor
+   # Set your cloud API base URL
+   CLOUD=https://<your-api-server>
 
-   # With trainer extras (recommended)
-   pip install distensor[trainer]
+   # Trainer SDK
+   pip install distensor --extra-index-url $CLOUD/install/simple/
+
+   # Or with uv
+   uv pip install distensor --extra-index-url $CLOUD/install/simple/
+
+For compute providers, see :doc:`../providers/install-macos`.
 
 Initialize a Session
 --------------------
 
 .. code-block:: python
 
-   import distensor
+   import distensor as ds
 
-   # Connect to the mesh
-   distensor.init(hub_endpoint="localhost:50051")
+   # Local mode — simulated mesh, no hub needed
+   ds.init(mode="local")
 
    # Check available workers
-   mesh = distensor.query_mesh()
+   mesh = ds.query_mesh()
    print(f"Available workers: {mesh.available_workers}")
+
+For cloud mode, provide an API key:
+
+.. code-block:: python
+
+   ds.init(mode="cloud", api_key="dt_u_...")
 
 Environment Variables
 ---------------------
@@ -35,13 +48,12 @@ For cloud deployments, configure these environment variables:
 
 .. code-block:: bash
 
-   export DISTENSOR_HUB_ENDPOINT=localhost:50051
-   export DISTENSOR_API_ENDPOINT=http://localhost:8000
-   export DISTENSOR_API_KEY=dst_your_api_key
+   export DISTENSOR_API_KEY=dt_u_your_api_key
+   export DISTENSOR_HUB_ENDPOINT=<your-hub-server>:50051
 
 Next Steps
 ----------
 
-- :doc:`training_loop` - Wrap your existing training code
-- :doc:`jobs` - Create and manage runs via the Cloud API
-- :doc:`monitoring` - Monitor progress and metrics
+- :doc:`../training-lifecycle/training-loop` - Wrap your existing training code
+- :doc:`../job-management/cloud-api` - Create and manage runs via the Cloud API
+- :doc:`../job-management/monitoring` - Monitor progress and metrics

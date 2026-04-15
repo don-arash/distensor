@@ -3,9 +3,11 @@
 .PHONY: install install-dev install-sandbox install-trainer install-worker install-cloud
 .PHONY: cloud-up cloud-down cloud-logs cloud-db-migrate cloud-db-upgrade cloud-db-downgrade cloud-api cloud-hub
 .PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx install-worker-cuda
+.PHONY: install-node-app node-server node-tui
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
 .PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate sandbox-cloud-seed sandbox-console
+.PHONY: tui-providers-build tui-providers-up tui-providers-down tui-providers-logs tui-providers-train tui-providers-cert
 .PHONY: bump-patch bump-minor bump-major bump-pre changelog hooks-install
 
 .DEFAULT_GOAL := help
@@ -91,8 +93,19 @@ help:
 	printf "$$TARGET" "sandbox-console"        "Run the console pointed at the sandbox cloud API"; \
 	printf '\n'; \
 	\
-	printf "$$SECTION" "Mac ARM packaging" "The .pkg compute providers download to start contributing compute."; \
-	printf "$$TARGET" "package-macos" "Build the macOS .pkg via pkgbuild + productbuild → dist/macos/"; \
+	printf "$$SECTION" "TUI providers — live cloud mesh test" "Two real distensor-server containers + trainer sidecar against the Railway dev hub over TLS."; \
+	printf "$$TARGET" "tui-providers-build" "Build distensor wheels + dev hub TLS cert + provider image"; \
+	printf "$$TARGET" "tui-providers-up"    "Bring up the two providers + trainer sidecar"; \
+	printf "$$TARGET" "tui-providers-train" "Run training scenario from the trainer sidecar  (SCENARIO=...)"; \
+	printf "$$TARGET" "tui-providers-logs"  "Tail logs from all TUI provider containers"; \
+	printf "$$TARGET" "tui-providers-down"  "Tear down providers + trainer + volumes"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "Node App (provider surface)" "Supervisor + TUI for compute providers.  macOS-first, cross-platform by design."; \
+	printf "$$TARGET" "install-node-app"  "Install distensor-server + distensor-tui (editable, dev mode)"; \
+	printf "$$TARGET" "node-server"       "Run the supervisor  (HUB_ENDPOINT=host:port  API_KEY=dt_p_...)"; \
+	printf "$$TARGET" "node-tui"          "Launch the provider terminal dashboard"; \
+	printf "$$TARGET" "package-macos"     "Build the macOS .pkg via pkgbuild + productbuild → dist/macos/"; \
 	printf '\n'; \
 	\
 	printf "$$SECTION" "Docs (Sphinx)" "Architecture and reference docs."; \
@@ -155,7 +168,7 @@ install-dev:
 	uv pip install -e ".[dev]"
 
 install-sandbox:
-	uv pip install -e ".[sandbox]"
+	uv pip install -e ".[dev]"
 
 install-trainer:
 	uv pip install -e ".[trainer]"
@@ -170,11 +183,23 @@ install-worker-mlx:
 	uv pip install -e ".[worker-mlx]"
 
 # ============================================================================
-# Mac ARM packaging
+# Node App (provider surface)
 # ============================================================================
 
+HUB_ENDPOINT ?= localhost:50051
+API_KEY ?=
+
+install-node-app:
+	uv pip install -e distributions/server -e distributions/tui
+
+node-server:
+	DISTENSOR_API_KEY=$(API_KEY) distensor-server run --hub $(HUB_ENDPOINT) --device auto
+
+node-tui:
+	distensor
+
 package-macos:
-	bash packaging/macos/build-pkg.sh
+	bash distributions/macos/build-pkg.sh
 
 install-cloud:
 	uv pip install -e ".[cloud]"
@@ -241,6 +266,8 @@ ui-build: console-build
 # ============================================================================
 
 docs-build:
+	@echo "Syncing design tokens into docs CSS..."
+	@python3 scripts/sync_design_tokens.py
 	uv run python -m sphinx -b html docs docs/_build/html
 
 docs-serve: docs-build
@@ -274,8 +301,21 @@ sandbox-scenario:
 # Sandbox with Cloud Control Plane
 # ============================================================================
 
+# Force container-network URLs so that compose substitution ignores any
+# host-local values in .env (which uses `localhost` for dev processes running
+# outside Docker). Shell env takes precedence over the auto-loaded .env file.
+#
+# Note: intentionally NOT passing --project-directory. In compose v2+ the
+# project directory defaults to the directory of the compose file (docker/),
+# so `build.context: ..` resolves to the repo root. Passing `--project-directory .`
+# would break context resolution under compose v5.
+SANDBOX_CLOUD_COMPOSE = env \
+	DATABASE_URL=postgresql://distensor:distensor@postgres:5432/distensor \
+	REDIS_URL=redis://redis:6379/0 \
+	docker compose -p distensor-cloud -f docker/docker-compose.yml
+
 sandbox-cloud-up:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml up -d --build
+	$(SANDBOX_CLOUD_COMPOSE) up -d --build
 	@echo "Waiting for services to be healthy..."
 	@sleep 5
 	@echo ""
@@ -289,27 +329,86 @@ sandbox-cloud-up:
 	@echo "Run scenarios with: make sandbox-cloud-scenario SCENARIO=dp_only"
 
 sandbox-cloud-down:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml down -v --remove-orphans
+	$(SANDBOX_CLOUD_COMPOSE) down -v --remove-orphans
 
 sandbox-cloud-logs:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml logs -f
+	$(SANDBOX_CLOUD_COMPOSE) logs -f
 
 sandbox-cloud-scenario:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec runner python -m sandbox.runner --scenario $(SCENARIO)
+	$(SANDBOX_CLOUD_COMPOSE) exec runner python -m sandbox.runner --scenario $(SCENARIO)
 
 sandbox-cloud-migrate:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
+	$(SANDBOX_CLOUD_COMPOSE) exec api sh -c "cd /app/distensor/cloud/db && alembic upgrade head"
 
 # Seed dev trainer + provider accounts inside the sandbox cloud DB and
 # print API keys you can paste into the console.
 sandbox-cloud-seed:
-	docker compose -p distensor-cloud -f docker/docker-compose.yml exec api python /app/scripts/seed_dev_accounts.py
+	$(SANDBOX_CLOUD_COMPOSE) exec api python /app/scripts/seed_dev_accounts.py
 
 # Run the console dev server pointed at the sandbox cloud API on
 # localhost:8000. Open http://localhost:5173 and sign in with one of the
 # keys from `make sandbox-cloud-seed`.
 sandbox-console: console-install
 	cd ui && VITE_API_TARGET=http://localhost:8000 pnpm --filter console dev
+
+# ============================================================================
+# TUI providers — two real distensor-server containers pointed at the
+# Railway development hub via the TCP proxy, used to validate live cloud
+# mesh registration, training, and TLS end-to-end.
+#
+# Workflow:
+#   make tui-providers-build   # build wheels + cert (if missing) + image
+#   make tui-providers-up      # start providers + trainer sidecar
+#   make tui-providers-train   # run dp_only against the Railway hub
+#   make tui-providers-logs    # tail container logs
+#   make tui-providers-down    # stop and clean up
+# ============================================================================
+
+TUI_PROVIDERS_COMPOSE = docker compose -f sandbox/tui_providers/docker-compose.yml
+TUI_PROVIDERS_CERT = secrets/hub/hub.crt
+
+tui-providers-cert:
+	@if [ ! -f $(TUI_PROVIDERS_CERT) ]; then \
+		echo "Generating dev hub TLS cert..."; \
+		bash scripts/gen_dev_hub_cert.sh; \
+	else \
+		echo "Dev hub TLS cert already present at $(TUI_PROVIDERS_CERT) — skipping."; \
+		echo "Run 'rm -rf secrets/hub && make tui-providers-cert' to regenerate."; \
+	fi
+
+tui-providers-build: tui-providers-cert
+	@echo "Building distensor wheels (so the providers install our local code)..."
+	uv build --wheel
+	uv build --wheel --directory distributions/server
+	uv build --wheel --directory distributions/tui
+	@echo "Building TUI provider image..."
+	$(TUI_PROVIDERS_COMPOSE) build
+
+tui-providers-up: tui-providers-build
+	$(TUI_PROVIDERS_COMPOSE) up -d
+	@echo ""
+	@echo "TUI providers are up against yamabiko.proxy.rlwy.net:33131 (Railway dev hub, TLS)."
+	@echo "  TUI A status: http://localhost:50154/status"
+	@echo "  TUI B status: http://localhost:50155/status"
+	@echo ""
+	@echo "Drive each TUI in its own terminal:"
+	@echo "  docker exec -it distensor_tui_provider_a distensor"
+	@echo "  docker exec -it distensor_tui_provider_b distensor"
+	@echo ""
+	@echo "Run a training scenario from the trainer sidecar:"
+	@echo "  make tui-providers-train"
+
+tui-providers-down:
+	$(TUI_PROVIDERS_COMPOSE) down -v --remove-orphans
+
+tui-providers-logs:
+	$(TUI_PROVIDERS_COMPOSE) logs -f
+
+tui-providers-train:
+	$(TUI_PROVIDERS_COMPOSE) exec trainer python -m sandbox.runner \
+		--scenario $(SCENARIO) \
+		--hub yamabiko.proxy.rlwy.net:33131 \
+		--checkpoint-dir /tmp/ckpt
 
 # ============================================================================
 # Versioning (commitizen)

@@ -1,7 +1,5 @@
 """Allocations API router."""
 
-from __future__ import annotations
-
 from fastapi import APIRouter, HTTPException, status
 
 from distensor.cloud.api.deps import AllocationSvc, RequireUser, RunSvc
@@ -18,13 +16,13 @@ router = APIRouter()
 @router.post("", response_model=AllocationListResponse, status_code=status.HTTP_201_CREATED)
 async def request_allocation(
     body: AllocationRequest,
-    auth: RequireUser,
+    _auth: RequireUser,
     run_svc: RunSvc,
     allocation_svc: AllocationSvc,
 ) -> AllocationListResponse:
     """Request worker allocation for a run."""
     # Verify run ownership
-    run = run_svc.get_run(body.run_id, auth.user_id)
+    run = run_svc.get_run(body.run_id, _auth.user_id)
     if not run:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -55,13 +53,13 @@ async def request_allocation(
 @router.get("/run/{run_id}", response_model=AllocationListResponse)
 async def get_run_allocations(
     run_id: str,
-    auth: RequireUser,
+    _auth: RequireUser,
     run_svc: RunSvc,
     allocation_svc: AllocationSvc,
 ) -> AllocationListResponse:
     """Get allocations for a run."""
     # Verify run ownership
-    run = run_svc.get_run(run_id, auth.user_id)
+    run = run_svc.get_run(run_id, _auth.user_id)
     if not run:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -109,7 +107,7 @@ async def activate_allocation(
 @router.post("/{allocation_id}/release")
 async def release_allocation(
     allocation_id: str,
-    auth: RequireUser,
+    _auth: RequireUser,
     allocation_svc: AllocationSvc,
 ) -> dict:
     """Release an allocation."""
@@ -126,7 +124,7 @@ async def release_allocation(
 async def extend_lease(
     allocation_id: str,
     duration_seconds: int,
-    auth: RequireUser,
+    _auth: RequireUser,
     allocation_svc: AllocationSvc,
 ) -> dict:
     """Extend allocation lease."""
@@ -142,13 +140,13 @@ async def extend_lease(
 @router.post("/run/{run_id}/release-all")
 async def release_run_allocations(
     run_id: str,
-    auth: RequireUser,
+    _auth: RequireUser,
     run_svc: RunSvc,
     allocation_svc: AllocationSvc,
 ) -> dict:
     """Release all allocations for a run."""
     # Verify run ownership
-    run = run_svc.get_run(run_id, auth.user_id)
+    run = run_svc.get_run(run_id, _auth.user_id)
     if not run:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

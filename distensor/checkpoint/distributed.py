@@ -31,6 +31,7 @@ from distensor.core.exceptions import CheckpointError
 
 if TYPE_CHECKING:
     from distensor.data import DataLoader
+    from distensor.hub.registry.topology import TopologyAssignment
     from distensor.nn import DistributedModel
     from distensor.optim import DistributedOptimizer
 
@@ -414,140 +415,197 @@ class DistributedCheckpointer:
 
     def save_distributed(
         self,
-        worker_stubs: dict[str, Any],
+        worker_clients: dict[str, Any],
         checkpoint_dir: str,
         step: int,
         job_id: str = "default",
         save_optimizer: bool = True,
         extra: dict[str, Any] | None = None,
+        topology: TopologyAssignment | None = None,
     ) -> DistributedSaveResult:
         """Save a distributed checkpoint by coordinating workers.
 
-        Each worker saves its own shard via gRPC. The coordinator writes
-        the manifest after all shards are saved.
+        Each worker saves its **own** post-step shard via gRPC. The
+        coordinator then writes a manifest tagging each shard file with
+        the writing worker's ``(stage_id, dp_rank, tp_rank)`` coordinates
+        so that :func:`reconstruct_state_dict`-style consumers can merge
+        TP slices and verify DP replicas.
+
+        Unlike :meth:`save_local`, this path never touches the driver's
+        local copy of the model — which, in a real distributed run, holds
+        stale **initial** weights because the driver never receives
+        updates. This is the load-bearing path for sandbox checkpointing.
 
         Args:
-            worker_stubs: Map of worker_id -> WorkerServiceStub
-            checkpoint_dir: Directory for checkpoint files
-            step: Training step number
-            job_id: Job identifier
-            save_optimizer: Whether to save optimizer state
-            extra: Optional user metadata
+            worker_clients: Map of ``worker_id`` to a client-like object
+                exposing ``save_checkpoint_shard(request)``,
+                ``prepare_checkpoint(request)`` (optional), and
+                ``finalize_checkpoint(request)`` (optional). The sandbox
+                passes ``{wid: ClientManager.worker for wid, cm in
+                trainer._client_managers.items()}``.
+            checkpoint_dir: Directory for checkpoint files. Workers write
+                under ``{checkpoint_dir}/{coord_subdir}/`` where
+                ``coord_subdir`` encodes the writing worker's topology
+                position when ``topology`` is supplied, falling back to
+                ``worker_id`` otherwise.
+            step: Training step number.
+            job_id: Job identifier.
+            save_optimizer: Whether to also dump optimizer state.
+            extra: Optional user metadata to attach to the manifest.
+            topology: Optional :class:`TopologyAssignment` used to tag
+                each worker's shard with its correct
+                ``(pp_stage, dp_rank, tp_rank)`` coordinates and to
+                populate :class:`ModelCheckpointInfo` with the real
+                parallel degrees. Strongly recommended — without it the
+                manifest cannot distinguish TP ranks from each other.
 
         Returns:
-            DistributedSaveResult with manifest
+            :class:`DistributedSaveResult` with a populated manifest.
         """
         import time
         import uuid
 
         from distensor.proto import JobId
         from distensor.proto.checkpoint_pb2 import (
-            CheckpointFinalizeRequest,
-            CheckpointPrepareRequest,
-            SaveCheckpointShardRequest,
-        )
-        from distensor.proto.checkpoint_pb2 import (
             CompressionType as ProtoCompressionType,
         )
+        from distensor.proto.checkpoint_pb2 import SaveCheckpointShardRequest
 
         start_time = time.time()
         checkpoint_id = str(uuid.uuid4())
 
         logger.info(
-            f"Starting distributed checkpoint: id={checkpoint_id} dir={checkpoint_dir} step={step}"
+            "Starting distributed checkpoint: id=%s dir=%s step=%d workers=%d",
+            checkpoint_id,
+            checkpoint_dir,
+            step,
+            len(worker_clients),
         )
+
+        positions = {p.node_id: p for p in topology.positions} if topology else {}
 
         shard_files: list[ShardFileInfo] = []
         optimizer_files: list[ShardFileInfo] = []
         failed_shards: list[str] = []
 
-        # Phase 1: Prepare all workers
-        for worker_id, stub in worker_stubs.items():
-            try:
-                from distensor.proto.checkpoint_pb2 import CheckpointOptions
+        def _coord_subdir(worker_id: str) -> str:
+            pos = positions.get(worker_id)
+            if pos is None:
+                return worker_id
+            return f"dp{pos.dp_rank}_tp{pos.tp_rank}_pp{pos.pp_stage}"
 
-                stub.PrepareCheckpoint(
-                    CheckpointPrepareRequest(
-                        job_id=JobId(uuid=job_id),
-                        checkpoint_id=checkpoint_id,
-                        step=step,
-                        base_path=checkpoint_dir,
-                        options=CheckpointOptions(save_optimizer_state=save_optimizer),
-                    )
-                )
-            except Exception as e:
-                logger.warning(f"Failed to prepare worker {worker_id}: {e}")
+        def _tagged(
+            path: str,
+            size_bytes: int,
+            checksum: str,
+            fallback_stage: int,
+            fallback_dp: int,
+            fallback_tp: int,
+            worker_id: str,
+        ) -> ShardFileInfo:
+            """Build a ShardFileInfo, preferring topology coords when available.
 
-        # Phase 2: Save shards from all workers
-        for worker_id, stub in worker_stubs.items():
+            Resolution order for each coordinate:
+
+            1. ``topology.positions[worker_id]`` — authoritative source when
+               the caller supplied a topology. This is the trainer path.
+            2. Fallback to the value the worker self-reported in
+               ``ShardLocation`` — now includes ``tp_rank`` as of the
+               proto fix. This covers callers that don't have a topology
+               handy (e.g. out-of-band recovery tools).
+            """
+            pos = positions.get(worker_id)
+            # Record the path relative to checkpoint_dir so the manifest
+            # stays portable; readers prepend their own checkpoint root.
+            filename = path
+            if path.startswith(checkpoint_dir + "/"):
+                filename = path[len(checkpoint_dir) + 1 :]
+            return ShardFileInfo(
+                filename=filename,
+                size_bytes=size_bytes,
+                checksum=checksum,
+                stage_id=pos.pp_stage if pos is not None else fallback_stage,
+                dp_rank=pos.dp_rank if pos is not None else fallback_dp,
+                tp_rank=pos.tp_rank if pos is not None else fallback_tp,
+            )
+
+        # Phase 1+2 collapsed: each worker's SaveCheckpointShard call is
+        # idempotent per (worker, checkpoint_id) and self-contained, so the
+        # prepare/finalize bracket from the legacy stub-based path is
+        # unnecessary here. We issue one save call per worker, sequentially,
+        # to preserve gRPC back-pressure.
+        for worker_id, client in worker_clients.items():
             try:
-                response = stub.SaveCheckpointShard(
+                response = client.save_checkpoint_shard(
                     SaveCheckpointShardRequest(
                         job_id=JobId(uuid=job_id),
                         checkpoint_id=checkpoint_id,
-                        destination_path=f"{checkpoint_dir}/{worker_id}",
+                        destination_path=f"{checkpoint_dir}/{_coord_subdir(worker_id)}",
                         save_model=True,
                         save_optimizer=save_optimizer,
                         compression=ProtoCompressionType.COMPRESSION_TYPE_NONE,
                     )
                 )
-
-                if response.success:
-                    # Extract shard info from response
-                    if response.HasField("model_shard"):
-                        ms = response.model_shard
-                        shard_files.append(
-                            ShardFileInfo(
-                                filename=ms.path.split("/")[-1],
-                                size_bytes=ms.size_bytes,
-                                checksum=ms.checksum,
-                                stage_id=ms.stage_id,
-                                tp_rank=0,
-                                dp_rank=ms.dp_rank,
-                            )
-                        )
-                    if response.HasField("optimizer_shard"):
-                        os = response.optimizer_shard
-                        optimizer_files.append(
-                            ShardFileInfo(
-                                filename=os.path.split("/")[-1],
-                                size_bytes=os.size_bytes,
-                                checksum=os.checksum,
-                                stage_id=os.stage_id,
-                                tp_rank=0,
-                                dp_rank=os.dp_rank,
-                            )
-                        )
-                    logger.info(f"Worker {worker_id} saved checkpoint shard")
-                else:
-                    logger.error(f"Worker {worker_id} failed to save shard")
-                    failed_shards.append(worker_id)
-
             except Exception as e:
-                logger.error(f"Error saving shard from {worker_id}: {e}")
+                logger.error("Error saving shard from %s: %s", worker_id, e)
                 failed_shards.append(worker_id)
+                continue
 
-        # Phase 3: Finalize (commit or rollback)
-        import contextlib
+            if not response.success:
+                logger.error(
+                    "Worker %s failed to save shard: %s",
+                    worker_id,
+                    response.error.message if response.HasField("error") else "—",
+                )
+                failed_shards.append(worker_id)
+                continue
 
-        success = len(failed_shards) == 0
-        for _worker_id, stub in worker_stubs.items():
-            with contextlib.suppress(Exception):
-                stub.FinalizeCheckpoint(
-                    CheckpointFinalizeRequest(
-                        checkpoint_id=checkpoint_id,
-                        commit=success,
+            if response.HasField("model_shard"):
+                ms = response.model_shard
+                shard_files.append(
+                    _tagged(
+                        ms.path,
+                        ms.size_bytes,
+                        ms.checksum,
+                        fallback_stage=ms.stage_id,
+                        fallback_dp=ms.dp_rank,
+                        fallback_tp=ms.tp_rank,
+                        worker_id=worker_id,
                     )
                 )
+            if response.HasField("optimizer_shard"):
+                os_ = response.optimizer_shard
+                optimizer_files.append(
+                    _tagged(
+                        os_.path,
+                        os_.size_bytes,
+                        os_.checksum,
+                        fallback_stage=os_.stage_id,
+                        fallback_dp=os_.dp_rank,
+                        fallback_tp=os_.tp_rank,
+                        worker_id=worker_id,
+                    )
+                )
+            logger.info("Worker %s saved checkpoint shard", worker_id)
 
-        # Build manifest
-        model_info = ModelCheckpointInfo(
-            model_class="DistributedModel",
-            params_count=0,  # Would need model reference to compute
-            pipeline_parallel=len(worker_stubs),
-            tensor_parallel=1,
-            data_parallel=1,
-        )
+        success = len(failed_shards) == 0
+
+        if topology is not None:
+            model_info = ModelCheckpointInfo(
+                model_class="DistributedModel",
+                params_count=0,
+                pipeline_parallel=topology.pp_degree,
+                tensor_parallel=topology.tp_degree,
+                data_parallel=topology.dp_degree,
+            )
+        else:
+            model_info = ModelCheckpointInfo(
+                model_class="DistributedModel",
+                params_count=0,
+                pipeline_parallel=len(worker_clients),
+                tensor_parallel=1,
+                data_parallel=1,
+            )
 
         manifest = CheckpointManifest(
             step=step,
@@ -558,13 +616,13 @@ class DistributedCheckpointer:
             metadata=extra or {},
         )
 
-        # Write manifest if successful
         if success:
             manifest_path = f"{checkpoint_dir}/manifest.json"
             self._storage.write_atomic(manifest_path, manifest.to_json().encode("utf-8"))
             logger.info(
-                f"Distributed checkpoint saved: {len(shard_files)} model shards, "
-                f"{len(optimizer_files)} optimizer shards"
+                "Distributed checkpoint saved: %d model shards, %d optimizer shards",
+                len(shard_files),
+                len(optimizer_files),
             )
 
         duration_ms = (time.time() - start_time) * 1000

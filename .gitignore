@@ -209,3 +209,6 @@ pnpm-debug.log*
 
 # Generated
 packages/api-client/src/generated/
+.worktrees/
+
+.superpowers/

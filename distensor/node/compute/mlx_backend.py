@@ -40,6 +40,7 @@ The primary value of this backend today is:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import platform
 import subprocess
@@ -82,9 +83,7 @@ class MLXBackend(ComputeBackend):
         self._chip_name = self._detect_chip_name()
         self._total_memory = self._estimate_memory()
         self._mlx_version = self._get_mlx_version()
-        logger.info(
-            f"Initialized MLX backend: {self._chip_name}, MLX {self._mlx_version}"
-        )
+        logger.info(f"Initialized MLX backend: {self._chip_name}, MLX {self._mlx_version}")
 
     @property
     def device(self) -> torch.device:
@@ -141,10 +140,8 @@ class MLXBackend(ComputeBackend):
         self._mx.eval(self._mx.array([0]))
 
     def empty_cache(self) -> None:
-        try:
+        with contextlib.suppress(AttributeError, RuntimeError):
             self._mx.metal.clear_cache()
-        except (AttributeError, RuntimeError):
-            pass
 
     def to_device(self, tensor: Tensor) -> Tensor:
         # MLX result tensors materialize on CPU; the bridge happens at

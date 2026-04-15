@@ -3,6 +3,10 @@
 Provides transport abstractions, gRPC clients, P2P networking, and security handling.
 """
 
+from distensor.comm.connection_factory import (
+    P2PConnectionFactory,
+    PeerEndpoint,
+)
 from distensor.comm.converters import (
     SyncEvent,
     SyncEventType,
@@ -40,6 +44,7 @@ from distensor.comm.grpc_client import (
     SyncClient,
     TrainingClient,
     WorkerClient,
+    client_config_for_hub,
 )
 from distensor.comm.messages import (
     DISTENSOR_VERSION,
@@ -54,6 +59,7 @@ from distensor.comm.p2p import (
     P2PManager,
     PeerConnection,
     STUNResponse,
+    discover_public_address,
 )
 from distensor.comm.retry import (
     RetryConfig,
@@ -105,9 +111,11 @@ __all__ = [
     "P2PAck",
     "P2PClient",
     "P2PConfig",
+    "P2PConnectionFactory",
     "P2PManager",
     "P2PTensorTransfer",
     "PeerConnection",
+    "PeerEndpoint",
     "RetryConfig",
     "STUNResponse",
     "SyncClient",
@@ -120,9 +128,11 @@ __all__ = [
     "Transport",
     "WorkerClient",
     "calculate_backoff",
+    "client_config_for_hub",
     "create_channel_credentials",
     "create_insecure_channel",
     "create_secure_channel",
+    "discover_public_address",
     "error_from_proto",
     "error_to_proto",
     "get_auth_metadata",

@@ -18,19 +18,19 @@ import torch
 import torch.nn as nn
 
 import distensor as ds
-from distensor.checkpoint import DistributedCheckpointer, LocalStorage
-from distensor.comm.grpc_client import ClientConfig, ClientManager
-from distensor.core.config import ParallelConfig
+from distensor.comm.grpc_client import ClientConfig, ClientManager, client_config_for_hub
 from distensor.data import DataLoader, SyntheticSource
 from distensor.hub.planner import ModelSpecs, PlannerResult, format_planner_result, plan_parallelism
 from distensor.nn import DistributedModel
 from distensor.optim import DistributedOptimizer
 from distensor.proto import GetSyncEventsRequest
 from distensor.training import Trainer, TrainingResult
+from distensor.training.hooks import TrainingCallback
 from sandbox.models import ToyTransformer, build_stage_mapping, build_tp_spec
 
 if TYPE_CHECKING:
     from distensor.checkpoint import CheckpointManifest
+    from distensor.core.config import ParallelConfig
 
 logger = logging.getLogger(__name__)
 
@@ -113,16 +113,25 @@ def write_sync_events_trace(
     limit: int = 5000,
     since: float | None = None,
 ) -> None:
-    """Fetch sync events from the hub and write a consolidated trace file.
+    """Fetch sync events directly from each worker and write a trace file.
 
-    Queries the hub's SyncService for aggregated sync events from all workers,
-    then writes a JSON trace file with events and a summary.
+    Lists registered workers from the hub, then opens a direct gRPC channel
+    to each worker and aggregates ``WorkerService.GetSyncEvents`` responses
+    locally. This avoids the hub-side fan-out path
+    (``SyncService.GetSyncEvents``), which is unreliable when workers are
+    not directly reachable from the hub (NAT, container bridge, etc.) but
+    are reachable from the trainer process — the common case for any
+    deployment where the hub is hosted remotely while workers run on
+    private infrastructure.
+
+    Each worker is queried with its own try/except so a single unreachable
+    worker degrades gracefully into a warning rather than killing the trace.
 
     Args:
         hub_endpoint: Hub gRPC endpoint (e.g., "coordinator:50051").
         checkpoint_dir: Base directory for checkpoints.
         scenario_name: Name of the scenario for subdirectory.
-        limit: Maximum number of events to fetch.
+        limit: Maximum number of events per worker to fetch.
         since: Only fetch events after this Unix timestamp (filters stale events).
     """
     logger.info("=" * 50)
@@ -130,18 +139,59 @@ def write_sync_events_trace(
     logger.info("=" * 50)
 
     try:
-        from distensor.proto import Timestamp
+        from distensor.proto import ListNodesRequest, Timestamp
 
-        config = ClientConfig(endpoint=hub_endpoint, insecure=True)
-        manager = ClientManager(config=config)
+        hub_manager = ClientManager(config=client_config_for_hub(hub_endpoint))
 
-        request = GetSyncEventsRequest(limit=limit)
-        if since is not None:
-            request.since.CopyFrom(Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9)))
-        response = manager.sync.get_sync_events(request)
-        events = list(response.events)
+        try:
+            list_resp = hub_manager.mesh.list_nodes(ListNodesRequest())
+            worker_nodes = list(list_resp.nodes)
+        finally:
+            hub_manager.close()
 
-        manager.close()
+        if not worker_nodes:
+            logger.info("[TRACE] Hub reports no registered workers — nothing to trace")
+            return
+
+        logger.info("[TRACE] Querying %d worker(s) directly for sync events", len(worker_nodes))
+
+        events: list[Any] = []
+        unreachable: list[str] = []
+
+        for node in worker_nodes:
+            worker_endpoint = node.endpoint
+            if not worker_endpoint:
+                logger.warning("[TRACE] Worker %s has no endpoint — skipping", node.node_id)
+                continue
+
+            request = GetSyncEventsRequest(limit=limit)
+            if since is not None:
+                request.since.CopyFrom(Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9)))
+
+            worker_config = ClientConfig(endpoint=worker_endpoint, insecure=True)
+            worker_manager = ClientManager(config=worker_config)
+            try:
+                worker_resp = worker_manager.worker.get_sync_events(request)
+                worker_events = list(worker_resp.events)
+                events.extend(worker_events)
+                logger.info("[TRACE] %s: %d events", node.node_id, len(worker_events))
+            except Exception as worker_err:
+                unreachable.append(node.node_id)
+                logger.warning(
+                    "[TRACE] Failed to fetch sync events from %s (%s): %s",
+                    node.node_id,
+                    worker_endpoint,
+                    worker_err,
+                )
+            finally:
+                worker_manager.close()
+
+        if unreachable:
+            logger.warning(
+                "[TRACE] %d worker(s) unreachable: %s",
+                len(unreachable),
+                ", ".join(unreachable),
+            )
 
         if not events:
             logger.info("[TRACE] No sync events recorded")
@@ -359,13 +409,28 @@ class SandboxOrchestrator:
             num_workers=0,
         )
 
-        # 7. Create trainer
+        # 7. Create trainer — register a distributed-save callback if
+        # checkpointing is requested. The save MUST happen inside
+        # Trainer.run's finally block (via ``on_train_end``) because
+        # Trainer._teardown_workers clears ``_client_managers`` there,
+        # and Trainer.save_checkpoint needs live workers to route
+        # through DistributedCheckpointer.save_distributed. Saving
+        # *after* run() returns would silently fall through to the
+        # legacy driver-side-snapshot path.
+        save_callback: _DistributedSaveOnTrainEnd | None = None
+        callbacks: list[TrainingCallback] = []
+        if checkpoint_every > 0:
+            ckpt_path = self.checkpoint_dir / scenario_name
+            save_callback = _DistributedSaveOnTrainEnd(path=ckpt_path)
+            callbacks.append(save_callback)
+
         trainer = Trainer(
             model=dist_model,
             optimizer=optimizer,
             hub_endpoint=self.hub_endpoint,
             micro_batch_size=micro_batch_size,
             gradient_accumulation_steps=1,
+            callbacks=callbacks or None,
         )
 
         # 8. Run training - record start time for event filtering
@@ -379,12 +444,20 @@ class SandboxOrchestrator:
             f"steps={result.total_steps}, elapsed={result.elapsed_seconds:.1f}s"
         )
 
-        # 9. Save checkpoint if requested
-        if checkpoint_every > 0:
-            ckpt_path = self.checkpoint_dir / scenario_name
-            manifest = self._save_checkpoint(trainer, ckpt_path)
-            num_shards = len(manifest.shard_files) if manifest.shard_files else 0
-            logger.info(f"Saved checkpoint to {ckpt_path}: {num_shards} shards")
+        # 9. Report checkpoint outcome (already captured by the callback)
+        if save_callback is not None:
+            if save_callback.manifest is None:
+                logger.error(
+                    "Checkpoint callback did not fire — training may have "
+                    "failed before on_train_end."
+                )
+            else:
+                num_shards = len(save_callback.manifest.shard_files)
+                logger.info(
+                    "Saved distributed checkpoint to %s: %d shards",
+                    save_callback.path,
+                    num_shards,
+                )
 
         # 10. Write sync events trace for observability (only events from this run)
         write_sync_events_trace(
@@ -426,8 +499,7 @@ class SandboxOrchestrator:
         # Query hub for registered workers
         from distensor.hub.config import NodeInfo
 
-        config = ClientConfig(endpoint=self.hub_endpoint, insecure=True)
-        manager = ClientManager(config=config)
+        manager = ClientManager(config=client_config_for_hub(self.hub_endpoint))
 
         try:
             from distensor.proto import ListNodesRequest
@@ -449,7 +521,9 @@ class SandboxOrchestrator:
 
             logger.info(f"[PLANNER] Found {len(nodes)} registered workers")
             for n in nodes:
-                logger.info(f"  - {n.node_id}: {n.gpu_type} {n.gpu_memory_gb:.0f}GB ({n.compute_backend})")
+                logger.info(
+                    f"  - {n.node_id}: {n.gpu_type} {n.gpu_memory_gb:.0f}GB ({n.compute_backend})"
+                )
 
         finally:
             manager.close()
@@ -560,76 +634,101 @@ class SandboxOrchestrator:
 
         return embedding_params + (self.num_layers * per_layer_params) + output_params
 
-    def _save_checkpoint(
-        self,
-        trainer: Trainer,
-        checkpoint_path: Path,
-    ) -> CheckpointManifest:
-        """Save a distributed checkpoint.
-
-        Args:
-            trainer: Trainer instance with model and optimizer.
-            checkpoint_path: Directory for checkpoint files.
-
-        Returns:
-            CheckpointManifest describing saved checkpoint.
-        """
-        checkpoint_path.mkdir(parents=True, exist_ok=True)
-
-        # Use DistributedCheckpointer for proper shard handling
-        storage = LocalStorage(str(checkpoint_path))
-        checkpointer = DistributedCheckpointer(storage)
-
-        result = checkpointer.save_local(
-            model=trainer._model,
-            optimizer=trainer._optimizer,
-            checkpoint_dir=".",
-            step=trainer.current_step,
-        )
-
-        if not result.success:
-            logger.error(f"Checkpoint save failed: {result.failed_shards}")
-
-        return result.manifest
-
     def verify_checkpoint(self, scenario_name: str) -> bool:
-        """Verify a checkpoint can be loaded.
+        """Verify a distributed checkpoint is well-formed on disk.
+
+        After the orchestrator swung over to ``trainer.save_checkpoint``
+        (which routes through ``DistributedCheckpointer.save_distributed``
+        for live-worker runs), the on-disk layout is one ``.pt`` file per
+        ``(dp, tp, pp)`` coordinate plus a ``manifest.json``. That format
+        is intentionally **not** round-trippable into a single-process
+        model via ``load_local``'s merge-and-load logic — TP/PP shards
+        use sanitized keys (``layers__0.weight``) that don't match a
+        source model's ``named_parameters()``.
+
+        So verification checks what's actually meaningful: the manifest
+        parses, every referenced shard file exists, and every file is
+        ``torch.load``-able with a non-empty state dict.
 
         Args:
             scenario_name: Name of checkpoint subdirectory.
 
         Returns:
-            True if checkpoint loads successfully.
+            True if the checkpoint layout is healthy.
         """
         ckpt_path = self.checkpoint_dir / scenario_name
         if not ckpt_path.exists():
             logger.error(f"Checkpoint not found: {ckpt_path}")
             return False
 
-        try:
-            from distensor.checkpoint import load_checkpoint
+        from distensor.checkpoint.manifest import (
+            MANIFEST_FILENAME,
+            CheckpointManifest,
+        )
 
-            # Create a fresh model to load into
-            model = ToyTransformer(
-                vocab_size=self.vocab_size,
-                hidden_size=self.hidden_size,
-                num_layers=self.num_layers,
-            )
-            config = ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=1)
-            stage_mapping = build_stage_mapping(model, 1)
-            dist_model = DistributedModel(model, config, stage_mapping)
-
-            base_opt = torch.optim.AdamW(dist_model.parameters(), lr=1e-3)
-            optimizer = DistributedOptimizer(base_opt, model=dist_model)
-
-            load_checkpoint(
-                model=dist_model,
-                optimizer=optimizer,
-                path=str(ckpt_path),
-            )
-            logger.info(f"Checkpoint verification passed: {ckpt_path}")
-            return True
-
-        except Exception as e:
-            logger.error(f"Checkpoint verification failed: {e}")
+        manifest_path = ckpt_path / MANIFEST_FILENAME
+        if not manifest_path.exists():
+            logger.error(f"Checkpoint manifest missing: {manifest_path}")
             return False
+
+        try:
+            manifest = CheckpointManifest.from_json(manifest_path.read_text())
+        except Exception as e:
+            logger.error(f"Checkpoint manifest failed to parse: {e}")
+            return False
+
+        if not manifest.shard_files:
+            logger.error(f"Checkpoint manifest has zero model shards: {manifest_path}")
+            return False
+
+        for shard in manifest.shard_files:
+            shard_file = ckpt_path / shard.filename
+            if not shard_file.exists():
+                logger.error(
+                    "Checkpoint manifest references missing shard file: %s",
+                    shard_file,
+                )
+                return False
+            try:
+                state = torch.load(shard_file, weights_only=False)
+            except Exception as e:
+                logger.error(f"Checkpoint shard {shard_file} failed to load: {e}")
+                return False
+            if not state:
+                logger.error(
+                    "Checkpoint shard %s is empty — save_distributed probably "
+                    "wrote a placeholder instead of real post-step state.",
+                    shard_file,
+                )
+                return False
+
+        logger.info(
+            "Checkpoint verification passed: %s (%d shards, DP=%d TP=%d PP=%d)",
+            ckpt_path,
+            len(manifest.shard_files),
+            manifest.model_info.data_parallel,
+            manifest.model_info.tensor_parallel,
+            manifest.model_info.pipeline_parallel,
+        )
+        return True
+
+
+class _DistributedSaveOnTrainEnd(TrainingCallback):
+    """Fire ``trainer.save_checkpoint(path)`` from the ``on_train_end`` hook.
+
+    ``Trainer.run`` tears down workers in its ``finally`` block by
+    clearing ``_client_managers``; saving *after* that point silently
+    falls through to the legacy driver-snapshot path. ``on_train_end``
+    fires just before teardown, with workers still live, so the save
+    routes through ``DistributedCheckpointer.save_distributed`` as
+    intended.
+    """
+
+    def __init__(self, *, path: Path) -> None:
+        self.path = path
+        self.manifest: CheckpointManifest | None = None
+
+    def on_train_end(self, trainer: Trainer, state: object) -> None:
+        del state
+        self.path.mkdir(parents=True, exist_ok=True)
+        self.manifest = trainer.save_checkpoint(str(self.path))

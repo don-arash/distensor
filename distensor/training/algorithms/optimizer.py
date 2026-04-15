@@ -198,7 +198,10 @@ def register_optimizer_strategy(name: str, strategy: OptimizerStrategy) -> None:
         strategy: Strategy instance.
 
     Example:
-        >>> from distensor.training.algorithms.optimizer import ClassicDPStrategy, register_optimizer_strategy
+        >>> from distensor.training.algorithms.optimizer import (
+        ...     ClassicDPStrategy,
+        ...     register_optimizer_strategy,
+        ... )
         >>> register_optimizer_strategy("dp_custom", ClassicDPStrategy())
     """
     _OPTIMIZER_REGISTRY[name] = strategy

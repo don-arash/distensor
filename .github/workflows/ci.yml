@@ -2,15 +2,16 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [main, develop]
+  workflow_dispatch:
 
 env:
   PYTHON_VERSION: '3.11'
   NODE_VERSION: '20'
-  PNPM_VERSION: '8'
+  PNPM_VERSION: '9'
 
 jobs:
   # ============================================================================
@@ -58,6 +59,9 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --all-extras
+
+      - name: Install distribution packages (node-server + TUI)
+        run: uv pip install -e distributions/server -e distributions/tui
 
       - name: Generate protos
         run: make proto

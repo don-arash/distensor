@@ -9,13 +9,10 @@ from distensor.training.algorithms.pipeline import InterleavedCompiler
 
 def _make_topology(pp: int = 2) -> WorkerTopology:
     positions = tuple(
-        WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=0, pp_stage=i)
-        for i in range(pp)
+        WorkerPosition(worker_id=f"w{i}", dp_rank=0, tp_rank=0, pp_stage=i) for i in range(pp)
     )
     return WorkerTopology(
-        parallel_config=ParallelConfig(
-            data_parallel=1, tensor_parallel=1, pipeline_parallel=pp
-        ),
+        parallel_config=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=pp),
         positions=positions,
     )
 

@@ -317,7 +317,7 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         self,
         handler: grpc.RpcMethodHandler | None,
         method: str,
-        call_details: grpc.HandlerCallDetails,
+        _call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler | None:
         """Create a metered wrapper for the handler.
 

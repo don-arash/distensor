@@ -66,6 +66,7 @@ class Hub:
         # Cloud storage resources (only set when using HybridNodeRegistry)
         self._db_engine = None
         self._redis_client = None
+        self._session_factory = None
 
         # Registries - use HybridNodeRegistry for production (Redis + Postgres)
         # or in-memory NodeRegistry for development/testing
@@ -116,6 +117,7 @@ class Hub:
         engine = create_engine(self._config.database_url)
         self._db_engine = engine
         Session = sessionmaker(bind=engine, expire_on_commit=False)
+        self._session_factory = Session
 
         # Create Redis client
         logger.info(f"Connecting to Redis: {self._config.redis_url}")
@@ -132,14 +134,44 @@ class Hub:
             stale_timeout=self._config.node_timeout_seconds,
         )
 
+    def _build_auth_validator(self):
+        """Build an API key validator backed by the cloud database.
+
+        When the hub has a database connection (cloud mode), returns a
+        validator that checks keys against the APIKey table via AuthService.
+        Otherwise returns None (HubAuthInterceptor falls back to format-only).
+        """
+        if self._session_factory is None:
+            return None
+
+        from distensor.cloud.services.auth import AuthService
+
+        session_factory = self._session_factory
+
+        def _validate(key: str) -> tuple[bool, str | None]:
+            session = session_factory()
+            try:
+                auth_svc = AuthService(session, redis=self._redis_client)
+                result = auth_svc.validate_api_key(key)
+                return result.success, result.provider_id or result.user_id
+            except Exception:
+                logger.warning("Auth validation error", exc_info=True)
+                return False, None
+            finally:
+                session.close()
+
+        logger.info("Hub auth validator wired to cloud database")
+        return _validate
+
     def _create_server(self) -> grpc.Server:
         """Create and configure the gRPC server."""
         # Create interceptors
         interceptors: list[grpc.ServerInterceptor] = []
         if self._config.auth_required:
+            validator = self._config.auth_validator or self._build_auth_validator()
             interceptors.append(
                 HubAuthInterceptor(
-                    validator=self._config.auth_validator,
+                    validator=validator,
                 )
             )
 
@@ -638,11 +670,41 @@ def main() -> None:
         default=None,
         help="Redis URL for HybridNodeRegistry (or set REDIS_URL env var)",
     )
+    parser.add_argument(
+        "--tls-cert",
+        type=str,
+        default=None,
+        help="Path to PEM certificate for TLS termination on the gRPC port. "
+        "When set together with --tls-key the hub binds add_secure_port and "
+        "stops accepting plaintext connections. (or DISTENSOR_HUB_TLS_CERT_PATH env var)",
+    )
+    parser.add_argument(
+        "--tls-key",
+        type=str,
+        default=None,
+        help="Path to PEM private key for TLS termination. Required when --tls-cert "
+        "is set. (or DISTENSOR_HUB_TLS_KEY_PATH env var)",
+    )
     args = parser.parse_args()
 
     # Support both CLI args and environment variables for cloud storage
     database_url = args.database_url or os.environ.get("DATABASE_URL")
     redis_url = args.redis_url or os.environ.get("REDIS_URL")
+    tls_cert_path = args.tls_cert or os.environ.get("DISTENSOR_HUB_TLS_CERT_PATH")
+    tls_key_path = args.tls_key or os.environ.get("DISTENSOR_HUB_TLS_KEY_PATH")
+
+    tls_config = None
+    if tls_cert_path or tls_key_path:
+        if not (tls_cert_path and tls_key_path):
+            parser.error("--tls-cert and --tls-key must be set together")
+        from pathlib import Path
+
+        from distensor.comm.security import TLSConfig
+
+        tls_config = TLSConfig(
+            certificate_chain_path=Path(tls_cert_path),
+            private_key_path=Path(tls_key_path),
+        )
 
     config = HubConfig(
         port=args.port,
@@ -652,6 +714,7 @@ def main() -> None:
         node_timeout_seconds=args.node_timeout,
         database_url=database_url,
         redis_url=redis_url,
+        tls_config=tls_config,
     )
 
     hub = Hub(config)

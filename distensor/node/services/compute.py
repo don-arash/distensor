@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import logging
@@ -135,26 +136,20 @@ class ComputeServiceImpl(WorkerServiceServicer):
         """Close all cached ClientManager connections."""
         for managers in self._dp_peer_managers.values():
             for mgr in managers.values():
-                try:
+                with contextlib.suppress(Exception):
                     mgr.close()
-                except Exception:
-                    pass
         self._dp_peer_managers.clear()
 
         for managers in self._tp_peer_managers.values():
             for mgr in managers.values():
-                try:
+                with contextlib.suppress(Exception):
                     mgr.close()
-                except Exception:
-                    pass
         self._tp_peer_managers.clear()
 
         for managers in self._pp_peer_managers.values():
             for mgr in managers.values():
-                try:
+                with contextlib.suppress(Exception):
                     mgr.close()
-                except Exception:
-                    pass
         self._pp_peer_managers.clear()
 
     def LoadModelShard(
@@ -250,12 +245,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
 
             # Parse TP sync config and create executor if enabled
             tp_executor = None
-            sync_patterns: list[str] = []
-            allgather_patterns: list[str] = []
             if request.HasField("tp_sync_config") and request.tp_sync_config.enabled:
                 tp_config = request.tp_sync_config
-                sync_patterns = list(tp_config.sync_point_patterns)
-                allgather_patterns = list(tp_config.allgather_point_patterns)
 
                 # Create P2P managers for TP peers
                 p2p_managers: dict[int, ClientManager] = {}
@@ -299,8 +290,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 )
                 logger.info(
                     f"TP sync enabled: rank={tp_config.tp_rank}/{tp_config.tp_degree}, "
-                    f"peers={list(p2p_managers.keys())}, allreduce={sync_patterns}, "
-                    f"allgather={allgather_patterns}"
+                    f"peers={list(p2p_managers.keys())}"
                 )
                 logger.info("TP peer endpoints: %s", dict(sorted(tp_config.peer_endpoints.items())))
                 if p2p_managers:
@@ -372,34 +362,10 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 dp_sync_config=dp_sync_config,
                 tp_executor=tp_executor,
                 pp_executor=pp_executor,
-                sync_point_patterns=sync_patterns,
-                allgather_point_patterns=allgather_patterns,
             )
 
             if request.model_state:
                 shard.load_from_bytes(request.model_state)
-
-            # Validate that the received module structure matches the declared stage mapping.
-            # ShardLoader extracts stages into nn.Sequential with child names derived from
-            # layer_names (dots replaced with underscores). If this doesn't match, the worker
-            # is executing an unexpected shard.
-            if (
-                shard.module is not None
-                and request.layer_names
-                and isinstance(shard.module, torch.nn.Sequential)
-            ):
-                expected_children = [name.replace(".", "_") for name in request.layer_names]
-                actual_children = [name for name, _ in shard.module.named_children()]
-                if expected_children != actual_children:
-                    # Accept plain nn.Sequential serialized directly by users/tests, which uses
-                    # numeric child names ("0", "1", ...). Our production ShardLoader uses
-                    # sanitized module names ("layers_0", ...).
-                    numeric_children = [str(i) for i in range(len(expected_children))]
-                    if actual_children != numeric_children:
-                        raise ValueError(
-                            "Loaded shard module does not match requested layer_names. "
-                            f"expected_children={expected_children}, actual_children={actual_children}"
-                        )
 
             self._shards[job_id] = shard
 
@@ -1017,13 +983,18 @@ class ComputeServiceImpl(WorkerServiceServicer):
                 self._write_checkpoint_file(model_path, model_bytes)
 
                 checksum = hashlib.sha256(model_bytes).hexdigest()
+                # Report the real (dp_rank, tp_rank, stage_id) from the
+                # shard metadata so the coordinator's manifest carries
+                # the coordinate without having to cross-reference the
+                # topology by worker_id.
                 model_shard_loc = ShardLocation(
                     shard_id=shard.metadata.stage_id,
                     path=model_path,
                     size_bytes=len(model_bytes),
                     checksum=f"sha256:{checksum}",
                     stage_id=shard.metadata.stage_id,
-                    dp_rank=0,
+                    dp_rank=shard.metadata.dp_rank,
+                    tp_rank=shard.metadata.tp_rank,
                 )
                 logger.info(f"Saved model shard: {model_path} ({len(model_bytes)} bytes)")
 
@@ -1045,7 +1016,8 @@ class ComputeServiceImpl(WorkerServiceServicer):
                         size_bytes=len(opt_bytes),
                         checksum=f"sha256:{checksum}",
                         stage_id=shard.metadata.stage_id,
-                        dp_rank=0,
+                        dp_rank=shard.metadata.dp_rank,
+                        tp_rank=shard.metadata.tp_rank,
                     )
                     logger.info(f"Saved optimizer shard: {opt_path} ({len(opt_bytes)} bytes)")
 

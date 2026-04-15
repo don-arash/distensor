@@ -1,63 +1,71 @@
 Monitoring Runs
 ===============
 
-Track training progress, metrics, and worker status using the Python API.
+Track training progress, worker health, and mesh usage using the real
+disTensor Python API and the Cloud HTTP API.
 
 API Reference
 -------------
 
-Key functions and classes used in this guide:
+- :func:`distensor.init` — initialize a session
+- :func:`distensor.query_mesh` — mesh status snapshot
+- :func:`distensor.request_allocation` / :func:`distensor.release_allocation`
+- :class:`distensor.TrainingAllocation` (``run_id``, ``workers``,
+  ``parallel_config``, ``memory_per_rank_gb``, ``batch_recommendation``)
+- :class:`distensor.training.Trainer`
+- :class:`distensor.training.StepResult`
+- :class:`distensor.training.LoggingCallback`
+- :class:`distensor.MeshInfo`
+- :func:`distensor.profiling.profile_training`
 
-- :func:`distensor.query_mesh` - Query mesh status
-- :func:`distensor.get_allocation` - Get allocation details
-- :func:`distensor.profiling.profile_training` - Profile training performance
-- :class:`distensor.training.Trainer` - Training orchestrator
-- :class:`distensor.training.trainer.StepResult` - Training step result
-- :class:`distensor.training.LoggingCallback` - Console logging callback
-- :class:`distensor.MeshInfo` - Mesh status information
-- :class:`distensor.ProfileResult` - Profiling results
+Training Progress via Callbacks
+-------------------------------
 
-Training Progress
------------------
-
-Monitor progress with :class:`distensor.training.LoggingCallback` or
-:meth:`distensor.training.Trainer.train_step`:
+The built-in :class:`distensor.training.LoggingCallback` emits step and
+epoch summaries through Python logging. It is the supported zero-config
+way to track training progress:
 
 .. code-block:: python
 
    import distensor as ds
-   from distensor.training import Trainer, LoggingCallback
+   from distensor.training import LoggingCallback, Trainer
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
 
-   # Use logging callback for automatic progress tracking
    trainer = Trainer(
        model=dist_model,
        optimizer=dist_optimizer,
-       hub_endpoint=allocation.hub_endpoint,
-       job_id=allocation.job_id,
-       topology=allocation.topology,
-       node_endpoints=allocation.worker_endpoints,
-       callbacks=[
-           LoggingCallback(log_every_n_steps=10),
-       ],
+       hub_endpoint=hub_endpoint,
+       job_id=allocation.run_id,
+       callbacks=[LoggingCallback(log_every_n_steps=10)],
    )
+   trainer.run(loader, epochs=5)
 
-   # Or monitor manually with train_step
-   for batch in data_loader:
+For TensorBoard / Weights & Biases / custom metric sinks there is no
+built-in callback — write a short
+:class:`distensor.training.TrainingCallback` subclass. See
+:doc:`/runbooks/advanced/custom-callbacks` for a ready-to-use W&B
+template and the general hook surface.
+
+Manual Step Monitoring
+----------------------
+
+``trainer.train_step`` returns a :class:`distensor.training.StepResult`
+with per-step metrics:
+
+.. code-block:: python
+
+   for batch in loader:
        result = trainer.train_step(batch["input_ids"], batch["labels"])
+       print(
+           f"step={result.step} loss={result.loss:.4f} "
+           f"grad_norm={result.grad_norm:.4f} "
+           f"fwd={result.forward_ms:.1f}ms bwd={result.backward_ms:.1f}ms "
+           f"sync={result.sync_ms:.1f}ms step={result.step_ms:.1f}ms"
+       )
 
-       print(f"Step {result.step}:")
-       print(f"  Loss: {result.loss:.4f}")
-       print(f"  Grad norm: {result.grad_norm:.4f}")
-       print(f"  Forward: {result.forward_ms:.1f}ms")
-       print(f"  Backward: {result.backward_ms:.1f}ms")
-       print(f"  Sync: {result.sync_ms:.1f}ms")
-
-Step Result Details
-^^^^^^^^^^^^^^^^^^^
-
-The :class:`distensor.training.trainer.StepResult` provides detailed metrics:
+StepResult Fields
+^^^^^^^^^^^^^^^^^
 
 .. list-table::
    :header-rows: 1
@@ -70,210 +78,182 @@ The :class:`distensor.training.trainer.StepResult` provides detailed metrics:
    * - ``grad_norm``
      - Gradient norm (before clipping)
    * - ``forward_ms``
-     - Forward pass time in milliseconds
+     - Forward pass time (ms)
    * - ``backward_ms``
-     - Backward pass time in milliseconds
+     - Backward pass time (ms)
    * - ``sync_ms``
-     - Gradient sync time in milliseconds
+     - Gradient sync time (ms)
    * - ``step_ms``
-     - Optimizer step time in milliseconds
+     - Optimizer step time (ms)
    * - ``step``
-     - Current step number
+     - Global step number
    * - ``micro_batch_losses``
      - Per micro-batch losses
    * - ``used_workers``
-     - Workers that participated in this step
+     - Worker IDs that participated
 
-Querying Topology
------------------
+Use ``result.is_valid()`` to guard against NaN/Inf before continuing.
 
-Verify shard placement using :class:`distensor.comm.ClientManager`:
+Mesh Snapshot
+-------------
 
-.. code-block:: python
-
-   import distensor as ds
-   from distensor.comm import ClientConfig, ClientManager
-   from distensor.proto import GetTopologyRequest, JobId
-
-   ds.init(mode="production")
-
-   # Connect to hub
-   manager = ClientManager(
-       ClientConfig(
-           endpoint=allocation.hub_endpoint,
-           credentials=ds.get_session().api_key,
-       )
-   )
-
-   try:
-       # Get topology
-       response = manager.sync.get_topology(
-           GetTopologyRequest(job_id=JobId(uuid=allocation.job_id))
-       )
-
-       print(f"Topology for job {allocation.job_id}:")
-       for worker in response.workers:
-           print(f"  {worker.worker_id}:")
-           print(f"    DP rank: {worker.dp_rank}")
-           print(f"    TP rank: {worker.tp_rank}")
-           print(f"    PP stage: {worker.pp_stage}")
-           print(f"    Status: {worker.status}")
-   finally:
-       manager.close()
-
-Worker Health Monitoring
-------------------------
-
-Use :func:`distensor.get_allocation` to check worker health:
+:func:`distensor.query_mesh` returns a :class:`distensor.MeshInfo`
+summarizing the visible workers. Fields: ``total_workers``,
+``available_workers``, ``gpu_breakdown``, ``region_breakdown``,
+``availability_windows``, ``queried_at``.
 
 .. code-block:: python
 
    import distensor as ds
 
-   ds.init(mode="production")
+   ds.init(mode="cloud")
+   mesh = ds.query_mesh()
 
-   # Get allocation status
-   allocation = ds.get_allocation(allocation_id)
+   print(f"workers: {mesh.available_workers}/{mesh.total_workers}")
+   for gpu_type, count in mesh.gpu_breakdown.items():
+       print(f"  {gpu_type}: {count}")
+   for region, count in mesh.region_breakdown.items():
+       print(f"  {region}: {count}")
 
-   for worker in allocation.workers:
-       print(f"\n{worker.node_id}:")
-       print(f"  Status: {worker.status}")
-       print(f"  Last heartbeat: {worker.last_heartbeat}")
-       print(f"  GPU utilization: {worker.gpu_utilization}%")
-       print(f"  Memory used: {worker.memory_used_gb:.1f}GB")
+Allocation Inspection
+---------------------
+
+:class:`distensor.TrainingAllocation` exposes only these attributes:
+``run_id``, ``workers`` (list of :class:`distensor.AllocatedWorker`),
+``parallel_config``, ``batch_recommendation``, ``memory_per_rank_gb``,
+and ``worker_endpoints()``. There is no ``status``,
+``cost_accrued``, ``lease_remaining_seconds``, or similar field on the
+client object — query the Cloud HTTP API for those.
+
+.. code-block:: python
+
+   for w in allocation.workers:
+       print(
+           f"{w.node_id} @ {w.endpoint} "
+           f"dp={w.dp_rank} tp={w.tp_rank} pp={w.pp_rank} "
+           f"gpu={w.gpu_type} ({w.gpu_memory_gb:.0f}GB) "
+           f"lease_expires={w.lease_expires_at:.0f}"
+       )
+
+Cloud HTTP API
+--------------
+
+The Cloud API (``:8000`` in dev, authenticated via API key) exposes the
+dashboards and telemetry used by the console. All paths below are
+relative to the API prefix noted in parentheses.
+
+Runs (``/runs``)
+^^^^^^^^^^^^^^^^
+
+- ``POST /runs`` — create a run record
+- ``GET /runs`` — list runs for the caller
+- ``GET /runs/{run_id}`` — fetch a single run
+- ``PATCH /runs/{run_id}/progress`` — update progress
+- ``PATCH /runs/{run_id}/status`` — update status
+- ``POST /runs/{run_id}/cancel`` — cancel a run
+- ``GET /runs/{run_id}/metrics`` — fetch run metrics
+- ``GET /runs/{run_id}/artifacts`` — list checkpoint/artifact handles
+
+Allocations (``/allocations``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``POST /allocations`` — request allocations (mirrors
+  :func:`distensor.request_allocation`)
+- ``GET /allocations/run/{run_id}`` — list allocations for a run
+- ``POST /allocations/{allocation_id}/claim`` / ``/activate`` /
+  ``/release`` — state transitions
+- ``POST /allocations/{allocation_id}/extend`` — extend a lease
+- ``POST /allocations/run/{run_id}/release-all`` — release every
+  allocation attached to a run
+
+Workers (``/workers``, Provider scope)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``GET /workers`` — list registered workers
+- ``GET /workers/{node_id}`` — worker detail
+- ``GET /workers/{node_id}/metrics`` — live heartbeat / telemetry
+- ``DELETE /workers/{node_id}`` — deregister
+
+Usage / Billing (``/usage``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``POST /usage/events`` — record a usage event
+- ``GET /usage/run/{run_id}`` — trainer usage summary for a run
+- ``GET /usage/run/{run_id}/events`` — paginated usage event stream
+- ``GET /usage/provider`` — provider earnings summary
+- ``POST /usage/events/{event_id}/acknowledge`` — ack an event
+
+Example using the API client or plain HTTP:
+
+.. code-block:: python
+
+   import os, httpx
+
+   api_key = os.environ["DISTENSOR_API_KEY"]
+   base = os.environ.get("DISTENSOR_CLOUD_URL", "https://api.distensor.dev")
+   headers = {"Authorization": f"Bearer {api_key}"}
+
+   with httpx.Client(base_url=base, headers=headers, timeout=10.0) as http:
+       run = http.get(f"/runs/{run_id}").json()
+       metrics = http.get(f"/runs/{run_id}/metrics").json()
+       allocs = http.get(f"/allocations/run/{run_id}").json()
+
+Prometheus Metrics
+------------------
+
+The Cloud API exposes a standard ``/metrics`` endpoint (see
+``distensor.cloud.observability.metrics``). Notable series:
+
+HTTP and gRPC traffic:
+
+- ``distensor_http_requests_total`` (counter)
+- ``distensor_http_request_duration_seconds`` (histogram)
+- ``distensor_grpc_requests_total`` (counter)
+- ``distensor_grpc_request_duration_seconds`` (histogram)
+
+Allocations:
+
+- ``distensor_allocations_requested`` (counter)
+- ``distensor_allocations_active`` (gauge)
+- ``distensor_allocation_duration_seconds`` (histogram)
+
+Workers:
+
+- ``distensor_workers_total`` (gauge)
+- ``distensor_workers_available`` (gauge)
+- ``distensor_worker_heartbeat_failures`` (counter)
+- ``distensor_workers_pruned`` (counter)
+
+Runs:
+
+- ``distensor_runs_total`` (counter)
+- ``distensor_runs_active`` (gauge)
+- ``distensor_run_duration_seconds`` (histogram)
+
+Auth and billing:
+
+- ``distensor_auth_attempts`` (counter)
+- ``distensor_api_keys_active`` (gauge)
+- ``distensor_ledger_events`` (counter)
+
+Confirm the exact exposed names and labels with ``curl
+http://<cloud-api>/metrics | grep distensor_`` against your deployment —
+the Prometheus client uses the metric name as defined in
+``metrics.py``.
 
 Profiling
 ---------
 
-Use :func:`distensor.profiling.profile_training` for performance analysis:
-
-.. code-block:: python
-
-   import distensor as ds
-   from distensor.profiling import profile_training
-
-   ds.init(mode="production")
-
-   # Profile a training run
-   profile = profile_training(
-       trainer=trainer,
-       data_loader=data_loader,
-       num_steps=100,
-   )
-
-   print(f"Average step time: {profile.avg_step_ms:.1f}ms")
-   print(f"Throughput: {profile.samples_per_second:.1f} samples/s")
-   print(f"\nBreakdown:")
-   print(f"  Forward: {profile.forward_pct:.1f}%")
-   print(f"  Backward: {profile.backward_pct:.1f}%")
-   print(f"  Sync: {profile.sync_pct:.1f}%")
-   print(f"  Optimizer: {profile.optimizer_pct:.1f}%")
-
-   # Identify bottlenecks
-   for bottleneck in profile.bottlenecks:
-       print(f"\nBottleneck: {bottleneck.name}")
-       print(f"  Impact: {bottleneck.impact_pct:.1f}%")
-       print(f"  Suggestion: {bottleneck.suggestion}")
-
-Training Callbacks
-------------------
-
-Use callbacks for structured monitoring:
-
-.. code-block:: python
-
-   from distensor.training import (
-       Trainer,
-       LoggingCallback,
-       MetricsCallback,
-       TensorBoardCallback,
-       WandbCallback,
-   )
-
-   callbacks = [
-       # Console logging
-       LoggingCallback(log_every_n_steps=10),
-
-       # Collect metrics for analysis
-       MetricsCallback(),
-
-       # TensorBoard integration
-       TensorBoardCallback(log_dir="./runs/my_experiment"),
-
-       # Weights & Biases integration
-       WandbCallback(
-           project="my-project",
-           name="training-run-1",
-       ),
-   ]
-
-   trainer = Trainer(
-       model=dist_model,
-       optimizer=dist_optimizer,
-       hub_endpoint=allocation.hub_endpoint,
-       job_id=allocation.job_id,
-       topology=allocation.topology,
-       node_endpoints=allocation.worker_endpoints,
-       callbacks=callbacks,
-   )
-
-Allocation Status
------------------
-
-Monitor allocation lease and usage:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   ds.init(mode="production")
-
-   # Check allocation status
-   allocation = ds.get_allocation(allocation_id)
-
-   print(f"Status: {allocation.status}")
-   print(f"Workers: {len(allocation.workers)}")
-   print(f"Lease remaining: {allocation.lease_remaining_seconds}s")
-   print(f"Cost so far: ${allocation.cost_accrued:.2f}")
-
-   # Extend if running low
-   if allocation.lease_remaining_seconds < 600:  # Less than 10 min
-       ds.extend_allocation(
-           allocation_id=allocation.allocation_id,
-           additional_seconds=1800,
-       )
-       print("Extended lease by 30 minutes")
-
-Mesh Metrics
-------------
-
-Use :func:`distensor.query_mesh` for overall mesh status:
-
-.. code-block:: python
-
-   import distensor as ds
-
-   ds.init(mode="production")
-
-   mesh = ds.query_mesh()
-
-   print(f"Total workers: {mesh.total_workers}")
-   print(f"Available workers: {mesh.available_workers}")
-   print(f"Total GPU memory: {mesh.total_gpu_memory_gb:.1f}GB")
-   print(f"Available GPU memory: {mesh.available_gpu_memory_gb:.1f}GB")
-
-   print(f"\nBy GPU type:")
-   for gpu_type, count in mesh.workers_by_gpu_type.items():
-       print(f"  {gpu_type}: {count}")
-
-   print(f"\nBy region:")
-   for region, count in mesh.workers_by_region.items():
-       print(f"  {region}: {count}")
+For deeper performance analysis use
+:func:`distensor.profiling.profile_training` and its
+:class:`distensor.ProfileResult`. See
+:doc:`/runbooks/advanced/profiling` for the complete API and field list.
 
 See Also
 --------
 
-- :doc:`cloud-api` - Run management
-- :doc:`worker-allocation` - Allocation details
-- :doc:`/runbooks/advanced/profiling` - Advanced profiling
-- :doc:`/runbooks/fault-management/troubleshooting` - Troubleshooting issues
+- :doc:`cloud-api` — Cloud API reference
+- :doc:`worker-allocation` — Allocation lifecycle
+- :doc:`/runbooks/advanced/profiling` — Performance profiling
+- :doc:`/runbooks/advanced/custom-callbacks` — Custom metric sinks
+- :doc:`/runbooks/fault-management/troubleshooting` — Troubleshooting

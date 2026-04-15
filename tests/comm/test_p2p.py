@@ -10,6 +10,7 @@ from distensor.comm.p2p import (
     P2PConfig,
     P2PManager,
     PeerConnection,
+    discover_public_address,
 )
 from distensor.core.exceptions import CommunicationError
 from distensor.proto import common_pb2
@@ -272,6 +273,24 @@ class PeerConnectionConcurrencyTest(absltest.TestCase):
             conn.send(msg)
 
         peer.close()
+
+
+class DiscoverPublicAddressTest(absltest.TestCase):
+    def test_returns_none_when_stun_unreachable(self) -> None:
+        """With a bogus STUN server, should return None (not raise)."""
+        result = discover_public_address(
+            p2p_port=50053,
+            stun_servers=("127.0.0.1:1",),
+        )
+        self.assertIsNone(result)
+
+    def test_returns_formatted_endpoint_string(self) -> None:
+        """When STUN succeeds, should return 'ip:port' string."""
+        result = discover_public_address(p2p_port=50053)
+        if result is not None:
+            parts = result.split(":")
+            self.assertEqual(len(parts), 2)
+            self.assertTrue(parts[1].isdigit())
 
 
 if __name__ == "__main__":

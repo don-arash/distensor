@@ -13,7 +13,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from distensor.cloud.api.deps import init_dependencies, shutdown_dependencies
-from distensor.cloud.api.routers import admin, allocations, auth, runs, usage, workers
+from distensor.cloud.api.routers import (
+    admin,
+    allocations,
+    auth,
+    install,
+    oauth,
+    runs,
+    usage,
+    workers,
+)
 from distensor.cloud.api.websocket import router as websocket_router
 from distensor.cloud.config import CloudConfig, CloudConfigBuilder
 
@@ -84,11 +93,13 @@ def create_app(config: CloudConfig | None = None) -> FastAPI:
 
     # Include routers
     app.include_router(auth.router, prefix="/auth", tags=["Auth"])
+    app.include_router(oauth.router, prefix="/auth", tags=["OAuth"])
     app.include_router(runs.router, prefix="/runs", tags=["Runs"])
     app.include_router(workers.router, prefix="/workers", tags=["Workers"])
     app.include_router(allocations.router, prefix="/allocations", tags=["Allocations"])
     app.include_router(usage.router, prefix="/usage", tags=["Usage"])
     app.include_router(admin.router, prefix="/admin", tags=["Admin"])
+    app.include_router(install.router, prefix="/install", tags=["Install"])
     app.include_router(websocket_router, prefix="/ws", tags=["WebSocket"])
 
     @app.get("/health")

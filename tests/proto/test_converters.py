@@ -232,11 +232,8 @@ class MalformedProtoConverterTest(absltest.TestCase):
 
     def test_requirements_from_proto_partial_fields(self) -> None:
         """Test requirements converter with only some fields set."""
-        from distensor.proto import config_pb2
 
-        proto = requirements_to_proto(
-            Requirements(min_gpu_memory_gb=16.0)
-        )
+        proto = requirements_to_proto(Requirements(min_gpu_memory_gb=16.0))
         restored = requirements_from_proto(proto)
         self.assertEqual(restored.min_gpu_memory_gb, 16.0)
         self.assertIsNone(restored.gpu_types)

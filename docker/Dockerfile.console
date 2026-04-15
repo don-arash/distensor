@@ -2,14 +2,17 @@
 #
 # Multi-stage:
 #   1. node/pnpm — install workspace deps and build the SPA bundle
-#   2. nginx     — serve the static bundle and reverse-proxy /api + /ws
+#   2. python    — build Sphinx docs site (self-contained; no host prereqs)
+#   3. nginx     — serve the SPA bundle + docs, reverse-proxy /api + /ws
 #                  to the FastAPI cloud service at http://api:8000
 #
-# Cache layout: lockfile + per-package package.json files are copied first so
-# `pnpm install` is only re-run when dependencies actually change. Source is
-# copied afterward, so routine UI edits skip the install step.
+# The Sphinx stage is independent of the pnpm stage so routine UI or docs
+# edits only reinvalidate their own layers. The docs tree is copied into the
+# final image at /usr/share/nginx/html/docs — NOT into the SPA bundle — so
+# Vite does not need to know about docs and `make docs-ui` is not required
+# before building (important for Railway / clean-checkout CI builds).
 
-# ---- stage 1: build -----------------------------------------------------------
+# ---- stage 1: SPA build -------------------------------------------------------
 FROM node:20-alpine AS builder
 
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
@@ -20,6 +23,7 @@ WORKDIR /ui
 COPY ui/package.json ui/pnpm-workspace.yaml ui/pnpm-lock.yaml ./
 COPY ui/apps/console/package.json ./apps/console/
 COPY ui/packages/api-client/package.json ./packages/api-client/
+COPY ui/packages/design-tokens/package.json ./packages/design-tokens/
 
 RUN pnpm install --frozen-lockfile
 
@@ -27,12 +31,64 @@ RUN pnpm install --frozen-lockfile
 COPY ui/ ./
 RUN pnpm --filter console build
 
-# ---- stage 2: serve -----------------------------------------------------------
+# ---- stage 2: docs build (Sphinx) --------------------------------------------
+# Builds the Sphinx HTML site into /docs-html. Uses the same dep-install
+# pattern as docker/Dockerfile.cloud: compile a frozen requirements file from
+# pyproject.toml so this layer only invalidates when pyproject.toml changes.
+#
+# Autodoc imports `distensor.{cloud,hub,training}` submodules, which
+# transitively require torch + fastapi + sqlalchemy, so we install the
+# `cloud` extra (which matches the cloud image) plus the `dev` extra for
+# Sphinx itself (sphinx is pulled in transitively by pydata-sphinx-theme).
+FROM python:3.11-slim AS docs-builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc \
+        libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir uv
+
+COPY pyproject.toml README.md ./
+RUN uv pip compile pyproject.toml --extra cloud --extra dev \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --extra-index-url https://pypi.org/simple \
+        -o /tmp/requirements.docs.txt && \
+    uv pip install --system --no-cache \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --extra-index-url https://pypi.org/simple \
+        --index-strategy unsafe-best-match \
+        -r /tmp/requirements.docs.txt && \
+    rm /tmp/requirements.docs.txt
+
+COPY distensor/ distensor/
+COPY scripts/ scripts/
+COPY docs/ docs/
+
+# Proto stubs are .dockerignore'd (hermetic builds); regenerate them so
+# distensor.* submodules are importable by autodoc.
+RUN uv pip install --system --no-cache grpcio-tools mypy-protobuf && \
+    python scripts/gen_proto.py && \
+    uv pip uninstall --system grpcio-tools mypy-protobuf
+
+# Install distensor itself so autodoc can import it via site-packages.
+# (conf.py's `sys.path.insert(0, os.path.abspath(".."))` is CWD-relative and
+# does NOT reliably point at /app/distensor; the editable install is the
+# thing that actually makes the package importable — same trick as
+# `uv run sphinx` locally.)
+RUN uv pip install --system --no-deps --no-cache -e .
+
+RUN python -m sphinx -b html docs /docs-html
+
+# ---- stage 3: serve -----------------------------------------------------------
 FROM nginx:1.27-alpine
 
 # Template — envsubst resolves API_UPSTREAM and NGINX_PORT at startup.
 COPY docker/nginx.console.conf /etc/nginx/templates/default.conf.template
 COPY --from=builder /ui/apps/console/dist /usr/share/nginx/html
+COPY --from=docs-builder /docs-html /usr/share/nginx/html/docs
 
 # Defaults: Docker Compose uses api:8000 on port 80.
 # Railway overrides via env vars (API_UPSTREAM, PORT).

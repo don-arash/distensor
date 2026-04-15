@@ -75,15 +75,19 @@ The sandbox environment uses `ClientManager` to drive the simulation, mirroring 
 
 ## Usage Examples
 
-### Coordinator Services
+### Hub services
 
-Connect to a coordinator for mesh, job, training, checkpoint, and sync operations:
+Connect to a hub (coordinator) for mesh, job, training, checkpoint, and sync operations.
+
+**Always build the `ClientConfig` for a hub through `client_config_for_hub`** rather than instantiating it by hand. The helper reads `DISTENSOR_HUB_TLS` and `DISTENSOR_HUB_TLS_CA` from the environment so the same code transparently speaks plain gRPC against an in-network sandbox hub and TLS gRPC against a TLS-fronted production hub. Hand-rolled `ClientConfig(endpoint=..., insecure=True)` will silently fail against any TLS-terminating hub and is the bug we keep almost reintroducing.
 
 ```python
-from distensor.comm import ClientManager, ClientConfig, Credentials
+from distensor.comm import ClientManager, Credentials, client_config_for_hub
 from distensor.proto import QueryMeshRequest, SubmitJobRequest, AssignTopologyRequest
 
-config = ClientConfig(endpoint="api.distensor.dev:443")
+# Reads DISTENSOR_HUB_TLS / DISTENSOR_HUB_TLS_CA from env if set;
+# otherwise builds an insecure channel (sandbox-friendly default).
+config = client_config_for_hub("api.distensor.dev:443")
 creds = Credentials(api_key="...")
 manager = ClientManager(config=config, credentials=creds)
 
@@ -97,6 +101,13 @@ response = manager.job.submit_job(SubmitJobRequest(...))
 topology = manager.sync.assign_topology(AssignTopologyRequest(...))
 
 manager.close()
+```
+
+To enable TLS at runtime without changing code, set the env vars before launching the trainer or worker:
+
+```bash
+export DISTENSOR_HUB_TLS=1                                # system roots
+export DISTENSOR_HUB_TLS_CA=/etc/distensor/hub-ca.pem     # custom CA
 ```
 
 ### Worker Services

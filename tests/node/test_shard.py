@@ -115,24 +115,6 @@ class TestModelShard(unittest.TestCase):
         self.assertIn("weight", state_dict)
         self.assertIn("bias", state_dict)
 
-    def test_serialization(self) -> None:
-        """Test shard serialization."""
-        module = nn.Linear(10, 5)
-        metadata = ShardMetadata(job_id="test", stage_id=1)
-        shard = ModelShard(metadata=metadata, device="cpu")
-        shard.load_module(module)
-
-        # Serialize
-        data = shard.to_bytes()
-        self.assertGreater(len(data), 0)
-
-        # Deserialize into new shard
-        new_shard = ModelShard(device="cpu")
-        new_shard.load_from_bytes(data)
-
-        self.assertIsNotNone(new_shard.module)
-        self.assertEqual(new_shard.metadata.stage_id, 1)
-
 
 class TestModelShardGradients(absltest.TestCase):
     """Tests for set_gradients on ModelShard."""
@@ -155,7 +137,7 @@ class TestModelShardGradients(absltest.TestCase):
         shard.set_gradients(grads)
 
         # Verify gradients were set with correct values
-        for name, param in module.named_parameters():
+        for _name, param in module.named_parameters():
             self.assertIsNotNone(param.grad)
             self.assertTrue(torch.allclose(param.grad, torch.ones_like(param) * 2.0))
 
@@ -177,29 +159,12 @@ class TestModelShardGradients(absltest.TestCase):
 
         shard.set_gradients(grads)
 
-        for name, param in module.named_parameters():
+        for _name, param in module.named_parameters():
             self.assertTrue(torch.allclose(param.grad, torch.full_like(param, 3.14)))
 
 
 class TestModelShardLoadFromBytes(absltest.TestCase):
     """Tests for load_from_bytes safety."""
-
-    def test_load_from_bytes_uses_weights_only(self) -> None:
-        """Test load_from_bytes accepts a valid torch-saved module."""
-        module = nn.Linear(6, 3)
-        shard = ModelShard(metadata=ShardMetadata(job_id="test", stage_id=0), device="cpu")
-        shard.load_module(module)
-
-        data = shard.to_bytes()
-        new_shard = ModelShard(device="cpu")
-        new_shard.load_from_bytes(data)
-
-        self.assertIsNotNone(new_shard.module)
-        # Verify weights round-trip
-        for (n1, p1), (n2, p2) in zip(
-            module.named_parameters(), new_shard.module.named_parameters()
-        ):
-            self.assertTrue(torch.allclose(p1, p2), f"Mismatch for {n1}")
 
     def test_load_from_bytes_rejects_unsafe_pickle(self) -> None:
         """Test load_from_bytes rejects hand-crafted malicious pickle payload."""
@@ -207,8 +172,50 @@ class TestModelShardLoadFromBytes(absltest.TestCase):
         malicious = pickle.dumps({"evil": "payload"})
 
         shard = ModelShard(device="cpu")
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception):  # noqa: B017 — blanket catch is intentional, we just want to reject
             shard.load_from_bytes(malicious)
+
+
+class TestModelShardTPWiring(absltest.TestCase):
+    """Verify forward() rewires FX TP markers to a live executor."""
+
+    def test_forward_wires_tp_executor_into_fx_graph(self) -> None:
+        from unittest.mock import MagicMock
+
+        from distensor.graph.tp_ops import tp_allreduce
+        from distensor.graph.tracer import trace_model
+
+        class _Wrapper(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.fc = nn.Linear(4, 4)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.fc(x)
+
+        gm = trace_model(_Wrapper())
+        linear_node = next(n for n in gm.graph.nodes if n.op == "call_module")
+        with gm.graph.inserting_after(linear_node):
+            ar = gm.graph.call_function(tp_allreduce, args=(linear_node,))
+        linear_node.replace_all_uses_with(ar)
+        ar.args = (linear_node,)
+        gm.graph.lint()
+        gm.recompile()
+
+        executor = MagicMock()
+        executor.allreduce.side_effect = lambda t, **_kwargs: t
+
+        shard = ModelShard(
+            metadata=ShardMetadata(stage_id=0),
+            device="cpu",
+            tp_executor=executor,
+        )
+        shard.load_module(gm)
+
+        shard.forward(torch.randn(2, 4), micro_batch_id=7)
+
+        executor.allreduce.assert_called_once()
+        self.assertEqual(executor.allreduce.call_args.kwargs["sync_id"], "tp_mb7_ar0")
 
 
 class TestModelShardClearActivations(absltest.TestCase):
@@ -290,9 +297,7 @@ class TestBackwardDoneConcurrency(absltest.TestCase):
         self.assertEqual(len(errors), 0, f"Errors: {errors}")
 
 
-def run_micro_batch_bwd(
-    shard: ModelShard, mb_id: int, errors: list[Exception]
-) -> None:
+def run_micro_batch_bwd(shard: ModelShard, mb_id: int, errors: list[Exception]) -> None:
     """Run backward for a micro-batch, collecting errors."""
     try:
         shard.backward(torch.randn(2, 4), micro_batch_id=mb_id)

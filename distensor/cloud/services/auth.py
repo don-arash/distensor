@@ -92,7 +92,7 @@ class AuthService:
         self,
         session: Session,
         redis: RedisClient | None = None,
-        hash_rounds: int = 12,
+        hash_rounds: int = 12,  # noqa: ARG002 — kept for API stability; SHA256 used in practice
         run_credential_ttl: int = 3600,
     ) -> None:
         """Initialize the auth service.

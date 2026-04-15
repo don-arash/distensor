@@ -2,40 +2,57 @@
 
 The `distensor.checkpoint` module provides distributed checkpoint save and load functionality for 4D-parallel training. Checkpoints include model state, optimizer state, and training position (step, epoch, data loader state).
 
-## Design Overview
+## Two Save Paths — And When Each Fires
+
+`distensor.checkpoint` exposes a single high-level API (`save_checkpoint` /
+`load_checkpoint`), but the **save** path internally selects one of two
+implementations based on whether the caller has live workers to gather
+state from:
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       CHECKPOINT SAVE FLOW                               │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  ┌──────────────────┐     ┌────────────────────┐                        │
-│  │ CheckpointManager│────▶│DistributedCheckpntr│                        │
-│  │   save_checkpoint│     │   save_distributed │                        │
-│  └──────────────────┘     └─────────┬──────────┘                        │
-│                                     │                                    │
-│          ┌──────────────────────────┼──────────────────────────┐        │
-│          ▼                          ▼                          ▼        │
-│   PrepareCheckpoint          SaveCheckpointShard         FinalizeCheckpoint
-│   (all workers)              (parallel, atomic)          (commit/rollback)
-│                                     │                                    │
-└─────────────────────────────────────┼────────────────────────────────────┘
-                                      │ Network (gRPC)
-                                      ▼
-              ┌─────────────────────────────────────────────┐
-              │              WORKERS                         │
-              │   ┌──────────┐  ┌──────────┐  ┌──────────┐  │
-              │   │ Worker 0 │  │ Worker 1 │  │ Worker N │  │
-              │   │ pp0_tp0  │  │ pp0_tp1  │  │ pp1_tp1  │  │
-              │   └────┬─────┘  └────┬─────┘  └────┬─────┘  │
-              │        │             │             │         │
-              │        ▼             ▼             ▼         │
-              │   ┌──────────────────────────────────────┐  │
-              │   │         StorageBackend               │  │
-              │   │   (LocalStorage / S3 / GCS)          │  │
-              │   └──────────────────────────────────────┘  │
-              └─────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│                       CHECKPOINT SAVE ROUTING                             │
+└──────────────────────────────────────────────────────────────────────────┘
+
+  User code            ──►  trainer.save_checkpoint(path)
+                                        │
+                                        ▼
+                 ┌──────────────────────────────────────┐
+                 │  Trainer._client_managers populated  │
+                 │          AND _topology set?          │
+                 └──────────────┬───────────────────────┘
+                                │
+                     ┌──────────┴──────────┐
+                     │                     │
+                    YES                    NO
+                     │                     │
+                     ▼                     ▼
+    DistributedCheckpointer          CheckpointManager
+        .save_distributed                 .save()
+                     │                     │
+                     ▼                     ▼
+    Per-worker SaveCheckpointShard   save_local snapshots
+    gRPC calls; each worker          model.state_dict() on
+    writes its post-step shard       the driver and writes
+    to a shared volume; manifest     it once (only valid for
+    tagged with topology coords      single-process mode)
 ```
+
+**The critical distinction:** `save_local` calls `model.state_dict()` on
+the driver — which, in a real distributed run, holds only the *initial*
+weights used to compile and ship stages to workers. The driver never
+receives per-step updates. So `save_local` on a distributed job saves
+stale initial weights, not training progress. `save_distributed` exists
+precisely to fix that: it asks every worker to dump its own live
+post-step shard via the `SaveCheckpointShard` gRPC.
+
+The selector lives in `distensor/training/trainer.py` on
+`Trainer.save_checkpoint` — it checks `self._client_managers` and
+`self._topology`, and only the `Trainer` can reach the distributed path
+because it owns the worker connections. The module-level `save_checkpoint()` convenience function
+and `CheckpointManager.save()` are still fine for **single-process**
+training, or for tests and cloud-side offline conversions where there
+are no live workers.
 
 ## Core Components
 
@@ -46,7 +63,7 @@ The primary interface for checkpoint operations:
 ```python
 from distensor.checkpoint import save_checkpoint, load_checkpoint
 
-# Save checkpoint
+# Single-process path (no hub, no workers). Routes to save_local.
 manifest = save_checkpoint(
     model=dist_model,
     optimizer=dist_optimizer,
@@ -55,78 +72,89 @@ manifest = save_checkpoint(
     extra={"best_loss": 0.5},          # Optional: user metadata
 )
 
-# Load checkpoint
+# Load checkpoint (model + optimizer populated in place)
 extra = load_checkpoint(
     model=dist_model,
     optimizer=dist_optimizer,
     path="checkpoints/step_1000",
     data_loader=loader,                 # Optional: restore data position
-    strict=True,                        # Enforce key matching
 )
 print(extra["best_loss"])  # 0.5
 ```
 
-### 2. CheckpointManager
-
-High-level orchestrator that selects storage backend and coordinates operations:
+**For distributed runs, always prefer** `trainer.save_checkpoint(path)` —
+it picks the correct path for you:
 
 ```python
-from distensor.checkpoint import CheckpointManager, CheckpointOptions
+from distensor.training import Trainer
 
-manager = CheckpointManager(
-    worker_stubs=worker_stubs,          # gRPC connections to workers
-    worker_positions=worker_positions,  # {worker_id: position}
-    default_storage="local",
-)
-
-# Save with options
-options = CheckpointOptions(
-    save_optimizer_state=True,
-    compression=CompressionType.LZ4,
-    verify_checksum=True,
-)
-manifest = await manager.save_checkpoint(model, optimizer, path, options=options)
-
-# List saved checkpoints
-checkpoints = await manager.list_checkpoints("/checkpoints/")
-
-# Delete old checkpoint
-await manager.delete_checkpoint("/checkpoints/step_500")
+trainer = Trainer(model=dist_model, optimizer=dist_optimizer, hub_endpoint="localhost:50051")
+# ... run training ...
+manifest = trainer.save_checkpoint("checkpoints/step_1000")
 ```
+
+### 2. CheckpointManager
+
+High-level wrapper around `save_local` / `load_local` that resolves the
+storage backend from the path prefix. Does **not** coordinate with
+workers and does not route to `save_distributed`.
+
+```python
+from distensor.checkpoint import CheckpointManager
+
+manager = CheckpointManager()  # no worker args; storage is derived from the path
+
+manifest = manager.save(
+    model=dist_model,
+    optimizer=dist_optimizer,
+    path="checkpoints/step_1000",     # file://, s3://, or gs://
+)
+
+# List and delete
+manifests = manager.list_checkpoints("checkpoints/")
+manager.delete_checkpoint("checkpoints/step_500")
+```
+
+Use this directly when you know you're in single-process mode; use
+`Trainer.save_checkpoint` otherwise.
 
 ### 3. DistributedCheckpointer
 
-Handles worker coordination with 3-phase protocol for atomicity:
+The low-level coordinator that implements both `save_local` (single-process
+snapshot) and `save_distributed` (per-worker gather). Most users should
+not construct this directly — it's driven by `CheckpointManager.save()`
+and `Trainer._save_distributed_checkpoint()`.
 
 ```python
-from distensor.checkpoint import DistributedCheckpointer, create_checkpointer
+from distensor.checkpoint.distributed import DistributedCheckpointer
+from distensor.checkpoint.storage import CompressionType, LocalStorage
 
-checkpointer = create_checkpointer(
-    worker_stubs=worker_stubs,
-    worker_positions=worker_positions,
-    storage=LocalStorage("/checkpoints"),
+storage = LocalStorage("/checkpoints")
+checkpointer = DistributedCheckpointer(
+    storage=storage,
+    compression=CompressionType.NONE,
 )
 
-# Distributed save with worker coordination
-result = await checkpointer.save_distributed(
-    model=model,
-    optimizer=optimizer,
+# Single-process path
+result = checkpointer.save_local(
+    model=dist_model,
+    optimizer=dist_optimizer,
     checkpoint_dir="step_1000",
     step=1000,
-    worker_stubs=worker_stubs,
-    worker_positions=worker_positions,
 )
 
-# Result includes per-worker status
-for shard in result.shard_results:
-    print(f"{shard.worker_id}: {shard.success}, {shard.size_bytes} bytes")
+# Distributed path — requires live worker clients and a topology
+# assignment. Typically Trainer builds these for you and calls this
+# under the hood via Trainer.save_checkpoint.
+result = checkpointer.save_distributed(
+    worker_clients={wid: cm.worker for wid, cm in trainer._client_managers.items()},
+    checkpoint_dir="/checkpoints/step_1000",
+    step=1000,
+    job_id=trainer._job_id,
+    save_optimizer=True,
+    topology=trainer._topology,
+)
 ```
-
-**3-Phase Protocol:**
-
-1. **Prepare**: All workers acknowledge readiness
-2. **Save**: Workers save shards atomically (write-to-temp + rename)
-3. **Finalize**: Commit if all succeeded, rollback if any failed
 
 ### 4. StorageBackend
 
@@ -135,14 +163,10 @@ Abstract interface for checkpoint storage with local/cloud implementations:
 ```python
 from distensor.checkpoint import StorageBackend, LocalStorage, S3Storage, GCSStorage
 
-# Auto-detect from path
-from distensor.checkpoint import get_storage_backend
-storage = get_storage_backend("s3://bucket/checkpoints")  # Returns S3Storage
-
 # Local filesystem
 storage = LocalStorage(base_path="/checkpoints")
-storage.write("step_100/model.safetensors", data)
-data = storage.read("step_100/model.safetensors")
+storage.write("step_100/model.pt", data)
+data = storage.read("step_100/model.pt")
 
 # S3
 storage = S3Storage(
@@ -159,7 +183,7 @@ storage = GCSStorage(
 )
 ```
 
-**StorageBackend Interface:**
+**StorageBackend interface:**
 
 ```python
 class StorageBackend(ABC):
@@ -177,26 +201,25 @@ class StorageBackend(ABC):
 Metadata tracking all checkpoint contents:
 
 ```python
-from distensor.checkpoint import CheckpointManifest, ShardFileInfo
+from distensor.checkpoint import CheckpointManifest
 
-# Loaded from manifest.json
-manifest = CheckpointManifest.from_json(storage.read("step_100/manifest.json"))
+manifest = CheckpointManifest.from_json(
+    storage.read("step_100/manifest.json").decode("utf-8")
+)
 
 print(f"Step: {manifest.step}")
 print(f"Created: {manifest.created_at}")
-print(f"Total size: {manifest.total_size_bytes / 1e9:.2f} GB")
-print(f"Shards: {manifest.num_shards}")
+print(f"Total size: {manifest.total_size_bytes() / 1e9:.2f} GB")
+print(f"Parallel degrees: DP={manifest.model_info.data_parallel} "
+      f"TP={manifest.model_info.tensor_parallel} "
+      f"PP={manifest.model_info.pipeline_parallel}")
 
-# Access shard info
 for shard in manifest.shard_files:
-    print(f"  {shard.filename}: {shard.size_bytes} bytes (pp={shard.stage_id}, tp={shard.tp_rank})")
-
-# Training state
-print(f"Epoch: {manifest.training_state.epoch}")
-print(f"Data position: {manifest.training_state.data_loader_state}")
+    print(f"  {shard.filename}: {shard.size_bytes} bytes "
+          f"(stage={shard.stage_id}, dp={shard.dp_rank}, tp={shard.tp_rank})")
 ```
 
-**Manifest Structure:**
+**Manifest structure:**
 
 ```python
 @dataclass
@@ -210,6 +233,14 @@ class CheckpointManifest:
     metadata: dict[str, str]                   # User extra data
 ```
 
+Every `ShardFileInfo` written by `save_distributed` carries
+`(stage_id, dp_rank, tp_rank)` resolved from two sources in priority
+order: (1) the caller-supplied `TopologyAssignment` when available —
+this is the authoritative source on the trainer path, and (2) the
+writing worker's self-reported `ShardLocation` fields otherwise. The
+`ShardLocation` proto now carries `tp_rank` natively so out-of-band
+tools that lack a topology still get correct coordinates.
+
 ### 6. Format Conversion
 
 Convert between disTensor sharded format and HuggingFace:
@@ -217,13 +248,11 @@ Convert between disTensor sharded format and HuggingFace:
 ```python
 from distensor.checkpoint import convert_to_huggingface, convert_from_huggingface
 
-# Export sharded checkpoint to single HuggingFace-compatible file
 convert_to_huggingface(
     checkpoint_path="/checkpoints/step_1000",
     output_path="/models/my_model.safetensors",
 )
 
-# Import HuggingFace model to sharded checkpoint
 manifest = convert_from_huggingface(
     hf_path="/models/llama-7b.safetensors",
     output_path="/checkpoints/imported",
@@ -232,108 +261,83 @@ manifest = convert_from_huggingface(
 )
 ```
 
-For partial operations:
-
-```python
-from distensor.checkpoint import merge_shards, split_checkpoint
-
-# Merge shards into single file
-merge_shards(
-    shard_paths=["/ckpt/pp0_tp0.safetensors", "/ckpt/pp0_tp1.safetensors"],
-    output_path="/ckpt/merged.safetensors",
-)
-
-# Split single file into shards
-split_checkpoint(
-    source_path="/ckpt/model.safetensors",
-    output_dir="/ckpt/sharded",
-    tp_degree=4,
-    pp_degree=2,
-)
-```
-
 ---
 
-## Checkpoint Structure
+## Checkpoint Directory Layout
+
+A checkpoint produced by `save_distributed` uses **coordinate-encoded
+subdirectories**, one per `(dp_rank, tp_rank, pp_stage)` tuple. Every
+worker writes exactly one model shard (and one optimizer shard when
+`save_optimizer=True`) under its own coordinate directory:
 
 ```
 checkpoint_step_1000/
-├── manifest.json                  # Metadata (required)
-├── model/
-│   ├── pp0_tp0.safetensors       # Stage 0, TP rank 0
-│   ├── pp0_tp1.safetensors       # Stage 0, TP rank 1
-│   ├── pp1_tp0.safetensors       # Stage 1, TP rank 0
-│   └── pp1_tp1.safetensors       # Stage 1, TP rank 1
-└── optimizer/
-    ├── pp0_tp0.pt                # Optimizer state (same sharding)
-    ├── pp0_tp1.pt
-    ├── pp1_tp0.pt
-    └── pp1_tp1.pt
+├── manifest.json                         # Tagged with DP/TP/PP degrees
+├── dp0_tp0_pp0/
+│   ├── model_worker_0.pt                 # DP=0 TP=0 PP=0
+│   └── optimizer_worker_0.pt
+├── dp0_tp1_pp0/
+│   ├── model_worker_1.pt                 # DP=0 TP=1 PP=0
+│   └── optimizer_worker_1.pt
+├── dp0_tp0_pp1/
+│   ├── model_worker_2.pt                 # DP=0 TP=0 PP=1
+│   └── optimizer_worker_2.pt
+├── dp0_tp1_pp1/
+│   ├── model_worker_3.pt                 # DP=0 TP=1 PP=1
+│   └── optimizer_worker_3.pt
+├── dp1_tp0_pp0/ …
+├── dp1_tp1_pp0/ …
+├── dp1_tp0_pp1/ …
+└── dp1_tp1_pp1/ …
 ```
 
-**Shard Naming Convention:**
+Each shard's state_dict uses sanitized FX-flat keys (e.g.
+`layers__0.weight` rather than `layers.0.weight`), because the worker
+holds a deserialized FX GraphModule whose children are registered at
+the flat root. Consumers that want to merge shards back into a single
+source-named state dict should drive the reconstruction logic in
+`sandbox/state_gather.py::reconstruct_state_dict`.
 
-```
-pp{pipeline_stage}_tp{tensor_rank}[_dp{data_rank}].{extension}
-
-Examples:
-- pp0_tp0.safetensors    # Pipeline stage 0, TP rank 0
-- pp1_tp3.safetensors    # Pipeline stage 1, TP rank 3
-- pp0_tp0_dp1.pt         # With DP rank (for non-replicated optimizer state)
-```
+The single-process `save_local` path uses a flatter layout
+(`model/pp{stage}_tp{rank}.pt` under `checkpoint_dir`) and stores the
+driver's full `model.state_dict()` once in `pp0_tp0`. It is only used
+when no workers are attached.
 
 ---
 
-## Atomicity & Fault Tolerance
+## Atomicity and Fault Tolerance
 
-Checkpoints are saved atomically using a 3-phase commit protocol:
+`save_distributed` issues one `SaveCheckpointShard` gRPC per worker
+sequentially and writes the manifest to stable storage only if every
+worker succeeded. If any worker's save fails, the manifest is **not**
+written, and the on-disk shard files from the failed run remain as
+orphans for post-mortem inspection — the driver raises
+`CheckpointError` so callers can decide whether to retry or abandon.
 
-```
-Phase 1: PREPARE
-  Coordinator → All Workers: PrepareCheckpoint(checkpoint_id)
-  Workers → Coordinator: ready=True/False
-  
-  If any worker not ready → abort
+The `PrepareCheckpoint` / `FinalizeCheckpoint` gRPCs defined in
+`distensor/proto/services.proto` still exist as reserved extension
+points for a future 2-phase-commit variant, but the current save path
+does not invoke them. There is no multi-phase protocol on the critical
+path today.
 
-Phase 2: SAVE
-  Coordinator → All Workers: SaveCheckpointShard(checkpoint_id)
-  Workers:
-    1. Write to temp file: .tmp_{checkpoint_id}/shard.safetensors
-    2. Compute checksum
-    3. Report success + shard info
-  
-  If any worker fails → proceed to rollback
-
-Phase 3: FINALIZE
-  If all succeeded:
-    Coordinator → All Workers: FinalizeCheckpoint(commit=True)
-    Workers: rename .tmp_{id}/ → final path
-    Coordinator: write manifest.json
-  
-  If any failed:
-    Coordinator → All Workers: FinalizeCheckpoint(commit=False)
-    Workers: delete .tmp_{id}/
-```
-
-**Guarantees:**
-
-- No partial checkpoints (all-or-nothing)
-- Temp files cleaned on failure
-- Checksums verify data integrity
-- Resume from last complete checkpoint
+Retry logic sits one level down, inside `WorkerClient.save_checkpoint_shard`
+(see `distensor/comm/grpc_client.py`), which does bounded exponential
+backoff on transient gRPC failures before giving up and propagating the
+error to `save_distributed`.
 
 ---
 
 ## Compression
 
 ```python
-from distensor.checkpoint import CompressionType, CheckpointOptions
+from distensor.checkpoint import CompressionType
+from distensor.checkpoint.distributed import DistributedCheckpointer
+from distensor.checkpoint.storage import LocalStorage
 
-options = CheckpointOptions(
-    compression=CompressionType.LZ4,  # Fast compression
-    # Or: GZIP, ZSTD, NONE
+checkpointer = DistributedCheckpointer(
+    storage=LocalStorage("/checkpoints"),
+    compression=CompressionType.LZ4,  # or GZIP, ZSTD, NONE
 )
-manifest = save_checkpoint(model, optimizer, path, options=options)
 ```
 
 | Type | Ratio | Speed | Use Case |
@@ -345,43 +349,43 @@ manifest = save_checkpoint(model, optimizer, path, options=options)
 
 ---
 
-## Integration with Training
+## Integration With Training
+
+The clean pattern for distributed training is to register a callback
+that fires `trainer.save_checkpoint(path)` from the `on_train_end` or
+`on_epoch_end` hook — those hooks fire **before** `Trainer.run()`'s
+teardown block clears `_client_managers`, so the save still reaches the
+distributed path. Saving after `run()` returns will silently fall
+through to `save_local` and persist stale initial weights.
 
 ```python
-from distensor import DistributedModel, DistributedOptimizer
-from distensor.checkpoint import save_checkpoint, load_checkpoint
-from distensor.data import DataLoader
+from distensor.training import Trainer
+from distensor.training.hooks import TrainingCallback
 
-# Setup
-model = DistributedModel(base_model, parallel_config, stage_mapping)
-optimizer = DistributedOptimizer(torch.optim.Adam(model.parameters()), model)
-loader = DataLoader(source, global_batch_size=256, micro_batch_size=32)
 
-# Training loop with checkpointing
-for epoch in range(num_epochs):
-    for step, batch in enumerate(loader):
-        loss = model.forward_backward(batch)
-        optimizer.step()
-        
-        # Periodic checkpoint
-        if step % 1000 == 0:
-            save_checkpoint(
-                model=model,
-                optimizer=optimizer,
-                path=f"checkpoints/step_{step}",
-                data_loader=loader,
-                extra={"epoch": epoch, "loss": loss},
-            )
+class EpochCheckpoint(TrainingCallback):
+    """Save a distributed checkpoint at the end of every epoch."""
 
-# Resume from checkpoint
-extra = load_checkpoint(
-    model=model,
-    optimizer=optimizer,
-    path="checkpoints/step_5000",
-    data_loader=loader,
+    def __init__(self, path_template: str) -> None:
+        self._template = path_template
+
+    def on_epoch_end(self, trainer, state) -> None:
+        trainer.save_checkpoint(self._template.format(epoch=state.epoch))
+
+
+trainer = Trainer(
+    model=dist_model,
+    optimizer=dist_optimizer,
+    hub_endpoint="localhost:50051",
+    callbacks=[EpochCheckpoint("checkpoints/epoch_{epoch:04d}")],
 )
-print(f"Resuming from epoch {extra['epoch']}, loss {extra['loss']}")
+trainer.run(data_loader, epochs=10)
 ```
+
+If you need a manual one-shot save inside a signal handler (e.g. for
+preemption handling), call `trainer.save_checkpoint(path)` directly —
+that is also invoked mid-training while workers are still live, so the
+distributed path still applies.
 
 ---
 
@@ -391,11 +395,20 @@ print(f"Resuming from epoch {extra['epoch']}, loss {extra['loss']}")
 # Unit tests
 uv run python -m unittest discover -t . -s tests/checkpoint -p 'test_*.py' -v
 
-# Integration tests with sandbox
+# End-to-end numerical validation against a torch reference
 make sandbox-up
-SANDBOX_RUNNING=1 python -m unittest tests.sandbox.test_checkpoint_harness -v
+make sandbox-scenario SCENARIO=grad_correctness
 make sandbox-down
 ```
+
+The `grad_correctness` scenario
+([docs](../../docs/runbooks/advanced/gradient-correctness.rst)) runs one
+seeded distributed training step, drives `trainer.save_checkpoint` to
+trigger `save_distributed`, walks the resulting manifest via
+`sandbox.state_gather.reconstruct_state_dict`, and asserts the recovered
+weights match a single-process torch reference bitwise (to floating-point
+noise). It is the load-bearing check that the whole checkpoint save path
+is persisting real post-step state.
 
 ---
 
@@ -406,68 +419,40 @@ make sandbox-down
 ```python
 from distensor.checkpoint.storage import StorageBackend
 
+
 class RedisStorage(StorageBackend):
     """Store checkpoints in Redis for fast access."""
-    
+
     def __init__(self, host: str, port: int = 6379, prefix: str = "ckpt:"):
         import redis
         self._client = redis.Redis(host=host, port=port)
         self._prefix = prefix
-    
+
     def write(self, path: str, data: bytes) -> None:
         self._client.set(self._prefix + path, data)
-    
+
+    def write_atomic(self, path: str, data: bytes) -> None:
+        # Redis writes are already atomic at the key level.
+        self.write(path, data)
+
     def read(self, path: str) -> bytes:
         data = self._client.get(self._prefix + path)
         if data is None:
             raise FileNotFoundError(path)
         return data
-    
+
     def exists(self, path: str) -> bool:
         return self._client.exists(self._prefix + path) > 0
-    
+
     def delete(self, path: str) -> None:
         self._client.delete(self._prefix + path)
-    
+
     def list(self, prefix: str) -> list[str]:
         keys = self._client.keys(self._prefix + prefix + "*")
         return [k.decode().removeprefix(self._prefix) for k in keys]
-    
+
     def rename(self, src: str, dst: str) -> None:
         self._client.rename(self._prefix + src, self._prefix + dst)
-```
-
-### Custom Shard Format
-
-```python
-from distensor.checkpoint.manifest import ShardFileInfo
-
-class QuantizedShardFormat:
-    """Save shards with quantization."""
-    
-    @staticmethod
-    def save_shard(
-        state_dict: dict[str, torch.Tensor],
-        path: str,
-        quantize_to: str = "int8",
-    ) -> ShardFileInfo:
-        import bitsandbytes as bnb
-        
-        quantized = {}
-        for k, v in state_dict.items():
-            if v.dtype in (torch.float32, torch.float16, torch.bfloat16):
-                quantized[k] = bnb.nn.Int8Params(v)
-            else:
-                quantized[k] = v
-        
-        torch.save(quantized, path)
-        
-        return ShardFileInfo(
-            filename=Path(path).name,
-            size_bytes=Path(path).stat().st_size,
-            checksum=compute_checksum(path),
-            # ... other fields
-        )
 ```
 
 ---
@@ -480,7 +465,7 @@ All checkpoint errors raise `CheckpointError`:
 from distensor.core.exceptions import CheckpointError
 
 try:
-    load_checkpoint(model, optimizer, path)
+    trainer.save_checkpoint("checkpoints/step_1000")
 except CheckpointError as e:
     print(f"Checkpoint failed: {e.message}")
     print(f"Details: {e.details}")
@@ -496,6 +481,7 @@ Common errors:
 | `Key mismatch` | Model structure changed (with `strict=True`) |
 | `Worker unreachable` | Network/worker failure during distributed save |
 | `Storage access denied` | Missing credentials for S3/GCS |
+| `N shard(s) failed` | One or more workers failed `SaveCheckpointShard` |
 
 ---
 
@@ -505,8 +491,9 @@ Common errors:
 |-----------|------|----------------------|
 | Public API | `__init__.py` | `save_checkpoint()`, `load_checkpoint()` |
 | Manager | `manager.py` | `CheckpointManager`, `CheckpointOptions` |
-| Distributed | `distributed.py` | `DistributedCheckpointer`, `save_distributed()` |
+| Distributed | `distributed.py` | `DistributedCheckpointer`, `save_local`, `save_distributed` |
 | Storage | `storage.py` | `StorageBackend`, `LocalStorage`, `S3Storage`, `GCSStorage` |
 | Manifest | `manifest.py` | `CheckpointManifest`, `ShardFileInfo`, `TrainingState` |
 | Conversion | `conversion.py` | `convert_to_huggingface()`, `merge_shards()` |
-
+| Trainer entry point | `../training/trainer.py` | `Trainer.save_checkpoint`, `_save_distributed_checkpoint` |
+| Reconstruction helper | `../../sandbox/state_gather.py` | `reconstruct_state_dict()` |

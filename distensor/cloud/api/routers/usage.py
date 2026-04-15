@@ -1,7 +1,5 @@
 """Usage API router."""
 
-from __future__ import annotations
-
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -40,13 +38,13 @@ async def record_usage_event(
 @router.get("/run/{run_id}", response_model=UsageSummaryResponse)
 async def get_run_usage(
     run_id: str,
-    auth: RequireUser,
+    _auth: RequireUser,
     run_svc: RunSvc,
     accounting_svc: AccountingSvc,
 ) -> UsageSummaryResponse:
     """Get usage summary for a run."""
     # Verify run ownership
-    run = run_svc.get_run(run_id, auth.user_id)
+    run = run_svc.get_run(run_id, _auth.user_id)
     if not run:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -76,10 +74,10 @@ async def get_run_usage(
 
 @router.get("/provider", response_model=ProviderUsageResponse)
 async def get_provider_usage(
-    auth: RequireProvider,
+    _auth: RequireProvider,
     accounting_svc: AccountingSvc,
-    start: datetime | None = Query(default=None),
-    end: datetime | None = Query(default=None),
+    start: datetime | None = Query(default=None),  # noqa: B008
+    end: datetime | None = Query(default=None),  # noqa: B008
 ) -> ProviderUsageResponse:
     """Get usage summary for the current provider."""
     # Default to last 30 days
@@ -91,11 +89,11 @@ async def get_provider_usage(
         start = end - timedelta(days=30)
 
     period = DateRange(start=start, end=end)
-    usage = accounting_svc.get_provider_usage(auth.provider_id, period)
+    usage = accounting_svc.get_provider_usage(_auth.provider_id, period)
 
     if not usage:
         return ProviderUsageResponse(
-            provider_id=auth.provider_id,
+            provider_id=_auth.provider_id,
             total_duration_seconds=0.0,
             total_steps=0,
             total_bytes_transferred=0,
@@ -116,15 +114,15 @@ async def get_provider_usage(
 @router.get("/run/{run_id}/events")
 async def get_run_events(
     run_id: str,
-    auth: RequireUser,
+    _auth: RequireUser,
     run_svc: RunSvc,
     accounting_svc: AccountingSvc,
-    event_types: list[str] | None = Query(default=None),
+    event_types: list[str] | None = Query(default=None),  # noqa: B008
     limit: int = Query(default=100, ge=1, le=1000),
 ) -> dict:
     """Get usage events for a run."""
     # Verify run ownership
-    run = run_svc.get_run(run_id, auth.user_id)
+    run = run_svc.get_run(run_id, _auth.user_id)
     if not run:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -153,7 +151,7 @@ async def get_run_events(
 @router.post("/events/{event_id}/acknowledge")
 async def acknowledge_event(
     event_id: str,
-    auth: RequireUser,
+    _auth: RequireUser,
     accounting_svc: AccountingSvc,
 ) -> dict:
     """Acknowledge a usage event (trainer confirms usage)."""

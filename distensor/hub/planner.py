@@ -177,7 +177,9 @@ class PlannerResult:
         >>> from distensor.core.config import ParallelConfig
         >>> from distensor.hub import BatchRecommendation, PlacementMapping, PlannerResult
         >>> result = PlannerResult(
-        ...     parallel_config=ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1),
+        ...     parallel_config=ParallelConfig(
+        ...         data_parallel=2, tensor_parallel=1, pipeline_parallel=1
+        ...     ),
         ...     placement=PlacementMapping(node_order=["n1", "n2"]),
         ...     batch_recommendation=BatchRecommendation(
         ...         micro_batch_size=1,
@@ -301,10 +303,7 @@ def _estimate_memory_per_rank_gb(
     # Activation memory estimation (simplified)
     # Activations scale with batch_size * seq_len * hidden_size
     activation_bytes = (
-        micro_batch_size
-        * model_specs.sequence_length
-        * model_specs.hidden_size
-        * bytes_per_param
+        micro_batch_size * model_specs.sequence_length * model_specs.hidden_size * bytes_per_param
     )
 
     # PP stages hold activations for their layers only
@@ -658,8 +657,7 @@ def plan_parallelism(
     issues: list[str] = []
     if target_global_batch is not None and achieved_batch != target_global_batch:
         issues.append(
-            f"Target batch {target_global_batch} not exactly achievable. "
-            f"Closest: {achieved_batch}."
+            f"Target batch {target_global_batch} not exactly achievable. Closest: {achieved_batch}."
         )
 
     logger.info(

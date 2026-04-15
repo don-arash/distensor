@@ -26,9 +26,30 @@ class TestComputeServiceShardRouting(unittest.TestCase):
     """Ensure workers reject mismatched stage shards/commands."""
 
     def _serialize_module(self, module: nn.Module) -> bytes:
-        """Serialize a module as a state dict (weights_only-safe)."""
+        """Serialize a module via the real FX-graph path used in production.
+
+        Wraps ``module`` in a thin ``_StageModule`` whose ``forward()`` chains
+        children sequentially (matching the contract enforced by
+        ``StageCompiler`` in Step 1 of the rework), traces it with
+        ``trace_model``, and serializes via ``serialize_stage_as_fx``. This
+        deliberately exercises the new path so that this test doubles as
+        integration coverage of the FX serializer.
+        """
+        from distensor.graph.fx_serde import serialize_stage_as_fx
+        from distensor.graph.tracer import trace_model
+
+        class _StageModule(nn.Module):
+            def __init__(self, child: nn.Module) -> None:
+                super().__init__()
+                self.child = child
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                return self.child(x)
+
+        gm = trace_model(_StageModule(module))
+        payload = serialize_stage_as_fx(gm)
         buf = io.BytesIO()
-        torch.save({"state_dict": module.state_dict()}, buf)
+        torch.save(payload, buf)
         return buf.getvalue()
 
     def _serialize_tensor(self, tensor: torch.Tensor) -> bytes:
@@ -42,7 +63,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
         shards: dict[str, ModelShard] = {}
         svc = ComputeServiceImpl(node_id="n1", buffer=buffer, shards=shards, device="cpu")
 
-        mod0 = nn.Sequential(nn.Linear(4, 4))
+        mod0 = nn.Linear(4, 4)
         req0 = LoadShardRequest(
             job_id=JobId(uuid="job1"),
             stage_id=0,
@@ -58,7 +79,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
         resp0 = svc.LoadModelShard(req0, context=None)  # type: ignore[arg-type]
         self.assertTrue(resp0.success, resp0.error_message)
 
-        mod1 = nn.Sequential(nn.Linear(4, 4))
+        mod1 = nn.Linear(4, 4)
         req1 = LoadShardRequest(
             job_id=JobId(uuid="job1"),
             stage_id=1,
@@ -81,7 +102,7 @@ class TestComputeServiceShardRouting(unittest.TestCase):
         svc = ComputeServiceImpl(node_id="n1", buffer=buffer, shards=shards, device="cpu")
 
         # Load stage 0 shard.
-        mod0 = nn.Sequential(nn.Linear(4, 4))
+        mod0 = nn.Linear(4, 4)
         req0 = LoadShardRequest(
             job_id=JobId(uuid="job1"),
             stage_id=0,

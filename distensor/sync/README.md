@@ -893,7 +893,7 @@ print(coordinator.summary())
 
 ## See Also
 
-- [primitives/README.md](../primitives/README.md) - Low-level collective operations
-- [optim/README.md](../optim/README.md) - Distributed optimizer integration
-- [comm/README.md](../comm/README.md) - P2P communication layer
-- [training/README.md](../training/README.md) - Training loop orchestration
+- `distensor/primitives/` - Low-level collective operations
+- `distensor/optim/` - Distributed optimizer integration
+- `distensor/comm/` - P2P communication layer
+- `distensor/training/` - Training loop orchestration

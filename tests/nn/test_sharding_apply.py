@@ -4,7 +4,6 @@ from absl.testing import absltest
 from distensor.core.exceptions import ConfigurationError
 from distensor.nn.sharding.apply import (
     apply_tp_spec_to_state_dict,
-    shard_linear_module,
     shard_tensor_for_tp_rank,
 )
 from distensor.nn.sharding.spec import Replicate, Shard, ShardingSpec
@@ -25,29 +24,6 @@ class ShardTensorTest(absltest.TestCase):
         t = torch.arange(6).view(3, 2)
         with self.assertRaises(ConfigurationError):
             shard_tensor_for_tp_rank(t, shard_dim=0, tp_rank=0, tp_degree=4)
-
-
-class ShardLinearTest(absltest.TestCase):
-    def test_column_parallel(self) -> None:
-        lin = torch.nn.Linear(6, 4, bias=True)
-        torch.nn.init.eye_(lin.weight)
-        torch.nn.init.zeros_(lin.bias)
-        sharded = shard_linear_module(lin, shard_dim=0, tp_rank=1, tp_degree=2, param_name="w")
-        self.assertEqual(sharded.out_features, 2)
-        self.assertTrue(torch.equal(sharded.weight, lin.weight[2:4]))
-
-    def test_row_parallel_no_bias(self) -> None:
-        lin = torch.nn.Linear(6, 4, bias=False)
-        torch.nn.init.eye_(lin.weight)
-        sharded = shard_linear_module(lin, shard_dim=1, tp_rank=1, tp_degree=3, param_name="w")
-        self.assertEqual(sharded.in_features, 2)
-        self.assertEqual(sharded.out_features, 4)
-        self.assertTrue(torch.equal(sharded.weight, lin.weight[:, 2:4]))
-
-    def test_row_parallel_bias_raises(self) -> None:
-        lin = torch.nn.Linear(6, 4, bias=True)
-        with self.assertRaises(ConfigurationError):
-            shard_linear_module(lin, shard_dim=1, tp_rank=0, tp_degree=2, param_name="w")
 
 
 class ApplySpecTest(absltest.TestCase):

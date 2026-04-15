@@ -29,6 +29,15 @@ class NodeConfig:
         api_key: API key for authentication (or use DISTENSOR_API_KEY env).
         region: Geographic region for node placement.
         labels: Custom labels for node metadata.
+        advertise_host: Hostname/IP the worker registers with the hub. Use this
+            when the worker's local hostname is not reachable from the hub or
+            from peer workers (e.g. behind NAT, container bridges, port-mapped
+            into the host). Defaults to ``DISTENSOR_NODE_HOST`` / ``HOSTNAME``.
+        advertise_port: Compute-service port advertised to the hub. Use this
+            when the container's internal ``port`` is remapped to a different
+            external port (e.g. ``-p 50156:50052``). Defaults to ``port``.
+        advertise_p2p_port: P2P-service port advertised to the hub. Defaults
+            to ``p2p_port``.
     """
 
     hub_endpoint: str = "localhost:50051"
@@ -49,6 +58,9 @@ class NodeConfig:
     api_key: str | None = None
     region: str = "unknown"
     labels: dict[str, str] = field(default_factory=dict)
+    advertise_host: str | None = None
+    advertise_port: int | None = None
+    advertise_p2p_port: int | None = None
 
     @property
     def insecure(self) -> bool:
@@ -126,9 +138,11 @@ class ShardMetadata:
 class TPSyncConfig:
     """Configuration for tensor parallel synchronization on a node.
 
-    Configures TP AllReduce operations during forward/backward passes.
-    When enabled, the node will perform AllReduce at detected sync points
-    (after row-parallel layers) with its TP peer nodes.
+    Carries the P2P peer endpoints needed by the worker to construct a
+    ``TPSyncExecutor``. The actual sync points are baked into the FX graph
+    as ``tp_allreduce`` / ``tp_allgather`` call_function nodes by
+    ``StageCompiler.apply_tp_sharding`` and bound to the executor at runtime
+    by ``wire_tp_executor``.
 
     Attributes:
         enabled: Whether TP sync is enabled (True when tp_degree > 1).
@@ -136,9 +150,8 @@ class TPSyncConfig:
         tp_degree: Total number of workers in the TP group.
         dp_rank: Data parallel rank (for identifying TP group).
         pp_stage: Pipeline stage (for identifying TP group).
-        sync_point_patterns: Layer name patterns that require AllReduce
-            (e.g., ["layers.*.self_attn.o_proj", "layers.*.mlp.down_proj"]).
         peer_endpoints: Mapping of tp_rank to P2P endpoint for each peer.
+        peer_public_endpoints: Mapping of tp_rank to STUN-discovered public endpoint.
     """
 
     enabled: bool = False
@@ -146,8 +159,8 @@ class TPSyncConfig:
     tp_degree: int = 1
     dp_rank: int = 0
     pp_stage: int = 0
-    sync_point_patterns: list[str] = field(default_factory=list)
     peer_endpoints: dict[int, str] = field(default_factory=dict)
+    peer_public_endpoints: dict[int, str] = field(default_factory=dict)
 
 
 @dataclass

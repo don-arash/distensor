@@ -89,7 +89,6 @@ class TPSyncConfigTest(absltest.TestCase):
         self.assertEqual(config.tp_degree, 1)
         self.assertEqual(config.dp_rank, 0)
         self.assertEqual(config.pp_stage, 0)
-        self.assertEqual(config.sync_point_patterns, [])
         self.assertEqual(config.peer_endpoints, {})
 
     def test_config_with_values(self) -> None:
@@ -100,14 +99,12 @@ class TPSyncConfigTest(absltest.TestCase):
             tp_degree=4,
             dp_rank=0,
             pp_stage=2,
-            sync_point_patterns=["layers.*.o_proj", "layers.*.down_proj"],
             peer_endpoints={0: "worker_0:50053", 2: "worker_2:50053", 3: "worker_3:50053"},
         )
 
         self.assertTrue(config.enabled)
         self.assertEqual(config.tp_rank, 1)
         self.assertEqual(config.tp_degree, 4)
-        self.assertEqual(len(config.sync_point_patterns), 2)
         self.assertEqual(len(config.peer_endpoints), 3)  # 4 workers, 3 peers
 
 
@@ -210,12 +207,11 @@ class ModelShardTPSyncTest(absltest.TestCase):
             metadata=metadata,
             device="cpu",
             tp_executor=executor,
-            sync_point_patterns=["output_layer"],
         )
 
-        # Verify executor is set
+        # Verify executor is set (TP sync ops live in the FX graph now —
+        # no patterns are stored on the shard).
         self.assertIsNotNone(shard._tp_executor)
-        self.assertEqual(len(shard._sync_patterns), 1)
 
     def test_shard_forward_without_sync(self) -> None:
         """Test forward pass without TP sync configured."""
@@ -247,7 +243,6 @@ class ProtoConverterTest(absltest.TestCase):
             tp_degree=4,
             dp_rank=1,
             pp_stage=0,
-            sync_point_patterns=["layers.*.o_proj", "layers.*.down_proj"],
             peer_endpoints={0: "host0:50053", 1: "host1:50053", 3: "host3:50053"},
         )
 
@@ -263,7 +258,6 @@ class ProtoConverterTest(absltest.TestCase):
         self.assertEqual(restored.tp_degree, original.tp_degree)
         self.assertEqual(restored.dp_rank, original.dp_rank)
         self.assertEqual(restored.pp_stage, original.pp_stage)
-        self.assertEqual(restored.sync_point_patterns, original.sync_point_patterns)
         self.assertEqual(restored.peer_endpoints, original.peer_endpoints)
 
 

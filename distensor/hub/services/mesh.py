@@ -103,9 +103,7 @@ class MeshServiceImpl(MeshServiceServicer):
         # the worker would be re-registered without provider attribution.
         try:
             sig = inspect.signature(self._registry.register)
-            self._registry_accepts_provider_override = (
-                "provider_id_override" in sig.parameters
-            )
+            self._registry_accepts_provider_override = "provider_id_override" in sig.parameters
         except (TypeError, ValueError):
             self._registry_accepts_provider_override = False
 
@@ -272,6 +270,7 @@ class MeshServiceImpl(MeshServiceServicer):
             node_id=node.node_id,
             endpoint=node.endpoint,
             p2p_endpoint=node.p2p_endpoint,
+            public_endpoint=node.public_endpoint,
             gpu_type=node.gpu_type or "unknown",
             gpu_memory_gb=float(node.gpu_memory_gb or 0.0),
             compute_backend=node.compute_backend or "cpu",
@@ -681,6 +680,7 @@ class MeshServiceImpl(MeshServiceServicer):
                     node_id=node.node_id,
                     endpoint=node.endpoint,
                     p2p_endpoint=node.p2p_endpoint,
+                    public_endpoint=node.public_endpoint,
                     gpu_type=node.gpu_type,
                     gpu_memory_gb=float(node.gpu_memory_gb),
                     compute_backend=node.compute_backend,
@@ -692,9 +692,7 @@ class MeshServiceImpl(MeshServiceServicer):
                 )
             )
 
-        logger.info(
-            f"RequestAllocation: allocated {len(workers)} workers for run {request.run_id}"
-        )
+        logger.info(f"RequestAllocation: allocated {len(workers)} workers for run {request.run_id}")
 
         return RequestAllocationResponse(
             version=make_version_header(),

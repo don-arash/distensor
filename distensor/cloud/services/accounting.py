@@ -215,9 +215,7 @@ class AccountingService:
             >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
             >>> Session = sessionmaker(bind=engine)
             >>> service = AccountingService(Session())
-            >>> acknowledged = service.acknowledge_event(
-            ...     "6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d"
-            ... )
+            >>> acknowledged = service.acknowledge_event("6f1f8b2e-9b3d-4c19-9b4d-5a1f2a3b4c5d")
         """
         try:
             event_uuid = uuid.UUID(event_id)

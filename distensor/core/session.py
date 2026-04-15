@@ -63,8 +63,8 @@ def init(
     """Initialize the global disTensor session.
 
     Args:
-        mode: Execution mode (local, local_distributed, local_workers, sandbox, production)
-        api_key: API key for cloud modes (sandbox, production)
+        mode: Execution mode (local, local_distributed, local_workers, sandbox, cloud)
+        api_key: API key for cloud modes (sandbox, cloud)
         seed: Random seed for reproducibility
 
     Returns:

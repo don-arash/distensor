@@ -262,9 +262,15 @@ class TelemetryService:
             List of log entries.
 
         Example:
-            >>> from distensor.cloud.services.telemetry import LogEntry, TelemetryService, TimeWindow
+            >>> from distensor.cloud.services.telemetry import (
+            ...     LogEntry,
+            ...     TelemetryService,
+            ...     TimeWindow,
+            ... )
             >>> service = TelemetryService()
-            >>> service.ingest_logs("run-1", [LogEntry(level="INFO", message="hello", timestamp=1.0)])
+            >>> service.ingest_logs(
+            ...     "run-1", [LogEntry(level="INFO", message="hello", timestamp=1.0)]
+            ... )
             1
             >>> logs = service.query_logs("run-1", TimeWindow(start=0.0, end=2.0))
         """
@@ -378,5 +384,5 @@ class TelemetryService:
             "total_runs_with_metrics": len(self._metrics),
             "total_runs_with_logs": len(self._logs),
             "total_metrics": sum(len(m) for m in self._metrics.values()),
-            "total_logs": sum(len(l) for l in self._logs.values()),
+            "total_logs": sum(len(v) for v in self._logs.values()),
         }

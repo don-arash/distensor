@@ -53,6 +53,12 @@ message ShardLocation {
   string checksum = 4;
   int32 stage_id = 5;
   int32 dp_rank = 6;
+  // Tensor-parallel rank of the worker that wrote this shard. Added so
+  // consumers can distinguish TP slices without cross-referencing the
+  // topology by worker_id. Defaults to 0 for backwards compatibility
+  // with the legacy proto (zero is both the wire default and the
+  // correct value for tp_degree=1 runs).
+  int32 tp_rank = 7;
 }
 
 // Request to load a checkpoint
