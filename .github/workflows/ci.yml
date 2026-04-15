@@ -2,10 +2,11 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [main, develop]
+  workflow_dispatch:
 
 env:
   PYTHON_VERSION: '3.11'
