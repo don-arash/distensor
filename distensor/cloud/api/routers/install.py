@@ -37,6 +37,7 @@ PLIST_PATH = _ASSETS / "com.distensor.server.plist"
 UNINSTALL_PATH = _ASSETS / "uninstall.sh"
 INSTALL_PAGE_PATH = _ASSETS / "install.html"
 INSTALL_SDK_PATH = _ASSETS / "install-sdk.html"
+HUB_CA_PATH = _ASSETS / "hub-ca.pem"
 
 WHEELS_DIR = _ASSETS / "wheels"
 PACKAGES = ["distensor", "distensor-server", "distensor-tui"]
@@ -208,3 +209,26 @@ async def download_wheel(filename: str) -> Response:
     if path.resolve().parent != WHEELS_DIR.resolve():
         return Response(content="Not found", status_code=404)
     return FileResponse(path, media_type="application/zip", filename=filename)
+
+
+@router.get("/hub-ca.pem")
+async def hub_ca_pem() -> Response:
+    """Serve the development hub's TLS certificate (public half).
+
+    Providers fetch this at install / build time and pass it to the worker
+    via ``--tls-ca`` so the worker can verify the hub's self-signed cert
+    when connecting through the Railway TCP proxy. The corresponding
+    private key is stored as a secret on the hub deployment and never
+    leaves the server.
+
+    Returns 404 when no cert is bundled with this deployment, so callers
+    can downgrade gracefully (or fail loudly) instead of installing a
+    truncated/empty file.
+    """
+    if not HUB_CA_PATH.is_file():
+        return Response(content="hub-ca.pem not bundled with this deployment", status_code=404)
+    return FileResponse(
+        HUB_CA_PATH,
+        media_type="application/x-pem-file",
+        filename="hub-ca.pem",
+    )

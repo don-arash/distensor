@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 
 import distensor as ds
-from distensor.comm.grpc_client import ClientConfig, ClientManager
+from distensor.comm.grpc_client import ClientConfig, ClientManager, client_config_for_hub
 from distensor.data import DataLoader, SyntheticSource
 from distensor.hub.planner import ModelSpecs, PlannerResult, format_planner_result, plan_parallelism
 from distensor.nn import DistributedModel
@@ -141,8 +141,7 @@ def write_sync_events_trace(
     try:
         from distensor.proto import ListNodesRequest, Timestamp
 
-        hub_config = ClientConfig(endpoint=hub_endpoint, insecure=True)
-        hub_manager = ClientManager(config=hub_config)
+        hub_manager = ClientManager(config=client_config_for_hub(hub_endpoint))
 
         try:
             list_resp = hub_manager.mesh.list_nodes(ListNodesRequest())
@@ -500,8 +499,7 @@ class SandboxOrchestrator:
         # Query hub for registered workers
         from distensor.hub.config import NodeInfo
 
-        config = ClientConfig(endpoint=self.hub_endpoint, insecure=True)
-        manager = ClientManager(config=config)
+        manager = ClientManager(config=client_config_for_hub(self.hub_endpoint))
 
         try:
             from distensor.proto import ListNodesRequest

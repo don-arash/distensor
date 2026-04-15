@@ -1,13 +1,20 @@
 x-tui-provider: &tui-provider
+  # Build context is the repo root so we can COPY the freshly-built wheels
+  # (dist/, distributions/server/dist/, distributions/tui/dist/) and the
+  # dev hub TLS cert (secrets/hub/hub.crt) into the image. Run
+  # `uv build --wheel` in each of those source dirs and
+  # `scripts/gen_dev_hub_cert.sh` once before building.
   build:
-    context: .
-    dockerfile: Dockerfile
+    context: ../..
+    dockerfile: sandbox/tui_providers/Dockerfile
   image: distensor-tui-provider:local
   environment:
     DISTENSOR_HUB_ENDPOINT: yamabiko.proxy.rlwy.net:33131
     DISTENSOR_DEVICE: cpu
     DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_p_local_smoke}
     DISTENSOR_STATUS_PORT: "50054"
+    DISTENSOR_HUB_TLS: "1"
+    DISTENSOR_HUB_TLS_CA: /etc/distensor/hub-ca.pem
   volumes:
     - tui_trainer_ckpt:/tmp/ckpt
   tty: true
@@ -25,6 +32,8 @@ services:
       DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_p_local_smoke}
       DISTENSOR_STATUS_PORT: "50054"
       DISTENSOR_NODE_ID: tui-provider-a
+      DISTENSOR_HUB_TLS: "1"
+      DISTENSOR_HUB_TLS_CA: /etc/distensor/hub-ca.pem
     ports:
       - "50154:50054"
 
@@ -38,6 +47,8 @@ services:
       DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_p_local_smoke}
       DISTENSOR_STATUS_PORT: "50054"
       DISTENSOR_NODE_ID: tui-provider-b
+      DISTENSOR_HUB_TLS: "1"
+      DISTENSOR_HUB_TLS_CA: /etc/distensor/hub-ca.pem
     ports:
       - "50155:50054"
 
@@ -56,6 +67,13 @@ services:
       DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-dt_u_local_smoke}
       DISTENSOR_CHECKPOINT_DIR: /tmp/ckpt
       PYTHONPATH: /app
+      # The Railway hub now terminates TLS, so every hub-client built by
+      # the trainer (Trainer._get_hub_manager, ds.query_mesh,
+      # SandboxOrchestrator.write_sync_events_trace) needs to know to
+      # speak TLS and which CA to trust. client_config_for_hub() reads
+      # these env vars at every callsite.
+      DISTENSOR_HUB_TLS: "1"
+      DISTENSOR_HUB_TLS_CA: /etc/distensor/hub-ca.pem
     working_dir: /app
     # Mount the host repo on top of the image's baked-in copies so local
     # edits to distensor/ + sandbox/ are picked up without rebuilding the
@@ -63,6 +81,7 @@ services:
     volumes:
       - ../../distensor:/app/distensor:ro
       - ../../sandbox:/app/sandbox:ro
+      - ../../secrets/hub/hub.crt:/etc/distensor/hub-ca.pem:ro
       - tui_trainer_ckpt:/tmp/ckpt
     command: ["sh", "-c", "mkdir -p /tmp/ckpt && tail -f /dev/null"]
     tty: true

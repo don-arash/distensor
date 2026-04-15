@@ -34,6 +34,14 @@ dist/
 build/
 *.tar.gz
 *.whl
+# But keep the locally-built distensor wheels reachable for the
+# sandbox/tui_providers Dockerfile, which installs from local files
+# instead of the published cloud index. Each build that needs them
+# re-runs `uv build --wheel` to refresh them; other builds ignore
+# them via the rules above.
+!dist/distensor-*.whl
+!distributions/server/dist/distensor_server-*.whl
+!distributions/tui/dist/distensor_tui-*.whl
 
 # Git / IDE
 .git/

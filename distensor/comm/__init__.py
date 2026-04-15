@@ -44,6 +44,7 @@ from distensor.comm.grpc_client import (
     SyncClient,
     TrainingClient,
     WorkerClient,
+    client_config_for_hub,
 )
 from distensor.comm.messages import (
     DISTENSOR_VERSION,
@@ -127,6 +128,7 @@ __all__ = [
     "Transport",
     "WorkerClient",
     "calculate_backoff",
+    "client_config_for_hub",
     "create_channel_credentials",
     "create_insecure_channel",
     "create_secure_channel",

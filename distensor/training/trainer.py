@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from distensor.comm import ClientConfig, ClientManager
+from distensor.comm import ClientConfig, ClientManager, client_config_for_hub
 from distensor.core.exceptions import ConfigurationError, TrainingError
 from distensor.data import BatchSplitter
 from distensor.hub.registry.topology import format_dp_replicas, format_topology_assignment
@@ -271,17 +271,16 @@ class Trainer:
         return self._execution_plan
 
     def _get_hub_manager(self) -> ClientManager:
-        """Get a ClientManager connected to the hub."""
+        """Get a ClientManager connected to the hub.
+
+        TLS is enabled automatically when ``DISTENSOR_HUB_TLS=1`` (or
+        ``DISTENSOR_HUB_TLS_CA`` is set) in the environment, so the
+        trainer matches the worker side without callers having to
+        pass any extra config.
+        """
         if self._hub_endpoint is None:
             raise ConfigurationError("hub_endpoint is required for hub operations", {})
-        return ClientManager(
-            ClientConfig(
-                endpoint=self._hub_endpoint,
-                timeout_seconds=30.0,
-                max_retries=3,
-                insecure=True,
-            )
-        )
+        return ClientManager(client_config_for_hub(self._hub_endpoint))
 
     @contextmanager
     def _managed_hub(self) -> Iterator[ClientManager]:
