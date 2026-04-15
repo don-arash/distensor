@@ -64,7 +64,21 @@ function ProfileCard() {
           <img
             src={profile?.avatar_url ?? identity?.avatar_url}
             alt=""
-            style={{ width: 48, height: 48, borderRadius: "50%" }}
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+            style={{
+              width: 48,
+              height: 48,
+              minWidth: 48,
+              minHeight: 48,
+              flexShrink: 0,
+              display: "block",
+              objectFit: "cover",
+              borderRadius: "50%",
+              background: "var(--surface-raised)",
+            }}
           />
         )}
         <div>
