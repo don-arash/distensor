@@ -68,9 +68,10 @@ Step 3 — Start the provider
 Point the provider at the hub.  When auth is disabled on the hub, pass any
 ``dt_p_`` prefixed key.
 
+**Local Docker hub** (``make sandbox-cloud-up``):
+
 .. code-block:: bash
 
-   # Hub endpoint: localhost:50051 for local Docker, or the Railway gRPC host
    DISTENSOR_API_KEY=dt_p_test \
      distensor-server run \
        --hub localhost:50051 \
@@ -78,10 +79,40 @@ Point the provider at the hub.  When auth is disabled on the hub, pass any
        --node-id test-provider-1 \
        --status-port 50054
 
+**Remote hub fronted by a Railway TCP proxy** (the typical hosted
+deployment).  Use the ``*.proxy.rlwy.net:<port>`` endpoint surfaced by
+``railway domain`` on the hub service, and pass ``--tls`` plus
+``--tls-ca`` pointing at the hub's CA certificate (download from
+``$CLOUD/install/hub-ca.pem`` for development hubs, or use your own
+private-CA bundle in production).
+
+.. code-block:: bash
+
+   curl -fsSL $CLOUD/install/hub-ca.pem -o /etc/distensor/hub-ca.pem
+
+   DISTENSOR_API_KEY=dt_p_test \
+     distensor-server run \
+       --hub yamabiko.proxy.rlwy.net:33131 \
+       --tls \
+       --tls-ca /etc/distensor/hub-ca.pem \
+       --device cpu \
+       --node-id test-provider-1 \
+       --status-port 50054
+
+The same flags are available as environment variables
+(``DISTENSOR_HUB_TLS=1``, ``DISTENSOR_HUB_TLS_CA=/etc/distensor/hub-ca.pem``)
+for containerized deployments where the supervisor is launched without
+an explicit command line.
+
 You should see::
 
    ✓ Registered successfully: test-provider-1 @ test-provider-1:50052
+     Hub connection established (TLS, with API key)
      Status: idle, ready for work
+
+If the worker logs ``Hub connection established (insecure, with API key)``
+against a remote hub, the ``--tls`` flag did not take effect — re-check
+the env vars or the CLI invocation.
 
 Verify the status endpoint:
 
@@ -92,18 +123,40 @@ Verify the status endpoint:
 Step 4 — Connect the trainer to the cloud
 ------------------------------------------
 
-In the trainer venv (step 1), start Python and query the mesh:
+In the trainer venv (step 1), start Python and query the mesh.  The
+trainer-side hub channel honors the same ``DISTENSOR_HUB_TLS`` /
+``DISTENSOR_HUB_TLS_CA`` env vars as the worker, via
+``distensor.comm.client_config_for_hub``, so the only difference between
+local-Docker and remote-TLS is which env vars are set.
+
+**Local Docker hub:**
 
 .. code-block:: python
 
+   import os
    import distensor as ds
 
    ds.reset()
-
-   # For local Docker hub:
-   import os
    os.environ["DISTENSOR_HUB_ENDPOINT"] = "localhost:50051"
+   ds.init(mode="cloud", api_key="dt_u_test")
 
+   mesh = ds.query_mesh()
+   print(f"Available workers: {mesh.available_workers}")
+   print(f"GPU breakdown: {mesh.gpu_breakdown}")
+
+   ds.reset()
+
+**Remote hub fronted by a Railway TCP proxy:**
+
+.. code-block:: python
+
+   import os
+   import distensor as ds
+
+   ds.reset()
+   os.environ["DISTENSOR_HUB_ENDPOINT"] = "yamabiko.proxy.rlwy.net:33131"
+   os.environ["DISTENSOR_HUB_TLS"] = "1"
+   os.environ["DISTENSOR_HUB_TLS_CA"] = "/etc/distensor/hub-ca.pem"
    ds.init(mode="cloud", api_key="dt_u_test")
 
    mesh = ds.query_mesh()

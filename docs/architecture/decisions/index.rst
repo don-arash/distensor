@@ -33,6 +33,12 @@ two pages — longer ADRs rot faster.
    0005-immutable-execution-plans
 
 .. toctree::
+   :maxdepth: 1
+   :caption: Proposed
+
+   0006-hub-to-worker-reverse-tunnel
+
+.. toctree::
    :hidden:
 
    template
