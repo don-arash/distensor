@@ -113,16 +113,25 @@ def write_sync_events_trace(
     limit: int = 5000,
     since: float | None = None,
 ) -> None:
-    """Fetch sync events from the hub and write a consolidated trace file.
+    """Fetch sync events directly from each worker and write a trace file.
 
-    Queries the hub's SyncService for aggregated sync events from all workers,
-    then writes a JSON trace file with events and a summary.
+    Lists registered workers from the hub, then opens a direct gRPC channel
+    to each worker and aggregates ``WorkerService.GetSyncEvents`` responses
+    locally. This avoids the hub-side fan-out path
+    (``SyncService.GetSyncEvents``), which is unreliable when workers are
+    not directly reachable from the hub (NAT, container bridge, etc.) but
+    are reachable from the trainer process — the common case for any
+    deployment where the hub is hosted remotely while workers run on
+    private infrastructure.
+
+    Each worker is queried with its own try/except so a single unreachable
+    worker degrades gracefully into a warning rather than killing the trace.
 
     Args:
         hub_endpoint: Hub gRPC endpoint (e.g., "coordinator:50051").
         checkpoint_dir: Base directory for checkpoints.
         scenario_name: Name of the scenario for subdirectory.
-        limit: Maximum number of events to fetch.
+        limit: Maximum number of events per worker to fetch.
         since: Only fetch events after this Unix timestamp (filters stale events).
     """
     logger.info("=" * 50)
@@ -130,18 +139,60 @@ def write_sync_events_trace(
     logger.info("=" * 50)
 
     try:
-        from distensor.proto import Timestamp
+        from distensor.proto import ListNodesRequest, Timestamp
 
-        config = ClientConfig(endpoint=hub_endpoint, insecure=True)
-        manager = ClientManager(config=config)
+        hub_config = ClientConfig(endpoint=hub_endpoint, insecure=True)
+        hub_manager = ClientManager(config=hub_config)
 
-        request = GetSyncEventsRequest(limit=limit)
-        if since is not None:
-            request.since.CopyFrom(Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9)))
-        response = manager.sync.get_sync_events(request)
-        events = list(response.events)
+        try:
+            list_resp = hub_manager.mesh.list_nodes(ListNodesRequest())
+            worker_nodes = list(list_resp.nodes)
+        finally:
+            hub_manager.close()
 
-        manager.close()
+        if not worker_nodes:
+            logger.info("[TRACE] Hub reports no registered workers — nothing to trace")
+            return
+
+        logger.info("[TRACE] Querying %d worker(s) directly for sync events", len(worker_nodes))
+
+        events: list[Any] = []
+        unreachable: list[str] = []
+
+        for node in worker_nodes:
+            worker_endpoint = node.endpoint
+            if not worker_endpoint:
+                logger.warning("[TRACE] Worker %s has no endpoint — skipping", node.node_id)
+                continue
+
+            request = GetSyncEventsRequest(limit=limit)
+            if since is not None:
+                request.since.CopyFrom(Timestamp(seconds=int(since), nanos=int((since % 1) * 1e9)))
+
+            worker_config = ClientConfig(endpoint=worker_endpoint, insecure=True)
+            worker_manager = ClientManager(config=worker_config)
+            try:
+                worker_resp = worker_manager.worker.get_sync_events(request)
+                worker_events = list(worker_resp.events)
+                events.extend(worker_events)
+                logger.info("[TRACE] %s: %d events", node.node_id, len(worker_events))
+            except Exception as worker_err:
+                unreachable.append(node.node_id)
+                logger.warning(
+                    "[TRACE] Failed to fetch sync events from %s (%s): %s",
+                    node.node_id,
+                    worker_endpoint,
+                    worker_err,
+                )
+            finally:
+                worker_manager.close()
+
+        if unreachable:
+            logger.warning(
+                "[TRACE] %d worker(s) unreachable: %s",
+                len(unreachable),
+                ", ".join(unreachable),
+            )
 
         if not events:
             logger.info("[TRACE] No sync events recorded")

@@ -55,6 +55,27 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Path to a custom CA bundle (PEM) for verifying the hub. Implies --tls.",
     )
+    run_p.add_argument(
+        "--advertise-host",
+        type=str,
+        default=None,
+        help="Hostname/IP to advertise to the hub. Use when the local hostname "
+        "is not reachable from the hub or peer workers (NAT, container bridge, "
+        "port-mapped). Falls back to DISTENSOR_NODE_HOST/HOSTNAME.",
+    )
+    run_p.add_argument(
+        "--advertise-port",
+        type=int,
+        default=None,
+        help="External compute port to advertise (use when the container's "
+        "internal compute port is remapped). Defaults to the bound port.",
+    )
+    run_p.add_argument(
+        "--advertise-p2p-port",
+        type=int,
+        default=None,
+        help="External P2P port to advertise. Defaults to the bound P2P port.",
+    )
 
     # --- setup ---
     setup_p = sub.add_parser("setup", help="Store provider API key")
@@ -127,6 +148,9 @@ def _cmd_run(args: argparse.Namespace) -> None:
         config_file=args.config,
         tls=args.tls,
         tls_ca=args.tls_ca,
+        advertise_host=args.advertise_host,
+        advertise_port=args.advertise_port,
+        advertise_p2p_port=args.advertise_p2p_port,
     )
 
     # Resolve credentials — refuse to start without one
@@ -156,6 +180,9 @@ def _cmd_run(args: argparse.Namespace) -> None:
         p2p_port=config.p2p_port,
         api_key=api_key,
         tls_config=tls_config,
+        advertise_host=config.advertise_host,
+        advertise_port=config.advertise_port,
+        advertise_p2p_port=config.advertise_p2p_port,
     )
 
     log_capture = LogCapture(config.log_file)

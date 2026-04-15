@@ -49,11 +49,39 @@ def _build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("DISTENSOR_HUB_TLS_CA"),
         help="Path to a custom CA bundle (PEM) for verifying the hub. Implies --tls.",
     )
+    parser.add_argument(
+        "--advertise-host",
+        type=str,
+        default=os.environ.get("DISTENSOR_ADVERTISE_HOST"),
+        help="Hostname/IP to advertise to the hub. Use when the local hostname "
+        "is not reachable from the hub or peer workers (NAT, container bridge, "
+        "port-mapped). Defaults to DISTENSOR_NODE_HOST/HOSTNAME.",
+    )
+    parser.add_argument(
+        "--advertise-port",
+        type=int,
+        default=_env_int("DISTENSOR_ADVERTISE_PORT"),
+        help="External compute port to advertise (use when --port is remapped "
+        "by the container runtime). Defaults to --port.",
+    )
+    parser.add_argument(
+        "--advertise-p2p-port",
+        type=int,
+        default=_env_int("DISTENSOR_ADVERTISE_P2P_PORT"),
+        help="External P2P port to advertise. Defaults to --p2p-port.",
+    )
     return parser
 
 
 def _env_truthy(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str) -> int | None:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return None
+    return int(raw)
 
 
 def _build_tls_config(args: argparse.Namespace) -> TLSConfig | None:
@@ -105,6 +133,9 @@ def main() -> None:
         gpu_memory_gb=gpu_memory_gb,
         api_key=args.api_key,
         tls_config=_build_tls_config(args),
+        advertise_host=args.advertise_host,
+        advertise_port=args.advertise_port,
+        advertise_p2p_port=args.advertise_p2p_port,
     )
 
     node = Node(config)
