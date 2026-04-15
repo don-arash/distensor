@@ -7,6 +7,7 @@
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
 .PHONY: sandbox-cloud-up sandbox-cloud-down sandbox-cloud-logs sandbox-cloud-scenario sandbox-cloud-migrate sandbox-cloud-seed sandbox-console
+.PHONY: tui-providers-build tui-providers-up tui-providers-down tui-providers-logs tui-providers-train tui-providers-cert
 .PHONY: bump-patch bump-minor bump-major bump-pre changelog hooks-install
 
 .DEFAULT_GOAL := help
@@ -90,6 +91,14 @@ help:
 	printf "$$TARGET" "sandbox-cloud-migrate"  "Run alembic upgrade head against the sandbox DB"; \
 	printf "$$TARGET" "sandbox-cloud-seed"     "Seed dev trainer + provider accounts and print their API keys"; \
 	printf "$$TARGET" "sandbox-console"        "Run the console pointed at the sandbox cloud API"; \
+	printf '\n'; \
+	\
+	printf "$$SECTION" "TUI providers — live cloud mesh test" "Two real distensor-server containers + trainer sidecar against the Railway dev hub over TLS."; \
+	printf "$$TARGET" "tui-providers-build" "Build distensor wheels + dev hub TLS cert + provider image"; \
+	printf "$$TARGET" "tui-providers-up"    "Bring up the two providers + trainer sidecar"; \
+	printf "$$TARGET" "tui-providers-train" "Run training scenario from the trainer sidecar  (SCENARIO=...)"; \
+	printf "$$TARGET" "tui-providers-logs"  "Tail logs from all TUI provider containers"; \
+	printf "$$TARGET" "tui-providers-down"  "Tear down providers + trainer + volumes"; \
 	printf '\n'; \
 	\
 	printf "$$SECTION" "Node App (provider surface)" "Supervisor + TUI for compute providers.  macOS-first, cross-platform by design."; \
@@ -341,6 +350,65 @@ sandbox-cloud-seed:
 # keys from `make sandbox-cloud-seed`.
 sandbox-console: console-install
 	cd ui && VITE_API_TARGET=http://localhost:8000 pnpm --filter console dev
+
+# ============================================================================
+# TUI providers — two real distensor-server containers pointed at the
+# Railway development hub via the TCP proxy, used to validate live cloud
+# mesh registration, training, and TLS end-to-end.
+#
+# Workflow:
+#   make tui-providers-build   # build wheels + cert (if missing) + image
+#   make tui-providers-up      # start providers + trainer sidecar
+#   make tui-providers-train   # run dp_only against the Railway hub
+#   make tui-providers-logs    # tail container logs
+#   make tui-providers-down    # stop and clean up
+# ============================================================================
+
+TUI_PROVIDERS_COMPOSE = docker compose -f sandbox/tui_providers/docker-compose.yml
+TUI_PROVIDERS_CERT = secrets/hub/hub.crt
+
+tui-providers-cert:
+	@if [ ! -f $(TUI_PROVIDERS_CERT) ]; then \
+		echo "Generating dev hub TLS cert..."; \
+		bash scripts/gen_dev_hub_cert.sh; \
+	else \
+		echo "Dev hub TLS cert already present at $(TUI_PROVIDERS_CERT) — skipping."; \
+		echo "Run 'rm -rf secrets/hub && make tui-providers-cert' to regenerate."; \
+	fi
+
+tui-providers-build: tui-providers-cert
+	@echo "Building distensor wheels (so the providers install our local code)..."
+	uv build --wheel
+	uv build --wheel --directory distributions/server
+	uv build --wheel --directory distributions/tui
+	@echo "Building TUI provider image..."
+	$(TUI_PROVIDERS_COMPOSE) build
+
+tui-providers-up: tui-providers-build
+	$(TUI_PROVIDERS_COMPOSE) up -d
+	@echo ""
+	@echo "TUI providers are up against yamabiko.proxy.rlwy.net:33131 (Railway dev hub, TLS)."
+	@echo "  TUI A status: http://localhost:50154/status"
+	@echo "  TUI B status: http://localhost:50155/status"
+	@echo ""
+	@echo "Drive each TUI in its own terminal:"
+	@echo "  docker exec -it distensor_tui_provider_a distensor"
+	@echo "  docker exec -it distensor_tui_provider_b distensor"
+	@echo ""
+	@echo "Run a training scenario from the trainer sidecar:"
+	@echo "  make tui-providers-train"
+
+tui-providers-down:
+	$(TUI_PROVIDERS_COMPOSE) down -v --remove-orphans
+
+tui-providers-logs:
+	$(TUI_PROVIDERS_COMPOSE) logs -f
+
+tui-providers-train:
+	$(TUI_PROVIDERS_COMPOSE) exec trainer python -m sandbox.runner \
+		--scenario $(SCENARIO) \
+		--hub yamabiko.proxy.rlwy.net:33131 \
+		--checkpoint-dir /tmp/ckpt
 
 # ============================================================================
 # Versioning (commitizen)

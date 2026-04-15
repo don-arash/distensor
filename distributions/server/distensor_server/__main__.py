@@ -42,6 +42,40 @@ def main(argv: list[str] | None = None) -> None:
     run_p.add_argument("--status-port", type=int, help="Status HTTP port")
     run_p.add_argument("--log-file", type=str, help="Log file path")
     run_p.add_argument("--config", type=str, help="Config file path")
+    run_p.add_argument(
+        "--tls",
+        action="store_true",
+        default=None,
+        help="Connect to the hub over TLS using the system trust store "
+        "(required for HTTPS-fronted hubs like Railway).",
+    )
+    run_p.add_argument(
+        "--tls-ca",
+        type=str,
+        default=None,
+        help="Path to a custom CA bundle (PEM) for verifying the hub. Implies --tls.",
+    )
+    run_p.add_argument(
+        "--advertise-host",
+        type=str,
+        default=None,
+        help="Hostname/IP to advertise to the hub. Use when the local hostname "
+        "is not reachable from the hub or peer workers (NAT, container bridge, "
+        "port-mapped). Falls back to DISTENSOR_NODE_HOST/HOSTNAME.",
+    )
+    run_p.add_argument(
+        "--advertise-port",
+        type=int,
+        default=None,
+        help="External compute port to advertise (use when the container's "
+        "internal compute port is remapped). Defaults to the bound port.",
+    )
+    run_p.add_argument(
+        "--advertise-p2p-port",
+        type=int,
+        default=None,
+        help="External P2P port to advertise. Defaults to the bound P2P port.",
+    )
 
     # --- setup ---
     setup_p = sub.add_parser("setup", help="Store provider API key")
@@ -95,6 +129,9 @@ def _cmd_run(args: argparse.Namespace) -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
 
+    from pathlib import Path
+
+    from distensor.comm import TLSConfig
     from distensor.node.config import NodeConfig
 
     from distensor_server.config import ServerConfig
@@ -109,6 +146,11 @@ def _cmd_run(args: argparse.Namespace) -> None:
         status_port=args.status_port,
         log_file=args.log_file,
         config_file=args.config,
+        tls=args.tls,
+        tls_ca=args.tls_ca,
+        advertise_host=args.advertise_host,
+        advertise_port=args.advertise_port,
+        advertise_p2p_port=args.advertise_p2p_port,
     )
 
     # Resolve credentials — refuse to start without one
@@ -124,6 +166,12 @@ def _cmd_run(args: argparse.Namespace) -> None:
         )
         sys.exit(1)
 
+    tls_config: TLSConfig | None = None
+    if config.tls or config.tls_ca:
+        tls_config = TLSConfig(
+            root_certs_path=Path(config.tls_ca) if config.tls_ca else None,
+        )
+
     node_config = NodeConfig(
         hub_endpoint=config.hub_endpoint,
         device=config.device,
@@ -131,6 +179,10 @@ def _cmd_run(args: argparse.Namespace) -> None:
         port=config.node_port,
         p2p_port=config.p2p_port,
         api_key=api_key,
+        tls_config=tls_config,
+        advertise_host=config.advertise_host,
+        advertise_port=config.advertise_port,
+        advertise_p2p_port=config.advertise_p2p_port,
     )
 
     log_capture = LogCapture(config.log_file)

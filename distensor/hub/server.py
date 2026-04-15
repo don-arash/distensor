@@ -670,11 +670,41 @@ def main() -> None:
         default=None,
         help="Redis URL for HybridNodeRegistry (or set REDIS_URL env var)",
     )
+    parser.add_argument(
+        "--tls-cert",
+        type=str,
+        default=None,
+        help="Path to PEM certificate for TLS termination on the gRPC port. "
+        "When set together with --tls-key the hub binds add_secure_port and "
+        "stops accepting plaintext connections. (or DISTENSOR_HUB_TLS_CERT_PATH env var)",
+    )
+    parser.add_argument(
+        "--tls-key",
+        type=str,
+        default=None,
+        help="Path to PEM private key for TLS termination. Required when --tls-cert "
+        "is set. (or DISTENSOR_HUB_TLS_KEY_PATH env var)",
+    )
     args = parser.parse_args()
 
     # Support both CLI args and environment variables for cloud storage
     database_url = args.database_url or os.environ.get("DATABASE_URL")
     redis_url = args.redis_url or os.environ.get("REDIS_URL")
+    tls_cert_path = args.tls_cert or os.environ.get("DISTENSOR_HUB_TLS_CERT_PATH")
+    tls_key_path = args.tls_key or os.environ.get("DISTENSOR_HUB_TLS_KEY_PATH")
+
+    tls_config = None
+    if tls_cert_path or tls_key_path:
+        if not (tls_cert_path and tls_key_path):
+            parser.error("--tls-cert and --tls-key must be set together")
+        from pathlib import Path
+
+        from distensor.comm.security import TLSConfig
+
+        tls_config = TLSConfig(
+            certificate_chain_path=Path(tls_cert_path),
+            private_key_path=Path(tls_key_path),
+        )
 
     config = HubConfig(
         port=args.port,
@@ -684,6 +714,7 @@ def main() -> None:
         node_timeout_seconds=args.node_timeout,
         database_url=database_url,
         redis_url=redis_url,
+        tls_config=tls_config,
     )
 
     hub = Hub(config)

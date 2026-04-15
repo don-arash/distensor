@@ -68,13 +68,13 @@ def _get_simulated_mesh_info() -> MeshInfo:
 def _query_mesh_from_server(requirements: Requirements | None = None) -> MeshInfo:
     """Query mesh info from the server via gRPC."""
     from distensor.comm.converters import mesh_info_from_proto
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import QueryMeshRequest
 
     session = get_session()
     endpoint = _resolve_mesh_endpoint(session.mode)
 
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -209,13 +209,13 @@ def _check_availability_from_server(
         parallel_config_to_proto,
         requirements_to_proto,
     )
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import CheckAvailabilityRequest
 
     session = get_session()
     endpoint = _resolve_mesh_endpoint(session.mode)
 
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -294,7 +294,7 @@ def plan_parallelism(
         ... )
         >>> print(f"Derived: DP={result.parallel_config.data_parallel}")
     """
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.hub.config import NodeInfo
     from distensor.hub.planner import plan_parallelism as _plan_parallelism
     from distensor.proto import ListNodesRequest
@@ -332,7 +332,7 @@ def plan_parallelism(
 
     # Query real nodes from hub with filters
     endpoint = _resolve_mesh_endpoint(session.mode)
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -482,7 +482,7 @@ def request_allocation(
         >>> for w in result.workers:
         ...     print(f"{w.node_id}: DP={w.dp_rank}, TP={w.tp_rank}, PP={w.pp_rank}")
     """
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import AllocationConstraints as ProtoConstraints
     from distensor.proto import RequestAllocationRequest
 
@@ -524,7 +524,7 @@ def request_allocation(
         )
 
     endpoint = _resolve_mesh_endpoint(session.mode)
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:
@@ -595,7 +595,7 @@ def release_allocation(
         SessionError: If session is not initialized.
         MeshError: If release fails.
     """
-    from distensor.comm.grpc_client import ClientConfig, ClientManager
+    from distensor.comm.grpc_client import ClientManager, client_config_for_hub
     from distensor.proto import ReleaseAllocationRequest
 
     if not is_initialized():
@@ -610,7 +610,7 @@ def release_allocation(
         return len(allocation_ids) if allocation_ids else 0
 
     endpoint = _resolve_mesh_endpoint(session.mode)
-    config = ClientConfig(endpoint=endpoint, insecure=session.mode == Mode.SANDBOX)
+    config = client_config_for_hub(endpoint)
     manager = ClientManager(config=config)
 
     try:

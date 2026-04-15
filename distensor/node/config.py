@@ -29,6 +29,15 @@ class NodeConfig:
         api_key: API key for authentication (or use DISTENSOR_API_KEY env).
         region: Geographic region for node placement.
         labels: Custom labels for node metadata.
+        advertise_host: Hostname/IP the worker registers with the hub. Use this
+            when the worker's local hostname is not reachable from the hub or
+            from peer workers (e.g. behind NAT, container bridges, port-mapped
+            into the host). Defaults to ``DISTENSOR_NODE_HOST`` / ``HOSTNAME``.
+        advertise_port: Compute-service port advertised to the hub. Use this
+            when the container's internal ``port`` is remapped to a different
+            external port (e.g. ``-p 50156:50052``). Defaults to ``port``.
+        advertise_p2p_port: P2P-service port advertised to the hub. Defaults
+            to ``p2p_port``.
     """
 
     hub_endpoint: str = "localhost:50051"
@@ -49,6 +58,9 @@ class NodeConfig:
     api_key: str | None = None
     region: str = "unknown"
     labels: dict[str, str] = field(default_factory=dict)
+    advertise_host: str | None = None
+    advertise_port: int | None = None
+    advertise_p2p_port: int | None = None
 
     @property
     def insecure(self) -> bool:

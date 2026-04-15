@@ -37,30 +37,47 @@ ClientManager
 ^^^^^^^^^^^^^
 
 ``distensor.comm.grpc_client.ClientManager`` lazily creates a
-gRPC channel and exposes typed service clients as properties:
+gRPC channel and exposes typed service clients as properties.
+Hub-bound channels should be built with
+``client_config_for_hub`` so they pick up TLS configuration from
+the environment uniformly across the trainer-side surface
+(``Trainer``, ``ds.query_mesh``, allocation, sandbox orchestrator):
 
 .. code-block:: python
 
-   from distensor.comm import ClientConfig, ClientManager
+   from distensor.comm import ClientConfig, ClientManager, client_config_for_hub
 
-   manager = ClientManager(
-       config=ClientConfig(endpoint="localhost:50051", insecure=True),
+   # Hub channel — honors DISTENSOR_HUB_TLS / DISTENSOR_HUB_TLS_CA
+   # so the same code talks to an in-network sandbox hub *and* a
+   # TLS-fronted production hub without changes.
+   hub = ClientManager(client_config_for_hub("localhost:50051"))
+
+   hub.mesh.query_mesh(request)        # MeshClient
+   hub.job.submit_job(request)         # JobClient
+   hub.training.forward_backward(req)  # TrainingClient
+   hub.sync.get_topology(request)      # SyncClient
+   hub.checkpoint.save_checkpoint(req) # CheckpointClient (hub-side)
+
+   hub.close()
+
+   # Worker-direct channel — workers don't terminate TLS today, so
+   # building ClientConfig by hand with insecure=True is correct
+   # here. Do **not** copy this pattern for hub channels.
+   worker = ClientManager(
+       config=ClientConfig(endpoint="worker-a:50052", insecure=True),
    )
 
-   manager.mesh.query_mesh(request)        # MeshClient
-   manager.job.submit_job(request)         # JobClient
-   manager.training.forward_backward(req)  # TrainingClient
-   manager.sync.get_topology(request)      # SyncClient
-   manager.checkpoint.save_checkpoint(req) # CheckpointClient (hub-side)
-   manager.worker.load_model_shard(req)    # WorkerClient (node-side)
-   manager.p2p.transfer_tensor(req)        # P2PClient (node-side)
+   worker.worker.load_model_shard(req) # WorkerClient (node-side)
+   worker.p2p.transfer_tensor(req)     # P2PClient (node-side)
 
-   manager.close()
+   worker.close()
 
 Authentication is passed through ``Credentials`` (loaded from
 the ``api_key`` argument, the ``DISTENSOR_API_KEY`` environment
 variable, or ``~/.distensor/credentials``). TLS is passed via
-``ClientConfig.tls_config``.
+``ClientConfig.tls_config`` — for hub channels,
+``client_config_for_hub`` builds the ``TLSConfig`` for you from
+the ``DISTENSOR_HUB_TLS`` / ``DISTENSOR_HUB_TLS_CA`` env vars.
 
 Service / Port Map
 ^^^^^^^^^^^^^^^^^^

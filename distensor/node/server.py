@@ -592,9 +592,21 @@ class Node:
         if self._hub_client is None:
             return
 
-        hostname = os.environ.get("DISTENSOR_NODE_HOST", os.environ.get("HOSTNAME", self._node_id))
-        endpoint = f"{hostname}:{self._config.port}"
-        p2p_endpoint = f"{hostname}:{self._config.p2p_port}"
+        # Advertise resolution: explicit NodeConfig overrides win, then the
+        # legacy DISTENSOR_NODE_HOST env var, then the OS hostname, then the
+        # node id as a last resort. Compute and P2P share the host but can
+        # have independent ports — the common case is a container with both
+        # internal ports mapped to different external ports.
+        hostname = (
+            self._config.advertise_host
+            or os.environ.get("DISTENSOR_NODE_HOST")
+            or os.environ.get("HOSTNAME")
+            or self._node_id
+        )
+        compute_port = self._config.advertise_port or self._config.port
+        p2p_port = self._config.advertise_p2p_port or self._config.p2p_port
+        endpoint = f"{hostname}:{compute_port}"
+        p2p_endpoint = f"{hostname}:{p2p_port}"
 
         backend_name = self._backend.__class__.__name__.lower()
         compute_backend = "cpu"

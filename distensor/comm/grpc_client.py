@@ -116,6 +116,58 @@ class ClientConfig:
     insecure: bool = False
 
 
+def client_config_for_hub(
+    endpoint: str,
+    *,
+    timeout_seconds: float = 30.0,
+    max_retries: int = 3,
+) -> ClientConfig:
+    """Build a ClientConfig for talking to a hub, honoring TLS env vars.
+
+    Reads two environment variables:
+
+    - ``DISTENSOR_HUB_TLS`` — when truthy (``1``/``true``/``yes``/``on``)
+      the channel is built with TLS instead of insecure plaintext.
+    - ``DISTENSOR_HUB_TLS_CA`` — path to a PEM CA bundle. Setting this
+      implies ``DISTENSOR_HUB_TLS=1``. Use this for self-signed dev hub
+      certs (the public half is shipped via ``/install/hub-ca.pem``).
+
+    When neither is set the channel is insecure, which preserves the
+    existing behavior for in-network sandbox runs and local test rigs.
+    Use this helper at every hub-client construction site instead of
+    instantiating ``ClientConfig`` by hand, so the entire trainer-side
+    plus mesh-discovery surface picks up TLS uniformly when the hub is
+    fronted by a TLS terminator.
+    """
+    import os
+
+    use_tls = os.environ.get("DISTENSOR_HUB_TLS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    ca_path = os.environ.get("DISTENSOR_HUB_TLS_CA")
+    if ca_path:
+        use_tls = True
+
+    tls_config = None
+    if use_tls:
+        from pathlib import Path
+
+        from distensor.comm.security import TLSConfig
+
+        tls_config = TLSConfig(root_certs_path=Path(ca_path) if ca_path else None)
+
+    return ClientConfig(
+        endpoint=endpoint,
+        timeout_seconds=timeout_seconds,
+        max_retries=max_retries,
+        insecure=tls_config is None,
+        tls_config=tls_config,
+    )
+
+
 @dataclass
 class ForwardResult:
     """Result from executing a forward pass.
