@@ -168,12 +168,19 @@ workers `available` if their lease has expired.
 forgets to call `create_optimizer()` gets a quiet no-op param update. Fix:
 raise `InvalidStateError` instead of returning `0.0`.
 
-#### 22. `QuantizationCompressor.reset_state()` is `pass`
+#### 22. `QuantizationCompressor.reset_state()` is `pass` ✅ LANDED
 
-`distensor/primitives/compression.py:263-264`. Sibling compressors (TopK,
-RandomK, OneBit) reset error-feedback buffers; the quantizer doesn't. Fix:
-implement the reset or document why quantization has no error-feedback
-state.
+`distensor/primitives/compression.py:263-264`. On inspection the quantizer
+is genuinely stateless — each `compress()` derives scale and zero-point
+from the current input alone, no error-feedback buffer. The empty override
+was therefore accurate but visually indistinguishable from a silent stub.
+**Resolution:** removed the redundant override (inherits the base class
+no-op), documented statelessness in the class docstring with a forward
+pointer to re-override if state is ever added, and added two regression
+tests: `test_stateless_across_calls` asserts byte-identical output across
+interleaved compressions, `test_reset_state_is_a_safe_noop` locks the
+callable-without-raise contract. If someone adds a running quantization
+error buffer without overriding `reset_state`, the first test fails.
 
 ### LOW (cleanup, not correctness)
 
