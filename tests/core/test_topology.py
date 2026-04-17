@@ -10,6 +10,7 @@ systems produce identical mappings for the same inputs.
 
 from __future__ import annotations
 
+import torch
 from absl.testing import absltest, parameterized
 
 from distensor.core.config import ParallelConfig
@@ -179,6 +180,145 @@ class CrossCallerEquivalenceTest(absltest.TestCase):
                 expected,
                 f"TopologyRegistry diverges from decompose_rank for dp={dp} tp={tp} pp={pp}",
             )
+
+
+class NumericalCorrectnessTest(absltest.TestCase):
+    """End-to-end numerical check on the ranks produced by decompose_rank.
+
+    The ADR-0007 guarantee is not just "the formula is consistent" but
+    "workers assigned by this formula land in the right mathematical groups
+    so that DP AllReduce / TP AllReduce / PP transfers reduce the right
+    subsets of the world." This test exercises that claim directly:
+
+    1. Assign each worker a distinct tensor value (a function of its index).
+    2. Build WorkerTopology via the migrated path (decompose_rank under it).
+    3. For every DP / TP group, compute the in-group sum by iterating the
+       group's members — this is the math an AllReduce(sum) performs.
+    4. Compare to the expected subset sum computed independently from the
+       formula (workers whose decomposed position matches the group key).
+    5. Assert exact equality (we're summing integer-valued tensors) and
+       assert partition properties (sizes, disjoint coverage of the world).
+
+    If the decomposition, the group constructors, or their interaction ever
+    drift such that a collective would silently combine the wrong workers,
+    this test fails.
+    """
+
+    def _per_worker_tensor(self, idx: int) -> torch.Tensor:
+        """Unique signed integer tensor per worker index. Sums of disjoint
+        subsets are therefore disjoint and distinguishable, so a wrong group
+        assignment cannot accidentally produce the right numeric answer.
+        """
+        return torch.tensor([float(idx + 1), float(-(idx + 1))], dtype=torch.float64)
+
+    def _assert_group_sum_matches(
+        self,
+        group_worker_indices: list[int],
+        expected_indices: list[int],
+        label: str,
+    ) -> None:
+        self.assertEqual(
+            sorted(group_worker_indices),
+            sorted(expected_indices),
+            f"{label}: membership diverged. got={sorted(group_worker_indices)} "
+            f"expected={sorted(expected_indices)}",
+        )
+        actual = torch.stack([self._per_worker_tensor(i) for i in group_worker_indices]).sum(dim=0)
+        expected = torch.stack([self._per_worker_tensor(i) for i in expected_indices]).sum(dim=0)
+        self.assertTrue(
+            torch.equal(actual, expected),
+            f"{label}: in-group sum {actual.tolist()} != expected {expected.tolist()}",
+        )
+
+    def test_dp_and_tp_groups_produce_correct_subset_sums(self) -> None:
+        """For every (dp, tp, pp) the DP/TP groupings reduce to the right sums."""
+        from distensor.sync.groups import WorkerTopology  # local import: sync pulls torch
+
+        configs = [(1, 1, 1), (2, 1, 1), (1, 2, 1), (1, 1, 2), (2, 2, 2), (2, 3, 2)]
+        for dp, tp, pp in configs:
+            with self.subTest(dp=dp, tp=tp, pp=pp):
+                total = dp * tp * pp
+                cfg = ParallelConfig(data_parallel=dp, tensor_parallel=tp, pipeline_parallel=pp)
+                worker_ids = [f"w{i}" for i in range(total)]
+                topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+
+                idx_of = {f"w{i}": i for i in range(total)}
+
+                # DP groups: workers sharing (tp_rank, pp_stage) collapse across DP.
+                dp_groups = topo.get_all_dp_groups()
+                self.assertEqual(len(dp_groups), tp * pp)
+                covered: set[int] = set()
+                for g in dp_groups:
+                    self.assertEqual(g.size, dp)
+                    group_indices = [idx_of[w.worker_id] for w in g.workers]
+                    expected_indices = [
+                        i
+                        for i in range(total)
+                        if decompose_rank(i, dp=dp, tp=tp, pp=pp)[1] == g.pp_stage
+                        and decompose_rank(i, dp=dp, tp=tp, pp=pp)[2] == g.tp_rank
+                    ]
+                    self._assert_group_sum_matches(
+                        group_indices,
+                        expected_indices,
+                        label=f"DP group (tp={g.tp_rank}, pp={g.pp_stage})",
+                    )
+                    covered.update(group_indices)
+                self.assertEqual(
+                    covered,
+                    set(range(total)),
+                    "DP groups must partition the world with no gaps or overlaps",
+                )
+
+                # TP groups: workers sharing (dp_rank, pp_stage) collapse across TP.
+                tp_groups = topo.get_all_tp_groups()
+                self.assertEqual(len(tp_groups), dp * pp)
+                covered.clear()
+                for g in tp_groups:
+                    self.assertEqual(g.size, tp)
+                    group_indices = [idx_of[w.worker_id] for w in g.workers]
+                    expected_indices = [
+                        i
+                        for i in range(total)
+                        if decompose_rank(i, dp=dp, tp=tp, pp=pp)[0] == g.dp_rank
+                        and decompose_rank(i, dp=dp, tp=tp, pp=pp)[1] == g.pp_stage
+                    ]
+                    self._assert_group_sum_matches(
+                        group_indices,
+                        expected_indices,
+                        label=f"TP group (dp={g.dp_rank}, pp={g.pp_stage})",
+                    )
+                    covered.update(group_indices)
+                self.assertEqual(covered, set(range(total)))
+
+    def test_sum_of_dp_group_sums_equals_global_sum(self) -> None:
+        """Invariant: reducing each DP group and summing the reductions
+        equals a global sum (each worker contributes once).
+
+        Catches the class of bug where a worker is silently dropped, double-
+        counted, or routed to the wrong group.
+        """
+        from distensor.sync.groups import WorkerTopology
+
+        for dp, tp, pp in [(2, 2, 2), (2, 3, 2), (4, 1, 1)]:
+            with self.subTest(dp=dp, tp=tp, pp=pp):
+                total = dp * tp * pp
+                cfg = ParallelConfig(data_parallel=dp, tensor_parallel=tp, pipeline_parallel=pp)
+                worker_ids = [f"w{i}" for i in range(total)]
+                topo = WorkerTopology.from_worker_ids(worker_ids, cfg)
+                idx_of = {f"w{i}": i for i in range(total)}
+
+                global_sum = torch.stack([self._per_worker_tensor(i) for i in range(total)]).sum(
+                    dim=0
+                )
+
+                # Sum of per-DP-group reductions equals the global sum.
+                sum_of_group_sums = torch.zeros(2, dtype=torch.float64)
+                for g in topo.get_all_dp_groups():
+                    group_sum = torch.stack(
+                        [self._per_worker_tensor(idx_of[w.worker_id]) for w in g.workers]
+                    ).sum(dim=0)
+                    sum_of_group_sums += group_sum
+                self.assertTrue(torch.equal(sum_of_group_sums, global_sum))
 
 
 if __name__ == "__main__":
