@@ -52,14 +52,15 @@ might be silently accepting `"sha256:mock"`.
 
 #### 12. Hub `TrainingService.GetDiagnostics` returns hardcoded memory
 
-`distensor/hub/services/training.py:289-299` returns constant 1 GB allocated /
-2 GB reserved / 1.5 GB peak with a constant `by_category` dict on every call,
-ignoring the real worker. `TrainingJobState` doesn't track memory at all
-(`training.py:52-106`); workers expose `memory_stats()` per backend
-(`node/compute/base.py:50-74`) but no RPC routes that data to the hub. Fix
-requires a new `WorkerService.GetDiagnostics` proto method and a hub fan-out
-that aggregates per-worker snapshots. Fail-fast: raise on any worker RPC
-failure; raise `JobNotFoundError` instead of returning zeros.
+`distensor/hub/services/training.py:289-299` previously returned constant 1
+GB allocated / 2 GB reserved / 1.5 GB peak with a constant `by_category` dict
+on every call, ignoring the real worker. `TrainingJobState` doesn't track
+memory at all (`training.py:52-106`); workers expose `memory_stats()` per
+backend (`node/compute/base.py:50-74`) but no RPC routes that data to the
+hub. **Stubbed-loud in Track C** — the handler now raises
+`NotImplementedError` so callers can't read fake numbers. The real fix
+still requires a new `ComputeService.GetDiagnostics` proto method and a hub
+fan-out that aggregates per-worker snapshots; open as a follow-up.
 
 #### 13. Hub `TrainingService.ForwardBackward` and `OptimizerStep` are stub rendezvous
 
@@ -191,15 +192,20 @@ loss decreases, ranks are distinct). All scenarios that exercise allocation
 use DP-only, hiding the hardcoded `tp_rank=0, pp_rank=0`. Proto schema
 allows `success=False` with empty `error` — no invariant check.
 
-Guardrails to add alongside the fixes (none of which exist today):
+Guardrails to add alongside the fixes (partial Track C landed):
 
-- CI grep rules: fail the build on `checksum.*["\'].*mock["\']`,
-  `success\s*=\s*False[^,)]*[,)](?!.*error\s*=)`, hardcoded
-  `\d+\s*\*\s*1024\s*\*\s*1024\s*\*\s*1024` in `*/services/*.py`,
-  `NotImplementedError` outside `tests/`.
-- New test trees: `tests/hub/services/`, `tests/cloud/services/` —
-  per-handler unit tests with mocked storage/DB and real handler logic,
-  asserting on values.
+- **Landed:** `scripts/check_no_stubs.sh` runs in `make -f Makefile.ci
+  ci-lint`. Rules: fake-word checksum literals (rule 1), hardcoded
+  GB-scale byte constants in service handlers (rule 2). Add a rule when
+  a new stub shape is worth permanently banning.
+- **Landed:** `tests/hub/services/` scaffolded with contract tests
+  (`test_checkpoint_service.py`, `test_training_service.py`) that lock
+  every Track A / Track C `NotImplementedError` contract. When a hub
+  handler is reimplemented for real, the contract test must be
+  superseded with a real behavior test in the same file.
+- **Pending:** `tests/cloud/services/` — defer until item #14 lands
+  (AllocationService requires DB/Redis fixtures; scaffolding it today
+  against broken rank logic would just codify the bug).
 - Sandbox scenario hardening: extend `dp_tp_pp` to assert 8 distinct
   `(dp,tp,pp)` triples; assert checkpoint SHA-256 matches `sha256sum` of the
   on-disk bytes; assert loss varies across steps; assert `GetDiagnostics`

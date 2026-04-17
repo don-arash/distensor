@@ -7,7 +7,7 @@
 # Include main Makefile for shared targets
 include Makefile
 
-.PHONY: ci ci-lint ci-ui build build-ui build-all publish publish-test docker-build docker-push version
+.PHONY: ci ci-lint ci-no-stubs ci-ui build build-ui build-all publish publish-test docker-build docker-push version
 
 # Override default goal for this file
 .DEFAULT_GOAL := ci-help
@@ -63,11 +63,19 @@ ci: ci-lint test
 	@echo "✅ CI pipeline passed"
 
 # Strict lint check (fails on any issue, also checks formatting)
-ci-lint:
+ci-lint: ci-no-stubs
 	@echo "🔍 Running lint checks..."
 	uv run ruff check distensor tests sandbox
 	uv run ruff format --check distensor tests sandbox
 	@echo "✅ Lint passed"
+
+# Guard against silent-stub patterns we've previously found in prod code.
+# Rules live in scripts/check_no_stubs.sh; add a rule when a new stub shape
+# is worth permanently banning. Context:
+# plan/thoughts/claimed_vs_wired_audit.md §"2026-04-17 follow-up".
+ci-no-stubs:
+	@echo "🔍 Checking for silent-stub patterns..."
+	@./scripts/check_no_stubs.sh
 
 # UI lint and typecheck
 ci-ui:

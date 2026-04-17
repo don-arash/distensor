@@ -11,16 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from distensor.proto import (
-    Diagnostics,
-    DiagnosticsRequest,
-    ForwardBackwardRequest,
-    LossResult,
-    MemoryInfo,
-    OptimizerStepRequest,
-    OptimizerStepResponse,
-)
-from distensor.proto.services_pb2 import StreamMetricsRequest, TrainingMetrics
+from distensor.proto.services_pb2 import TrainingMetrics
 from distensor.proto.services_pb2_grpc import TrainingServiceServicer
 
 if TYPE_CHECKING:
@@ -30,6 +21,15 @@ if TYPE_CHECKING:
 
     from distensor.hub.registry.jobs import JobRegistry
     from distensor.hub.registry.nodes import NodeRegistry
+    from distensor.proto import (
+        Diagnostics,
+        DiagnosticsRequest,
+        ForwardBackwardRequest,
+        LossResult,
+        OptimizerStepRequest,
+        OptimizerStepResponse,
+    )
+    from distensor.proto.services_pb2 import StreamMetricsRequest
 
 logger = logging.getLogger(__name__)
 
@@ -213,31 +213,19 @@ class TrainingServiceImpl(TrainingServiceServicer):
     def GetDiagnostics(
         self, request: DiagnosticsRequest, context: grpc.ServicerContext
     ) -> Diagnostics:
-        """Get training diagnostics."""
-        del context  # unused
-        job_id = request.job_id.uuid if request.job_id else ""
+        """Not implemented on the hub.
 
-        state = self._state_registry.get(job_id)
-        if state is None:
-            return Diagnostics(
-                memory=MemoryInfo(
-                    allocated_bytes=0,
-                    reserved_bytes=0,
-                    peak_allocated_bytes=0,
-                ),
-            )
-
-        return Diagnostics(
-            memory=MemoryInfo(
-                allocated_bytes=1024 * 1024 * 1024,
-                reserved_bytes=2 * 1024 * 1024 * 1024,
-                peak_allocated_bytes=1500 * 1024 * 1024,
-                by_category={
-                    "weights": 512 * 1024 * 1024,
-                    "activations": 256 * 1024 * 1024,
-                    "gradients": 256 * 1024 * 1024,
-                },
-            ),
+        The previous body returned hardcoded 1 GB / 2 GB / 1.5 GB memory
+        constants regardless of the real worker state (audit item #12). Real
+        diagnostics require a worker-side GetDiagnostics RPC with hub fan-out
+        and aggregation, which is a separate pending change. Until then this
+        RPC fails loudly so no caller reads fake numbers.
+        """
+        del request, context
+        raise NotImplementedError(
+            "Hub TrainingService.GetDiagnostics is not implemented. "
+            "Real per-worker memory/compute stats require a ComputeService "
+            "GetDiagnostics RPC with hub fan-out (audit item #12)."
         )
 
     def StreamMetrics(
