@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator  # noqa: TC003
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -10,7 +11,11 @@ import torch
 import torch.nn as nn
 
 from distensor.core.config import ParallelConfig  # noqa: TC001
-from distensor.core.exceptions import ConfigurationError, TraceabilityError
+from distensor.core.exceptions import (
+    ConfigurationError,
+    InvalidStateError,
+    TraceabilityError,
+)
 from distensor.graph import trace_model
 from distensor.nn.analysis import Analysis, analyze_model
 from distensor.nn.large_model import (
@@ -26,6 +31,9 @@ from distensor.training.loss import DEFAULT_LOSS_CONFIG, LossConfig, compute_los
 
 if TYPE_CHECKING:
     from distensor.training.scheduler import PipelineScheduler
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -167,21 +175,30 @@ class DistributedModel:
 
     def _build_partition_plan(self) -> PartitionPlan:
         """Build partition plan from validated configuration."""
-        # Get stage statistics if model has weights
         stage_stats = None
         if not self._is_meta:
+            # Best-effort analysis for scheduling hints. If it fails for a
+            # recognizable structural reason, log and fall through with
+            # stage_stats=None; PartitionPlan.from_sharding handles that.
+            # Anything outside the known failure modes propagates so we
+            # learn about it.
             try:
                 analysis = analyze_model(self._model, self._stage_mapping)
-                stage_stats = {}
-                for stage_id in self._stage_mapping.stages:
-                    stage_stats[stage_id] = {
+            except (RuntimeError, ValueError, TraceabilityError) as e:
+                logger.warning(
+                    "analyze_model failed (%s: %s); continuing without per-stage stats",
+                    type(e).__name__,
+                    e,
+                )
+            else:
+                stage_stats = {
+                    stage_id: {
                         "memory_gb": analysis.memory_per_stage.get(stage_id, 0.0),
                         "params": analysis.params_per_stage.get(stage_id, 0),
                         "flops": analysis.compute_per_stage.get(stage_id, 0),
                     }
-            except Exception:
-                # Analysis is best-effort
-                pass
+                    for stage_id in self._stage_mapping.stages
+                }
 
         return PartitionPlan.from_sharding(
             self._stage_mapping,
@@ -274,20 +291,24 @@ class DistributedModel:
         Returns:
             LossResult with aggregated loss and attribution
         """
+        # Meta-device models have no real parameters and cannot run forward.
+        # Fail loudly rather than returning a fake zero loss (which silently
+        # masquerades as training "progress" with no actual updates).
+        if self._is_meta:
+            raise InvalidStateError(
+                "DistributedModel is on meta device; forward_backward requires "
+                "real weights. Materialize the model first — either via a "
+                "Trainer that loads shards on workers (recommended for large "
+                "models) or by moving the module off meta (e.g. .to(device) "
+                "for small-model testing).",
+                {"is_meta": True},
+            )
+
         self._step += 1
 
         # Use default loss config if not specified
         if loss_config is None:
             loss_config = DEFAULT_LOSS_CONFIG
-
-        # For local/testing mode, run forward pass directly
-        if self._is_meta:
-            # Cannot run forward on meta device
-            return LossResult(
-                loss=0.0,
-                step=self._step,
-                attribution={"mode": "meta_device"},
-            )
 
         # Remote execution via scheduler
         if scheduler is not None:

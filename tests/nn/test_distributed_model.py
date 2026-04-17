@@ -5,7 +5,7 @@ import torch.nn as nn
 from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
-from distensor.core.exceptions import ConfigurationError
+from distensor.core.exceptions import ConfigurationError, InvalidStateError
 from distensor.nn import DistributedModel, LossResult, ShardingSpec, StageMapping
 from distensor.nn.sharding import Replicate, Shard
 
@@ -230,6 +230,29 @@ class DistributedModelExecutionTest(absltest.TestCase):
         self.assertEqual(r1.step, 1)
         self.assertEqual(r2.step, 2)
         self.assertEqual(r3.step, 3)
+
+    def test_forward_backward_on_meta_raises(self) -> None:
+        """Meta-device models cannot forward_backward and must fail loudly.
+
+        Previously the meta path silently returned LossResult(loss=0.0, ...) so
+        a user calling forward_backward on a meta model would see "training
+        complete" with no progress and no error. Now it raises so the user
+        materializes first (or loads real weights via workers).
+        """
+        with torch.device("meta"):
+            model = SimpleModel()
+        config = ParallelConfig(pipeline_parallel=2)
+        mapping = StageMapping.from_dict({0: ["layer0"], 1: ["layer1"]})
+        dist_model = DistributedModel(model, config, mapping)
+
+        batch = torch.randn(4, 10)
+        labels = torch.randint(0, 10, (4,))
+
+        with self.assertRaises(InvalidStateError) as cm:
+            dist_model.forward_backward(batch, labels)
+        msg = str(cm.exception).lower()
+        self.assertIn("meta", msg)
+        self.assertIn("materialize", msg)
 
 
 class DistributedModelStateManagementTest(absltest.TestCase):

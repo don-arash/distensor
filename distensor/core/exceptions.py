@@ -48,6 +48,14 @@ class ValidationError(DisTensorError):
     """Input validation failures."""
 
 
+class InvalidStateError(DisTensorError):
+    """Operation called on an object that is in an invalid state for it.
+
+    Example: ``DistributedModel.forward_backward`` invoked on a meta-device
+    model that has not been materialized with real weights.
+    """
+
+
 class RetryExhaustedError(CommunicationError):
     """All retry attempts exhausted."""
 
