@@ -1,6 +1,6 @@
 # ADR 0007: Unified Worker-to-Position Rank Assignment
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-04-17
 - **Deciders:** @don-arash
 

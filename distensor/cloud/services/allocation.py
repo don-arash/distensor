@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from distensor.cloud.db.models import Allocation, AllocationStatus, Run, Worker
+from distensor.core.exceptions import InvalidTopologyError
+from distensor.core.topology import decompose_rank
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -27,11 +29,22 @@ logger = logging.getLogger(__name__)
 class AllocationConstraints:
     """Constraints for worker allocation.
 
+    Parallelism degrees (``data_parallel``, ``tensor_parallel``,
+    ``pipeline_parallel``) are required when ``worker_count > 1`` so the
+    allocator can assign ranks correctly. Their product MUST equal
+    ``worker_count``; ``AllocationService.request_allocation`` raises
+    ``InvalidTopologyError`` otherwise (ADR-0007).
+
     Example:
         >>> from distensor.cloud.services.allocation import AllocationConstraints
-        >>> constraints = AllocationConstraints(worker_count=2, min_gpu_memory_gb=40.0)
+        >>> constraints = AllocationConstraints(
+        ...     worker_count=4,
+        ...     data_parallel=2,
+        ...     tensor_parallel=2,
+        ...     min_gpu_memory_gb=40.0,
+        ... )
         >>> constraints.worker_count
-        2
+        4
     """
 
     compute_backends: list[str] | None = None
@@ -39,6 +52,9 @@ class AllocationConstraints:
     regions: list[str] | None = None
     min_trust_score: float = 0.5
     worker_count: int = 1
+    data_parallel: int = 1
+    tensor_parallel: int = 1
+    pipeline_parallel: int = 1
     lease_duration_seconds: int = 3600
 
 
@@ -150,6 +166,23 @@ class AllocationService:
             >>> constraints = AllocationConstraints(worker_count=1)
             >>> allocations = service.request_allocation("run-1", constraints)
         """
+        # Topology validation (ADR-0007): degrees must multiply to worker_count.
+        dp = constraints.data_parallel
+        tp = constraints.tensor_parallel
+        pp = constraints.pipeline_parallel
+        if dp * tp * pp != constraints.worker_count:
+            raise InvalidTopologyError(
+                f"data_parallel*tensor_parallel*pipeline_parallel "
+                f"({dp}*{tp}*{pp}={dp * tp * pp}) must equal "
+                f"worker_count ({constraints.worker_count})",
+                {
+                    "data_parallel": dp,
+                    "tensor_parallel": tp,
+                    "pipeline_parallel": pp,
+                    "worker_count": constraints.worker_count,
+                },
+            )
+
         run_uuid = uuid.UUID(run_id)
 
         # Verify run exists
@@ -173,12 +206,17 @@ class AllocationService:
             stmt = stmt.where(Worker.region.in_(constraints.regions))
 
         stmt = stmt.limit(constraints.worker_count)
-        workers = self._session.execute(stmt).scalars().all()
+        workers = list(self._session.execute(stmt).scalars().all())
 
         if len(workers) < constraints.worker_count:
             raise ValueError(
                 f"Insufficient workers: need {constraints.worker_count}, found {len(workers)}"
             )
+
+        # Deterministic placement: sort by (region, gpu_type, node_id) before
+        # decomposition so reruns on the same pool assign the same ranks and
+        # TP groups are co-located by region/GPU homogeneity (ADR-0007 §3).
+        workers.sort(key=lambda w: (w.region, w.gpu_type, w.node_id))
 
         # Create allocations
         lease_duration = constraints.lease_duration_seconds or self._default_lease_ttl
@@ -187,15 +225,16 @@ class AllocationService:
         allocations: list[AllocationInfo] = []
 
         for i, worker in enumerate(workers):
+            dp_rank, pp_rank, tp_rank, _sp = decompose_rank(i, dp=dp, tp=tp, pp=pp)
             allocation = Allocation(
                 run_id=run_uuid,
                 worker_id=worker.id,
                 status=AllocationStatus.PENDING,
                 lease_expires_at=expires_at,
                 role="worker",
-                dp_rank=i,  # Simple assignment, real logic would be more sophisticated
-                tp_rank=0,
-                pp_rank=0,
+                dp_rank=dp_rank,
+                tp_rank=tp_rank,
+                pp_rank=pp_rank,
             )
             self._session.add(allocation)
 

@@ -215,11 +215,10 @@ class TopologyRegistry:
     ) -> TopologyAssignment:
         """Create a topology assignment for a job.
 
-        Assigns nodes to positions in the 4D grid in order:
-        - Outermost: DP
-        - Then: PP
-        - Then: TP
-        - Innermost: SP
+        Delegates to ``distensor.core.topology.decompose_rank`` so the hub
+        shares a single rank formula with the trainer/worker side and the
+        cloud AllocationService (ADR-0007). Index order: SP fastest, then
+        TP, then PP, then DP.
 
         Args:
             job_id: Job identifier.
@@ -235,26 +234,26 @@ class TopologyRegistry:
         Raises:
             ValueError: If not enough nodes provided.
         """
+        from distensor.core.topology import decompose_rank
+
         required = dp_degree * tp_degree * pp_degree * sp_degree
         if len(node_ids) < required:
             raise ValueError(f"Need {required} nodes for topology, got {len(node_ids)}")
 
         positions = []
-        idx = 0
-        for dp in range(dp_degree):
-            for pp in range(pp_degree):
-                for tp in range(tp_degree):
-                    for sp in range(sp_degree):
-                        positions.append(
-                            NodePosition(
-                                node_id=node_ids[idx],
-                                dp_rank=dp,
-                                tp_rank=tp,
-                                pp_stage=pp,
-                                sp_rank=sp,
-                            )
-                        )
-                        idx += 1
+        for idx in range(required):
+            dp_rank, pp_rank, tp_rank, sp_rank = decompose_rank(
+                idx, dp=dp_degree, tp=tp_degree, pp=pp_degree, sp=sp_degree
+            )
+            positions.append(
+                NodePosition(
+                    node_id=node_ids[idx],
+                    dp_rank=dp_rank,
+                    tp_rank=tp_rank,
+                    pp_stage=pp_rank,
+                    sp_rank=sp_rank,
+                )
+            )
 
         assignment = TopologyAssignment(
             job_id=job_id,

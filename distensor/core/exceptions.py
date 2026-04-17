@@ -56,6 +56,16 @@ class InvalidStateError(DisTensorError):
     """
 
 
+class InvalidTopologyError(DisTensorError):
+    """Topology configuration is inconsistent.
+
+    Raised when the parallelism degrees supplied to a rank decomposition
+    disagree with the number of workers (e.g. ``dp*tp*pp*sp != worker_count``),
+    when an index falls outside ``[0, dp*tp*pp*sp)``, or when any degree is
+    non-positive. See ADR-0007 and ``distensor.core.topology``.
+    """
+
+
 class RetryExhaustedError(CommunicationError):
     """All retry attempts exhausted."""
 

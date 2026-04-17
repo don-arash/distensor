@@ -74,19 +74,25 @@ sibling `OptimizerStep` reads `state.grad_norms[-1] if state.grad_norms else
 state, the unused setter, and either delete the handlers or replace bodies
 with `NotImplementedError` pointing at the real path.
 
-#### 14. Three disagreeing rank-assignment formulas across cloud/hub/worker
+#### 14. Three disagreeing rank-assignment formulas across cloud/hub/worker ✅ LANDED
 
-`cloud/services/allocation.py:196-198` hardcodes `tp_rank=0, pp_rank=0`.
-`hub/registry/topology.py:244-257` assigns with **DP outer, PP next, TP, SP
-inner**. `sync/groups.py:259-261` (what workers actually use) uses **row-major
-TP fastest**: `tp_rank = i % tp; pp_rank = (i//tp) % pp; dp_rank = i // (tp *
-pp)`. Even if cloud is fixed in isolation, hub and worker still disagree —
-cross-system silent topology corruption. Fix is load-bearing enough to
-warrant an ADR (next number under `docs/architecture/decisions/`); pick the
-worker formula since it determines actual P2P group membership, then update
-hub's `TopologyRegistry.assign()` and cloud's `AllocationService` to match.
-Add `dp/tp/pp` to `AllocationConstraints` + HTTP request schema and validate
-`dp*tp*pp == worker_count`.
+Original claim: three divergent formulas. On verification the hub formula
+(`hub/registry/topology.py:244-257`, DP outer / PP / TP / SP inner) and the
+worker formula (`sync/groups.py:259-261`, row-major TP fastest) produce
+**mathematically identical mappings** — they were two implementations of
+the same function. Only `cloud/services/allocation.py:196-198` actually
+diverged (hardcoded `tp_rank=0, pp_rank=0`).
+
+**Resolution (ADR-0007):** Single source of truth in
+`distensor/core/topology.py` (`decompose_rank` / `compose_rank`). All three
+callers delegate to it. Added `InvalidTopologyError` +
+`AllocationConstraints` / `AllocationRequest` dp/tp/pp fields +
+deterministic worker sort by `(region, gpu_type, node_id)` +
+`dp*tp*pp == worker_count` validation. Cross-caller equivalence test in
+`tests/core/test_topology.py::CrossCallerEquivalenceTest` locks the
+contract so a future re-open-coding of the formula fails loudly.
+Follow-up: end-to-end `sp_rank` support on the worker side (`WorkerTopology`
+still drops SP), tracked separately.
 
 #### 15. `DistributedModel.forward_backward` returns `loss=0.0` on meta device
 

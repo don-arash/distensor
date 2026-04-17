@@ -165,7 +165,12 @@ class WorkerListResponse(BaseModel):
 
 
 class AllocationRequest(BaseModel):
-    """Request for worker allocation."""
+    """Request for worker allocation.
+
+    For ``worker_count > 1`` the topology degrees (``data_parallel``,
+    ``tensor_parallel``, ``pipeline_parallel``) MUST multiply to equal
+    ``worker_count``. See ADR-0007.
+    """
 
     run_id: str
     compute_backends: list[str] | None = None
@@ -173,6 +178,9 @@ class AllocationRequest(BaseModel):
     regions: list[str] | None = None
     min_trust_score: float = 0.5
     worker_count: int = Field(default=1, ge=1)
+    data_parallel: int = Field(default=1, ge=1)
+    tensor_parallel: int = Field(default=1, ge=1)
+    pipeline_parallel: int = Field(default=1, ge=1)
     lease_duration_seconds: int = Field(default=3600, ge=60)
 
 

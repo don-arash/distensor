@@ -233,16 +233,19 @@ class WorkerTopology:
     ) -> WorkerTopology:
         """Create topology by assigning workers to positions.
 
-        Workers are assigned in order: TP varies fastest, then PP, then DP.
-        This ensures workers that need fast communication (TP) are adjacent.
+        Delegates to ``distensor.core.topology.decompose_rank`` so the
+        worker, hub, and cloud sides share one rank formula (ADR-0007).
+        TP varies fastest in index order, then PP, then DP.
 
         Args:
-            worker_ids: List of worker IDs (must match total_workers)
-            parallel_config: Parallelism configuration
+            worker_ids: List of worker IDs (must match total_workers).
+            parallel_config: Parallelism configuration.
 
         Returns:
-            WorkerTopology with assigned positions
+            WorkerTopology with assigned positions.
         """
+        from distensor.core.topology import decompose_rank
+
         expected = parallel_config.total_workers
         if len(worker_ids) != expected:
             raise ConfigurationError(
@@ -250,21 +253,19 @@ class WorkerTopology:
                 {"expected": expected, "actual": len(worker_ids)},
             )
 
+        dp = parallel_config.data_parallel
         tp = parallel_config.tensor_parallel
         pp = parallel_config.pipeline_parallel
 
         positions = []
         for i, worker_id in enumerate(worker_ids):
-            # Decompose index: TP varies fastest, then PP, then DP
-            tp_rank = i % tp
-            pp_stage = (i // tp) % pp
-            dp_rank = i // (tp * pp)
+            dp_rank, pp_rank, tp_rank, _sp = decompose_rank(i, dp=dp, tp=tp, pp=pp)
             positions.append(
                 WorkerPosition(
                     worker_id=worker_id,
                     dp_rank=dp_rank,
                     tp_rank=tp_rank,
-                    pp_stage=pp_stage,
+                    pp_stage=pp_rank,
                 )
             )
 

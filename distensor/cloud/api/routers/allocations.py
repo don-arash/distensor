@@ -9,6 +9,7 @@ from distensor.cloud.api.schemas import (
     AllocationResponse,
 )
 from distensor.cloud.services.allocation import AllocationConstraints
+from distensor.core.exceptions import InvalidTopologyError
 
 router = APIRouter()
 
@@ -36,6 +37,9 @@ async def request_allocation(
             regions=body.regions,
             min_trust_score=body.min_trust_score,
             worker_count=body.worker_count,
+            data_parallel=body.data_parallel,
+            tensor_parallel=body.tensor_parallel,
+            pipeline_parallel=body.pipeline_parallel,
             lease_duration_seconds=body.lease_duration_seconds,
         )
         allocations = allocation_svc.request_allocation(body.run_id, constraints)
@@ -43,7 +47,7 @@ async def request_allocation(
             items=[AllocationResponse(**a.__dict__) for a in allocations],
             total=len(allocations),
         )
-    except ValueError as e:
+    except (ValueError, InvalidTopologyError) as e:
         raise HTTPException(  # noqa: B904
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
