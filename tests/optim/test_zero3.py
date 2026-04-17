@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from distensor.core.exceptions import ConfigurationError
+from distensor.core.exceptions import ConfigurationError, InvalidStateError
 from distensor.node.config import DPSyncConfig
 from distensor.optim.zero3 import Zero3ShardHandle, create_zero3_handle
 
@@ -176,6 +176,24 @@ class TestZero3OptimizerStep:
         assert handle.local_flat_params is not None
         assert not torch.equal(handle.local_flat_params, initial_params)
         assert grad_norm > 0
+
+    def test_optimizer_step_without_create_optimizer_raises(self) -> None:
+        """Calling optimizer_step before create_optimizer must fail loudly.
+
+        Previously it silently returned 0.0; a user who forgot to call
+        create_optimizer would see grad_norm=0 and step_count increment
+        with no actual parameter update.
+        """
+        model = _create_simple_model()
+        handle = Zero3ShardHandle(
+            module=model,
+            dp_rank=0,
+            dp_degree=2,
+        )
+        # Deliberately skip handle.create_optimizer(...)
+
+        with pytest.raises(InvalidStateError, match="create_optimizer"):
+            handle.optimizer_step()
 
 
 class TestCreateZero3Handle:

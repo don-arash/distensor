@@ -22,7 +22,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 
-from distensor.core.exceptions import ConfigurationError
+from distensor.core.exceptions import ConfigurationError, InvalidStateError
 from distensor.primitives import ReduceOp
 
 if TYPE_CHECKING:
@@ -314,9 +314,21 @@ class Zero3ShardHandle:
 
         Returns:
             Gradient norm before clipping.
+
+        Raises:
+            InvalidStateError: If create_optimizer has not been called or the
+                shard was built from a module with no parameters.
         """
         if self.optimizer is None or self.local_flat_params is None:
-            return 0.0
+            raise InvalidStateError(
+                "Zero3ShardHandle.optimizer_step called before create_optimizer(); "
+                "the local optimizer and/or local_flat_params are not initialized. "
+                "Call handle.create_optimizer(...) before stepping.",
+                {
+                    "optimizer_initialized": self.optimizer is not None,
+                    "local_flat_params_initialized": self.local_flat_params is not None,
+                },
+            )
 
         # Set gradient on the shard param
         self.local_flat_params.grad = self.local_flat_grads
