@@ -274,7 +274,9 @@ class P2PServiceImpl(P2PServiceServicer):
             # Store incoming chunk
             self._buffer.add_allreduce_chunk(request.sync_id, request.tensor_data)
 
-            # Echo back (in real impl, would do reduction)
+            # Transport-only echo back. The ring reduction is driven at a higher
+            # layer in distensor.sync.ring_allreduce, which sequences per-chunk
+            # sends/recvs and performs reductions locally on the sender side.
             yield P2PTensorTransfer(
                 version=make_version_header(),
                 sync_id=request.sync_id,

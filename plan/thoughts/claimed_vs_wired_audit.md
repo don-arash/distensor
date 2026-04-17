@@ -1,8 +1,235 @@
-# Claimed vs wired — full audit (2026-04-09)
+# Claimed vs wired — full audit (2026-04-09, follow-up 2026-04-17)
 
 Systematic check of features CLAUDE.md or docs claim as existing, compared to
 what the code actually implements. Checkpoint streaming is covered separately in
 `checkpoint_streaming_gap.md`.
+
+The original 2026-04-09 audit looked for **declared features that aren't
+wired**. The 2026-04-17 follow-up below looks for the inverse problem — **code
+that appears wired but silently no-ops or returns fake values**. The two
+classes of stub require different remediations.
+
+---
+
+## 2026-04-17 follow-up — silent stub audit
+
+Driven by an end-to-end stub triage of the training critical path
+(`training/`, `sync/`, `primitives/`, `optim/`, `nn/`, `node/`, `checkpoint/`)
+plus the cloud/hub touchpoints that sit on that path. Eight parallel
+investigations verified findings against source. Methodology: hunt for
+`pass`-only bodies, `NotImplementedError`, `TODO/FIXME/HACK`, `mock|fake|stub|
+placeholder|simulat|noop` in non-test code, empty `except: pass`, and handlers
+that accept work but no-op.
+
+### Corrections to the 2026-04-09 "VERIFIED WIRED" list
+
+The following entries were **wrong** as of 2026-04-09 and remain wrong today
+unless fixed:
+
+- ~~**Cloud API services (Auth, Run, Allocation, Accounting, Telemetry) — no
+  stubs found**~~ — `cloud/services/allocation.py:196-198` hardcodes
+  `tp_rank=0, pp_rank=0` for every worker; only `dp_rank` varies. Multi-D
+  parallelism is unallocatable through the cloud path. See item 14 below.
+- ~~**MeteringInterceptor — real implementation tied to AccountingService**~~ —
+  `cloud/grpc/interceptor.py:424-434` debug-logs intent to record usage but
+  never persists; `AccountingService.record_usage()` is not called from the
+  interceptor's per-RPC hook. See item 19.
+
+### CRITICAL silent stubs (confirmed against source)
+
+#### 11. Hub `CheckpointService.SaveCheckpoint` returns fake response
+
+`distensor/hub/services/checkpoint.py:146-159` hardcodes
+`checksum="sha256:mock"`, `save_duration=Duration(seconds=1)`, and
+`size_bytes=0` (the registry is called with no `shard_locations`, so the
+aggregation sums an empty list). The handler is **dead code in the real
+training flow** — `DistributedCheckpointer.save_distributed()` calls the
+worker-side `ComputeService.SaveCheckpointShard` (`node/services/compute.py:985,
+1012`), which already computes real SHA-256 and measures real duration. Fix:
+delete the hub handler or replace its body with a `NotImplementedError` that
+points at the real path. Audit any `LoadCheckpoint` / manifest verifier that
+might be silently accepting `"sha256:mock"`.
+
+#### 12. Hub `TrainingService.GetDiagnostics` returns hardcoded memory
+
+`distensor/hub/services/training.py:289-299` returns constant 1 GB allocated /
+2 GB reserved / 1.5 GB peak with a constant `by_category` dict on every call,
+ignoring the real worker. `TrainingJobState` doesn't track memory at all
+(`training.py:52-106`); workers expose `memory_stats()` per backend
+(`node/compute/base.py:50-74`) but no RPC routes that data to the hub. Fix
+requires a new `WorkerService.GetDiagnostics` proto method and a hub fan-out
+that aggregates per-worker snapshots. Fail-fast: raise on any worker RPC
+failure; raise `JobNotFoundError` instead of returning zeros.
+
+#### 13. Hub `TrainingService.ForwardBackward` and `OptimizerStep` are stub rendezvous
+
+`distensor/hub/services/training.py:207-270`. The `_pending_results` rendezvous
+pattern is **dead code**: `set_pending_result()` (lines 185-205) has zero
+callers in the repo. Real training flows through `PipelineScheduler` +
+worker-direct execution; the hub's `ForwardBackward` returns
+`LossResult(success=False)` with no `error` field on the no-pending path. The
+sibling `OptimizerStep` reads `state.grad_norms[-1] if state.grad_norms else
+0.0`, silently producing a zero-norm response. Fix: delete the rendezvous
+state, the unused setter, and either delete the handlers or replace bodies
+with `NotImplementedError` pointing at the real path.
+
+#### 14. Three disagreeing rank-assignment formulas across cloud/hub/worker
+
+`cloud/services/allocation.py:196-198` hardcodes `tp_rank=0, pp_rank=0`.
+`hub/registry/topology.py:244-257` assigns with **DP outer, PP next, TP, SP
+inner**. `sync/groups.py:259-261` (what workers actually use) uses **row-major
+TP fastest**: `tp_rank = i % tp; pp_rank = (i//tp) % pp; dp_rank = i // (tp *
+pp)`. Even if cloud is fixed in isolation, hub and worker still disagree —
+cross-system silent topology corruption. Fix is load-bearing enough to
+warrant an ADR (next number under `docs/architecture/decisions/`); pick the
+worker formula since it determines actual P2P group membership, then update
+hub's `TopologyRegistry.assign()` and cloud's `AllocationService` to match.
+Add `dp/tp/pp` to `AllocationConstraints` + HTTP request schema and validate
+`dp*tp*pp == worker_count`.
+
+#### 15. `DistributedModel.forward_backward` returns `loss=0.0` on meta device
+
+`distensor/nn/distributed_model.py:284-290`. A user calling `forward_backward`
+on a meta-device model (e.g. via `from_pretrained`) silently gets
+`LossResult(loss=0.0, attribution={"mode": "meta_device"})` forever — no NaN,
+no exception, training appears to "complete". Related: lines 162-184 skip
+`trace_model` and `analyze_model` on meta and catch all `analyze_model`
+exceptions with bare `except Exception: pass`. Fix: raise `InvalidStateError`
+on meta `forward_backward`; *enable* tracing on meta (it's most useful when
+weights aren't materialized); narrow the bare except to specific exception
+classes from `analyze_model`.
+
+### HIGH silent stubs
+
+#### 16. `DistributedOptimizer` silently disables DP gradient sync
+
+`distensor/optim/distributed.py:285-298`. If a model has
+`parallel_config.data_parallel > 1` but the optimizer was constructed without
+a `dp_context`, `_get_dp_context` logs a single `info`-level line and returns
+`None`; `_sync_gradients` then short-circuits and every rank steps on its own
+gradients. No exception. Fix: raise `ConfigurationError` at
+`DistributedOptimizer.__init__` if `data_parallel > 1` and `dp_context is
+None`. Update the ~6 tests in `tests/optim/test_distributed.py` that currently
+construct `DP>1` without a context — most should set `data_parallel=1` for
+single-process testing.
+
+#### 17. `CommBackend.dp_allgather` / `dp_reducescatter` are unimplemented public API
+
+`distensor/sync/comm_backend.py:546-549, 584-587` raise `NotImplementedError`
+with a redirect to `ring_allgather` / `ring_reducescatter`. Both methods have
+**zero callers** in the repo — ZeRO-3 (`optim/zero3.py:246-257, 287-305`)
+calls the ring functions directly with custom P2P callbacks. The ring API is
+callback-based and doesn't fit `CommBackend`'s internal-connection model.
+Fix: delete the stub methods and update the `CommBackend` docstring to
+document its actual coverage (TP/DP AllReduce only). Confirm the deletion
+doesn't break any external API contract — `sync/__init__.py` exports
+`CommBackend`.
+
+### MEDIUM silent stubs (confirmed)
+
+#### 18. `HybridNodeRegistry` Postgres-write fallback is silent
+
+`distensor/cloud/registry/hybrid.py:174-176`. Worker registration writes to
+Redis (hot path), then attempts Postgres; on `SQLAlchemyError` the failure is
+logged at `warning` and registration "completes". After a Redis restart,
+workers exist in Postgres but not in Redis (or vice versa). `AllocationService`
+queries Postgres and sees no workers. Fix: writes to both stores must be a
+single transactional unit, or registration must fail if either store fails.
+
+#### 19. `MeteringInterceptor` records nothing
+
+`distensor/cloud/grpc/interceptor.py:424-434` debug-logs intent to record
+usage but never invokes `AccountingService.record_usage()`. Catches generic
+`Exception` and logs warning. Billing is incomplete and inaccurate; provider
+underpayment, trainer overstatement, no audit trail. Fix: route the per-RPC
+hook through the real `AccountingService`; raise on persistence failure
+rather than swallow.
+
+#### 20. `MeshService.RequestAllocation` marks workers busy with no durable lease
+
+`distensor/hub/services/mesh.py:675`. Worker status set to `"busy"` in the
+in-memory registry; no allocation lease record is created. If the hub crashes
+between marking-busy and the next checkpoint, workers are orphaned `busy`
+forever. Fix: lease must be created in the same atomic step as the
+status flip; on hub restart, reconcile from the lease store and re-mark
+workers `available` if their lease has expired.
+
+#### 21. ZeRO-3 optimizer step silently skips when uninitialized
+
+`distensor/optim/zero3.py:312-338`. `optimizer_step()` returns `0.0` if
+`self.optimizer is None or self.local_flat_params is None`. A user who
+forgets to call `create_optimizer()` gets a quiet no-op param update. Fix:
+raise `InvalidStateError` instead of returning `0.0`.
+
+#### 22. `QuantizationCompressor.reset_state()` is `pass`
+
+`distensor/primitives/compression.py:263-264`. Sibling compressors (TopK,
+RandomK, OneBit) reset error-feedback buffers; the quantizer doesn't. Fix:
+implement the reset or document why quantization has no error-feedback
+state.
+
+### LOW (cleanup, not correctness)
+
+- `distensor/sync/pp_transfer.py:486-487` — `_get_or_create_connection` always
+  returns `None`; dead code from the deprecated `p2p_manager`. Delete.
+- `distensor/node/services/p2p.py:277` — misleading comment in
+  `AllReduceStream` says "in real impl, would do reduction"; the transport is
+  correctly transport-only and reduction happens in `sync/ring_allreduce.py`.
+  Comment, not code.
+- `distensor/checkpoint/distributed.py:179, 201` — `save_local()` loops
+  `PP×TP` but writes `{}` for non-`(0,0)` shards. Safe only when local mode =
+  single stage; structure misleads the reader.
+
+### Cross-cutting: why tests didn't catch any of this
+
+The gRPC service layer **has zero unit tests**. `tests/hub/` contains 2 files
+(`test_planner.py`, `test_topology.py`) — no `test_checkpoint_service.py`,
+no `test_training_service.py`, no `test_mesh_service.py`. `tests/cloud/`
+**does not exist**. Sandbox scenarios assert *shape* (manifest parses, files
+exist, training runs) not *values* (checksum matches `sha256sum` of bytes,
+loss decreases, ranks are distinct). All scenarios that exercise allocation
+use DP-only, hiding the hardcoded `tp_rank=0, pp_rank=0`. Proto schema
+allows `success=False` with empty `error` — no invariant check.
+
+Guardrails to add alongside the fixes (none of which exist today):
+
+- CI grep rules: fail the build on `checksum.*["\'].*mock["\']`,
+  `success\s*=\s*False[^,)]*[,)](?!.*error\s*=)`, hardcoded
+  `\d+\s*\*\s*1024\s*\*\s*1024\s*\*\s*1024` in `*/services/*.py`,
+  `NotImplementedError` outside `tests/`.
+- New test trees: `tests/hub/services/`, `tests/cloud/services/` —
+  per-handler unit tests with mocked storage/DB and real handler logic,
+  asserting on values.
+- Sandbox scenario hardening: extend `dp_tp_pp` to assert 8 distinct
+  `(dp,tp,pp)` triples; assert checkpoint SHA-256 matches `sha256sum` of the
+  on-disk bytes; assert loss varies across steps; assert `GetDiagnostics`
+  differs across two workers.
+- Proto invariant (validator or test): every response with `success=False`
+  must carry a non-empty `error.message`.
+
+### Recommended order to tackle
+
+1. **Track A — delete the dead stubs** (one PR, lowest risk, clears the
+   attack surface): items 11, 13, 17 plus the LOW deletions above. Pure
+   subtractive change; no behavior shifts in real code paths.
+2. **Track B — fail-fast guards on real code paths**: items 15, 16, 21 —
+   each is a single `raise` swap with a small test update.
+3. **ADR + item 14** — write
+   `docs/architecture/decisions/0007-unified-rank-assignment.md` (next
+   number) before changing code. Then unify cloud, hub, and worker on the
+   row-major formula. This is the load-bearing fix.
+4. **Item 12** — proto change + worker `GetDiagnostics` RPC + hub fan-out.
+   Proto change is non-trivial; sequence carefully.
+5. **Items 18, 19, 20, 22** — registry consistency, real metering, durable
+   lease, quantizer reset. Each is independent.
+6. **Track C guardrails** in parallel from day one. Lint rules and the new
+   test trees should land **before** any item is declared fixed, so the
+   regression net catches any backslide.
+
+Per-item actionable docs should be created under `plan/todos/11-*.md`
+through `plan/todos/22-*.md` following the existing
+`plan/todos/01-interleaved-1f1b.md` template (Problem / Context /
+Requirements / Acceptance criteria / Files to touch / References).
 
 ---
 

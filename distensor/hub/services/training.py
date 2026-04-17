@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from distensor.proto import (
     Diagnostics,
@@ -19,7 +19,6 @@ from distensor.proto import (
     MemoryInfo,
     OptimizerStepRequest,
     OptimizerStepResponse,
-    Timing,
 )
 from distensor.proto.services_pb2 import StreamMetricsRequest, TrainingMetrics
 from distensor.proto.services_pb2_grpc import TrainingServiceServicer
@@ -159,8 +158,6 @@ class TrainingServiceImpl(TrainingServiceServicer):
         self._job_registry = job_registry
         self._node_registry = node_registry
         self._state_registry = state_registry or TrainingStateRegistry()
-        self._pending_results: dict[str, dict[str, Any]] = {}
-        self._lock = threading.Lock()
 
     @property
     def state_registry(self) -> TrainingStateRegistry:
@@ -182,91 +179,35 @@ class TrainingServiceImpl(TrainingServiceServicer):
         """Get loss history for a job."""
         return self._state_registry.get_losses(job_id)
 
-    def set_pending_result(
-        self,
-        job_id: str,
-        loss: float,
-        grad_norm: float,
-        timing: dict[str, float] | None = None,
-    ) -> None:
-        """Set a pending result for the next ForwardBackward call.
-
-        Args:
-            job_id: Job ID.
-            loss: Computed loss.
-            grad_norm: Computed gradient norm.
-            timing: Timing breakdown (forward_ms, backward_ms, comm_ms).
-        """
-        with self._lock:
-            self._pending_results[job_id] = {
-                "loss": loss,
-                "grad_norm": grad_norm,
-                "timing": timing or {},
-            }
-
     def ForwardBackward(
         self, request: ForwardBackwardRequest, context: grpc.ServicerContext
     ) -> LossResult:
-        """Execute forward-backward pass.
+        """Not implemented on the hub.
 
-        Returns pending result if set, otherwise returns error.
+        Forward/backward execution happens on workers via PipelineScheduler.
+        Trainers should call Trainer.train_step() (which drives the scheduler
+        and worker-direct RPCs), not this RPC.
         """
-        del context  # unused
-        job_id = request.job_id.uuid if request.job_id else ""
-
-        job = self._job_registry.get(job_id)
-        if job is None:
-            return LossResult(success=False)
-
-        # Check for pending result
-        with self._lock:
-            pending = self._pending_results.pop(job_id, None)
-
-        if pending is not None:
-            loss = pending["loss"]
-            grad_norm = pending["grad_norm"]
-            timing_data = pending.get("timing", {})
-
-            self._state_registry.set_loss(job_id, loss, grad_norm)
-
-            return LossResult(
-                loss=loss,
-                gradient_norm=grad_norm,
-                micro_batch_losses=[loss],
-                timing=Timing(
-                    total_ms=timing_data.get("total_ms", 0.0),
-                    forward_ms=timing_data.get("forward_ms", 0.0),
-                    backward_ms=timing_data.get("backward_ms", 0.0),
-                    comm_ms=timing_data.get("comm_ms", 0.0),
-                ),
-                success=True,
-            )
-
-        # No pending result
-        return LossResult(success=False)
+        del request, context
+        raise NotImplementedError(
+            "Hub TrainingService.ForwardBackward is not implemented. "
+            "Forward/backward runs on workers via PipelineScheduler; "
+            "use Trainer.train_step() instead."
+        )
 
     def OptimizerStep(
         self, request: OptimizerStepRequest, context: grpc.ServicerContext
     ) -> OptimizerStepResponse:
-        """Execute optimizer step."""
-        del context  # unused
-        job_id = request.job_id.uuid if request.job_id else ""
+        """Not implemented on the hub.
 
-        job = self._job_registry.get(job_id)
-        if job is None:
-            return OptimizerStepResponse(success=False)
-
-        state = self._state_registry.get_or_create(job_id)
-        grad_norm = state.grad_norms[-1] if state.grad_norms else 0.0
-
-        clip_norm = request.gradient_clip_norm if request.gradient_clip_norm > 0 else float("inf")
-        grad_norm_after = min(grad_norm, clip_norm)
-
-        return OptimizerStepResponse(
-            success=True,
-            gradient_norm_before_clip=grad_norm,
-            gradient_norm_after_clip=grad_norm_after,
-            learning_rate=state.learning_rate,
+        Optimizer step runs on workers (ComputeService) under Trainer
+        orchestration. This RPC exists in the proto but has no server-side
+        implementation.
+        """
+        del request, context
+        raise NotImplementedError(
+            "Hub TrainingService.OptimizerStep is not implemented. "
+            "Optimizer step runs on workers under Trainer orchestration."
         )
 
     def GetDiagnostics(
