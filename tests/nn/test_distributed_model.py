@@ -5,7 +5,7 @@ import torch.nn as nn
 from absl.testing import absltest
 
 from distensor.core.config import ParallelConfig
-from distensor.core.exceptions import ConfigurationError, InvalidStateError
+from distensor.core.exceptions import ConfigurationError, InvalidStateError, TraceabilityError
 from distensor.nn import DistributedModel, LossResult, ShardingSpec, StageMapping
 from distensor.nn.sharding import Replicate, Shard
 
@@ -119,6 +119,51 @@ class DistributedModelCreationTest(absltest.TestCase):
         )
         dist_model = DistributedModel(model, config, mapping, tp_spec)
         self.assertEqual(dist_model.tensor_parallel_spec, tp_spec)
+
+    def test_meta_model_traceable_constructs_ok(self) -> None:
+        """A traceable meta-device model passes validation at construction.
+
+        torch.fx.symbolic_trace is a symbolic pass over forward() that does
+        not execute the model; it works on meta because shape/dtype is all
+        it needs. Meta models go through the same traceability check as
+        materialized ones (ADR note: meta is precisely when tracing is
+        most useful — validates structure without holding real weights).
+        """
+        with torch.device("meta"):
+            model = SimpleModel()
+        config = ParallelConfig(pipeline_parallel=2)
+        mapping = StageMapping.from_dict({0: ["layer0"], 1: ["layer1"]})
+        dist_model = DistributedModel(model, config, mapping)
+        self.assertEqual(dist_model.partition_plan.num_stages, 2)
+
+    def test_meta_model_untraceable_raises(self) -> None:
+        """Meta models with FX-hostile control flow fail at construction.
+
+        Previously the meta branch skipped trace_model entirely, so a
+        structurally-broken meta model silently passed validation and
+        only surfaced much later (on a worker, under load). Now it fails
+        at __init__ like the non-meta path.
+        """
+
+        class UntraceableMetaModel(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.layer0 = nn.Linear(10, 10)
+                self.layer1 = nn.Linear(10, 10)
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                x = self.layer0(x)
+                # Data-dependent control flow: torch.fx cannot trace this.
+                if x.sum() > 0:
+                    return self.layer1(x)
+                return -self.layer1(x)
+
+        with torch.device("meta"):
+            model = UntraceableMetaModel()
+        config = ParallelConfig(pipeline_parallel=2)
+        mapping = StageMapping.from_dict({0: ["layer0"], 1: ["layer1"]})
+        with self.assertRaises(TraceabilityError):
+            DistributedModel(model, config, mapping)
 
 
 class DistributedModelPropertiesTest(absltest.TestCase):

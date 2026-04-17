@@ -94,17 +94,15 @@ contract so a future re-open-coding of the formula fails loudly.
 Follow-up: end-to-end `sp_rank` support on the worker side (`WorkerTopology`
 still drops SP), tracked separately.
 
-#### 15. `DistributedModel.forward_backward` returns `loss=0.0` on meta device
+#### 15. `DistributedModel.forward_backward` returns `loss=0.0` on meta device ✅ LANDED
 
-`distensor/nn/distributed_model.py:284-290`. A user calling `forward_backward`
-on a meta-device model (e.g. via `from_pretrained`) silently gets
-`LossResult(loss=0.0, attribution={"mode": "meta_device"})` forever — no NaN,
-no exception, training appears to "complete". Related: lines 162-184 skip
-`trace_model` and `analyze_model` on meta and catch all `analyze_model`
-exceptions with bare `except Exception: pass`. Fix: raise `InvalidStateError`
-on meta `forward_backward`; *enable* tracing on meta (it's most useful when
-weights aren't materialized); narrow the bare except to specific exception
-classes from `analyze_model`.
+`distensor/nn/distributed_model.py:284-290`. Track B.2: fail-fast raise
+`InvalidStateError` on meta `forward_backward`; narrowed the bare except
+around `analyze_model` to specific exception classes. Follow-up also
+landed: `trace_model` is now executed on meta (FX symbolic trace is a
+shape/dtype pass, works fine on meta; was previously skipped so
+structurally-broken meta models passed validation silently). Regression
+test `test_meta_model_untraceable_raises` locks the contract.
 
 ### HIGH silent stubs
 

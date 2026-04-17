@@ -166,12 +166,11 @@ class DistributedModel:
                 {"errors": errors},
             )
 
-        # Trace model (validates traceability) - skip for meta device
-        if not self._is_meta:
-            try:
-                trace_model(self._model)
-            except TraceabilityError:
-                raise
+        # Trace model (validates traceability). FX symbolic trace is a
+        # shape/dtype pass that does not execute forward, so it works on
+        # meta device — and meta is precisely when it's most useful
+        # (validates structure before workers materialize real weights).
+        trace_model(self._model)
 
     def _build_partition_plan(self) -> PartitionPlan:
         """Build partition plan from validated configuration."""
