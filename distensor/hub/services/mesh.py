@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -104,6 +105,11 @@ class MeshServiceImpl(MeshServiceServicer):
         self._config = config
         self._redis = redis
         self._lease_store = lease_store if lease_store is not None else MeshLeaseStore()
+        # Background lease reaper — initialized lazily via
+        # ``start_lease_reaper()`` so tests that construct MeshServiceImpl
+        # don't inherit an unstoppable thread.
+        self._reaper_thread: threading.Thread | None = None
+        self._reaper_stop: threading.Event | None = None
         # Detect once whether the registry's register() accepts the
         # provider_id_override kwarg. This avoids using `except TypeError`
         # as a capability probe — a TypeError raised *inside* register()
@@ -792,3 +798,76 @@ class MeshServiceImpl(MeshServiceServicer):
         if expired:
             logger.info(f"expire_stale_leases: expired {len(expired)} allocations")
         return len(expired)
+
+    # ------------------------------------------------------------------
+    # Background lease reaper
+    # ------------------------------------------------------------------
+
+    def start_lease_reaper(self, interval_seconds: float = 60.0) -> None:
+        """Start a background thread that periodically sweeps stale leases.
+
+        Idempotent: calling twice is a no-op (returns silently if a
+        reaper is already running). The thread is marked daemon so it
+        does not block process shutdown, but callers should still invoke
+        :meth:`stop_lease_reaper` for a clean exit — exceptions during a
+        sweep are logged, not propagated, but the thread keeps running.
+
+        Args:
+            interval_seconds: Seconds to wait between sweeps. Defaults
+                to 60 s, which is far shorter than typical lease
+                durations (``lease_duration_seconds`` defaults to 3600)
+                so any orphan is reclaimed within a minute.
+        """
+        if self._reaper_thread is not None and self._reaper_thread.is_alive():
+            return
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=self._reaper_loop,
+            args=(interval_seconds, stop),
+            name="mesh-lease-reaper",
+            daemon=True,
+        )
+        self._reaper_stop = stop
+        self._reaper_thread = thread
+        thread.start()
+        logger.info("Started mesh lease reaper (interval=%.1fs)", interval_seconds)
+
+    def stop_lease_reaper(self, join_timeout: float = 5.0) -> None:
+        """Signal the reaper to exit and wait for it.
+
+        Idempotent: no-op if the reaper is not running. Best-effort
+        join — if the thread doesn't respond within ``join_timeout`` we
+        still clear the reference so a subsequent ``start`` works.
+        """
+        thread = self._reaper_thread
+        stop = self._reaper_stop
+        if thread is None or stop is None:
+            return
+        stop.set()
+        thread.join(timeout=join_timeout)
+        if thread.is_alive():
+            logger.warning(
+                "Mesh lease reaper did not stop within %.1fs; forcing detach",
+                join_timeout,
+            )
+        self._reaper_thread = None
+        self._reaper_stop = None
+
+    def _reaper_loop(self, interval: float, stop: threading.Event) -> None:
+        """Reaper thread body.
+
+        Uses ``Event.wait(timeout)`` for cancellable sleep — ``stop.set()``
+        wakes the thread immediately, the thread drains one last sweep,
+        then exits. Any exception in a sweep is logged; the reaper does
+        not bubble them up because the loop must keep running across
+        transient Redis/registry flakes.
+        """
+        while not stop.is_set():
+            try:
+                self.expire_stale_leases()
+            except Exception as exc:
+                # Bare Exception by design — a reaper that dies on the
+                # first transient failure is worse than one that logs
+                # and retries on the next tick.
+                logger.exception("Lease reaper sweep failed: %s", exc)
+            stop.wait(timeout=interval)

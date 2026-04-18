@@ -189,13 +189,31 @@ Tests in `tests/hub/test_mesh_leases.py` (store unit tests) and
 `tests/hub/test_mesh_lease_expiry.py` (integration: real NodeRegistry
 + MeshServiceImpl, deterministic `now` override).
 
-**Follow-up — cross-restart durability.** The in-memory store loses
-leases when the hub process dies. For the cloud hub (HybridNodeRegistry
-backed by Redis + Postgres) a Redis-backed store with native TTL
-should be injected via the `lease_store` constructor parameter; its
-interface must match `MeshLeaseStore` so the service stays agnostic.
-Also pending: a background task that calls `expire_stale_leases()` on
-a cadence; currently the method is exposed but not scheduled anywhere.
+**Follow-up — cross-restart durability ✅ LANDED.** Added
+`MeshLeaseStoreProtocol` (structural type) plus
+`RedisMeshLeaseStore` (`distensor/hub/registry/mesh_leases_redis.py`)
+with `mesh-lease:` / `mesh-lease-run:` schema, pipelined MULTI/EXEC
+writes, SCAN-based reads, and deliberate avoidance of Redis TTL (so
+the reaper retains the run/node mapping needed to flip worker status).
+Contract tests in `tests/hub/test_mesh_leases_redis.py` mirror the
+in-memory tests using a hand-rolled `FakeRedisClient` — no external
+`fakeredis` dependency.
+
+**Follow-up — background reaper ✅ LANDED.**
+`MeshServiceImpl.start_lease_reaper(interval_seconds)` /
+`stop_lease_reaper(join_timeout)` — daemon thread with
+cancellable `Event.wait` sleep, catches any sweep exception so a
+transient Redis/registry blip doesn't kill the thread. Tests cover
+idempotent start/stop, real periodic sweep (bounded busy-wait), and
+survival across transient failures.
+
+**Pending — hub server wiring.** `distensor/hub/server.py` still
+needs to (a) inject `RedisMeshLeaseStore(redis)` into
+`MeshServiceImpl` when `config.use_hybrid_registry` is True, and (b)
+call `start_lease_reaper()` at startup + `stop_lease_reaper()` at
+graceful shutdown. Deferred because the hub/server.py file is
+currently being edited by another agent (audit item #12); this is a
+one-line integration on top of their work once it merges.
 
 #### 21. ZeRO-3 optimizer step silently skips when uninitialized
 
