@@ -30,6 +30,7 @@ from distensor.comm.messages import (
     is_distensor_version_compatible,
     make_version_header,
 )
+from distensor.core.exceptions import RegistryPersistenceError
 from distensor.hub.registry.mesh_leases import MeshLeaseStore, MeshLeaseStoreProtocol
 from distensor.hub.registry.mesh_leases_redis import RedisMeshLeaseStore
 from distensor.proto import (
@@ -312,12 +313,33 @@ class MeshServiceImpl(MeshServiceServicer):
         # Register to registry, passing provider_id from gRPC auth context
         # if the registry supports it (HybridNodeRegistry).
         provider_id_override = self._extract_provider_id(context)
-        if provider_id_override is not None and self._registry_accepts_provider_override:
-            self._registry.register(
-                node.node_id, node_info, provider_id_override=provider_id_override
+        try:
+            if provider_id_override is not None and self._registry_accepts_provider_override:
+                self._registry.register(
+                    node.node_id, node_info, provider_id_override=provider_id_override
+                )
+            else:
+                self._registry.register(node.node_id, node_info)
+        except RegistryPersistenceError as err:
+            # Registry backend (Redis/Postgres) failure. Surface a structured
+            # UNAVAILABLE so workers back off intelligently instead of spinning
+            # on StatusCode.UNKNOWN. See GitHub #33.
+            logger.error(
+                f"RegisterNode {node.node_id} failed: "
+                f"{err.backend} backend unavailable: {err.message}"
             )
-        else:
-            self._registry.register(node.node_id, node_info)
+            return RegisterNodeResponse(
+                version=make_version_header(),
+                success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_UNAVAILABLE,
+                    message=(
+                        f"Registry {err.backend} backend unavailable; "
+                        "worker should retry with backoff"
+                    ),
+                    details={"backend": err.backend, "node_id": node.node_id},
+                ),
+            )
         if self._connection_pool is not None:
             self._connection_pool.register(node_info)
 

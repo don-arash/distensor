@@ -89,6 +89,11 @@ class CloudMetrics:
             "distensor_workers_pruned_total",
             "Workers pruned due to staleness",
         )
+        self.register_persistence_failures = Counter(
+            "distensor_hub_register_persistence_failures_total",
+            "HybridNodeRegistry.register() failures by backend (see GitHub #33)",
+            ["backend"],
+        )
 
         # Run metrics
         self.runs_total = Counter(

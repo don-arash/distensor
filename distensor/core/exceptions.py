@@ -98,6 +98,21 @@ class ProfilingError(DisTensorError):
     """Profiling execution or analysis failures."""
 
 
+class RegistryPersistenceError(DisTensorError):
+    """A registry persistence backend (Redis, Postgres) failed during a write.
+
+    Raised by ``HybridNodeRegistry`` when a Redis or Postgres write fails.
+    The ``backend`` detail identifies which store failed so callers (notably
+    ``MeshService``) can translate it into a structured gRPC ``UNAVAILABLE``
+    response instead of letting the underlying driver exception propagate as
+    ``UNKNOWN``. See GitHub issue #33.
+    """
+
+    def __init__(self, message: str, backend: str) -> None:
+        super().__init__(message, {"backend": backend})
+        self.backend = backend
+
+
 class AuthenticationError(DisTensorError):
     """Authentication failed (invalid or missing credentials)."""
 

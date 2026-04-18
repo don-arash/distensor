@@ -26,10 +26,12 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+import redis as redis_lib
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from distensor.cloud.db.models import Provider, Worker
+from distensor.core.exceptions import RegistryPersistenceError
 from distensor.hub.config import NodeInfo
 from distensor.hub.registry.base import NodeRegistryInterface
 
@@ -41,6 +43,21 @@ if TYPE_CHECKING:
     from distensor.cloud.cache.redis_client import RedisClient
 
 logger = logging.getLogger(__name__)
+
+
+def _record_persistence_failure(backend: str) -> None:
+    """Bump the registry persistence-failure counter for ``backend``.
+
+    Lazy/best-effort: prometheus_client and CloudMetrics are only imported
+    inside the call so the registry stays importable in environments where
+    the cloud observability stack is not initialized (tests, sandbox).
+    """
+    try:
+        from distensor.cloud.observability.metrics import metrics
+
+        metrics.register_persistence_failures.labels(backend=backend).inc()
+    except Exception as exc:  # pragma: no cover - metrics must never mask the real failure
+        logger.debug(f"register persistence-failure metric not recorded: {exc}")
 
 
 class HybridNodeRegistry(NodeRegistryInterface):
@@ -92,19 +109,29 @@ class HybridNodeRegistry(NodeRegistryInterface):
         now = datetime.now(timezone.utc)
 
         # 1. Write to Redis (active state)
-        self._redis.set_worker(
-            node_id=node_id,
-            endpoint=info.endpoint,
-            p2p_endpoint=info.p2p_endpoint,
-            status=info.status,
-            region=info.region,
-            compute_backend=info.compute_backend,
-            gpu_type=info.gpu_type,
-            gpu_memory_gb=info.gpu_memory_gb,
-            distensor_version=info.distensor_version,
-            protocol_version=info.protocol_version,
-            heartbeat_ttl=self._stale_timeout,
-        )
+        try:
+            self._redis.set_worker(
+                node_id=node_id,
+                endpoint=info.endpoint,
+                p2p_endpoint=info.p2p_endpoint,
+                status=info.status,
+                region=info.region,
+                compute_backend=info.compute_backend,
+                gpu_type=info.gpu_type,
+                gpu_memory_gb=info.gpu_memory_gb,
+                distensor_version=info.distensor_version,
+                protocol_version=info.protocol_version,
+                heartbeat_ttl=self._stale_timeout,
+            )
+        except redis_lib.RedisError as err:
+            # Bubble up as a structured domain exception so MeshService can
+            # translate to gRPC UNAVAILABLE instead of the raw driver error
+            # surfacing as StatusCode.UNKNOWN. See GitHub #33.
+            _record_persistence_failure("redis")
+            logger.error(f"Redis register failed for {node_id}: {err}")
+            raise RegistryPersistenceError(
+                f"Redis write failed for {node_id}: {err}", backend="redis"
+            ) from err
 
         # 2. Write to Postgres (durable record)
         try:
@@ -171,13 +198,15 @@ class HybridNodeRegistry(NodeRegistryInterface):
 
                 session.commit()
                 logger.debug(f"Registered node {node_id} (Redis + Postgres)")
-        except SQLAlchemyError:
+        except SQLAlchemyError as err:
             # Postgres is the durable side and AllocationService queries it;
             # letting a Postgres failure pass silently while Redis has the
             # record leaves the registry permanently desynchronized (workers
             # visible over the heartbeat path but unallocatable). Roll back
-            # the Redis write best-effort and propagate so the caller
-            # observes the failure and can retry or alert.
+            # the Redis write best-effort and propagate as a structured
+            # domain exception so MeshService can return UNAVAILABLE instead
+            # of letting SQLAlchemyError escape as UNKNOWN. See GitHub #33.
+            _record_persistence_failure("postgres")
             try:
                 self._redis.delete_worker(node_id)
             except Exception as cleanup_err:
@@ -189,7 +218,9 @@ class HybridNodeRegistry(NodeRegistryInterface):
                     cleanup_err,
                 )
             logger.error(f"Postgres register failed for {node_id}; Redis rolled back")
-            raise
+            raise RegistryPersistenceError(
+                f"Postgres write failed for {node_id}: {err}", backend="postgres"
+            ) from err
 
     def unregister(self, node_id: str) -> bool:
         """Remove a node from the registry.
