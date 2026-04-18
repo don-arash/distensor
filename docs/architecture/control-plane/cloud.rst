@@ -88,7 +88,17 @@ consumed by the FastAPI routers:
   and providers.
 - **RunService** (``run.py``): Run lifecycle (create, progress, cancel, query).
 - **AllocationService** (``allocation.py``): Matchmaking, lease acquisition and
-  renewal.
+  renewal. Allocation requests with ``worker_count > 1`` must carry
+  explicit ``data_parallel`` / ``tensor_parallel`` / ``pipeline_parallel``
+  degrees whose product equals ``worker_count``; the service validates
+  that and raises ``InvalidTopologyError`` otherwise. Rank assignment
+  delegates to ``distensor.core.topology.decompose_rank`` — the same
+  helper used by the hub and the worker-side ``WorkerTopology`` — so
+  no silent divergence can re-emerge between the three callers (see
+  :doc:`../decisions/0007-unified-rank-assignment`). Candidate workers
+  are sorted deterministically by ``(region, gpu_type, node_id)``
+  before decomposition, so re-allocating the same pool yields the
+  same rank-for-worker mapping across hub restarts.
 - **WorkerRegistryService** (``worker_registry.py``): Read-only views over the
   Hub-written worker state in Redis + Postgres.
 - **AccountingService** (``accounting.py``): Usage tracking and the billing

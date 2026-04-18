@@ -152,11 +152,14 @@ single-process dev loops):
     └── optimizer/
         └── pp0_tp0.pt                      # Optimizer state (if requested)
 
-``save_local`` iterates ``range(pipeline_parallel) × range(tensor_parallel)``
-and writes the driver's full ``model.state_dict()`` **only** into the
-``(stage 0, tp 0)`` shard, leaving every other coordinate as an empty
-placeholder. Loading back via ``load_local`` concatenates the shard
-states (in practice, reads the one non-empty file).
+``save_local`` writes exactly one model shard (and, if requested, one
+optimizer shard) at the canonical ``(stage 0, tp 0)`` coordinates.
+Local mode is single-process single-shard by definition; the earlier
+implementation looped ``pipeline_parallel x tensor_parallel`` and left
+every non-``(0,0)`` cell as an empty-dict placeholder, which confused
+readers for no benefit. The load path (``load_local``) still merges
+shards via ``dict.update`` so checkpoints written by the old layout
+continue to deserialize correctly.
 
 CheckpointManifest
 ------------------
