@@ -289,10 +289,17 @@ Guardrails to add alongside the fixes (partial Track C landed):
 - **Pending:** `tests/cloud/services/` — defer until item #14 lands
   (AllocationService requires DB/Redis fixtures; scaffolding it today
   against broken rank logic would just codify the bug).
-- Sandbox scenario hardening: extend `dp_tp_pp` to assert 8 distinct
-  `(dp,tp,pp)` triples; assert checkpoint SHA-256 matches `sha256sum` of the
-  on-disk bytes; assert loss varies across steps; assert `GetDiagnostics`
-  differs across two workers.
+- ✅ LANDED (mostly): Sandbox scenario hardening. `SandboxOrchestrator.verify_checkpoint`
+  now also (a) recomputes SHA-256 on each shard's bytes and fails on
+  manifest-vs-disk mismatch, (b) asserts every `(dp_rank, tp_rank,
+  stage_id)` triple in the manifest is unique. `dp_tp_pp` scenario
+  additionally asserts loss varies across steps (catches a stubbed
+  forward/backward that reports the same loss every step). Regression
+  tests in `tests/sandbox/test_orchestrator_verify.py` exercise each
+  invariant on hand-crafted manifests — no docker required.
+  **Remaining:** "`GetDiagnostics` differs across two workers" is
+  blocked on item #12 landing the real fan-out; will drop into the
+  scenario at that point.
 - ✅ LANDED: Proto invariant — AST-based static check in
   `tests/proto/test_response_invariant.py` rejects any
   `return X(success=False)` that lacks an explanatory kwarg

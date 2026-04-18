@@ -59,11 +59,25 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     assert result.total_steps > 0, "No training steps completed"
     logger.info(f"Completed {result.total_steps} steps")
 
-    # Verify checkpoint
+    # Loss must vary across steps. Audit scenario: a stubbed trainer that
+    # reports the same loss every step would pass the "total_steps > 0"
+    # assertion silently; this one catches that failure mode. The check
+    # is "more than one distinct value", not "monotone decreasing", so
+    # it is robust to legitimate noise in early training.
+    distinct_losses = len({round(loss, 8) for loss in result.loss_history})
+    assert distinct_losses > 1, (
+        f"Loss did not vary across {len(result.loss_history)} steps — "
+        f"every step reported the same value. This is the signature of "
+        f"a stubbed forward/backward pass or a silent optimizer no-op."
+    )
+
+    # Verify checkpoint (manifest, shard files present, torch-loadable,
+    # SHA-256 matches disk bytes, distinct (dp,tp,pp) rank coordinates).
     assert orch.verify_checkpoint("dp_tp_pp"), "Checkpoint verification failed"
 
     logger.info(
         f"DP+TP+PP scenario complete: "
         f"loss {result.loss_history[0]:.4f} -> {result.final_loss:.4f}, "
-        f"workers={config.total_workers}"
+        f"workers={config.total_workers}, "
+        f"distinct_losses={distinct_losses}/{len(result.loss_history)}"
     )
