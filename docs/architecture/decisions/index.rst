@@ -31,6 +31,8 @@ two pages — longer ADRs rot faster.
    0003-hub-cloud-split
    0004-hybrid-node-registry
    0005-immutable-execution-plans
+   0007-unified-rank-assignment
+   0008-mlx-deferred-mps-primary
 
 .. toctree::
    :maxdepth: 1

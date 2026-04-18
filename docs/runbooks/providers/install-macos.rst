@@ -197,10 +197,20 @@ TUI shows "server offline"
 - Start it: ``distensor-server start``
 - Check that ``~/.distensor/server.port`` exists and the port is reachable
 
-MPS / MLX not detected
-^^^^^^^^^^^^^^^^^^^^^^
+MPS not detected
+^^^^^^^^^^^^^^^^
+
+MPS is the active training backend on Apple Silicon. The TUI dashboard
+and sidebar show the resolved accelerator as ``Apple M4 Pro (MPS)`` (or
+your chip) when it is working. If you see ``cpu`` instead:
 
 - Ensure you are on Apple Silicon (``uname -m`` should print ``arm64``)
 - Check torch: ``python -c "import torch; print(torch.backends.mps.is_available())"``
-- Check MLX: ``python -c "import mlx.core"``
 - Run the health screen in the TUI (press ``h``) for a full diagnostic
+
+MLX is installed on Apple Silicon but **not** the active backend — it is
+advertised as a capability for future MLX-aware workloads only. See
+:doc:`ADR-0008 </architecture/decisions/0008-mlx-deferred-mps-primary>`
+for the rationale. Verify MLX is merely present with
+``python -c "import mlx.core"``; you should not expect the TUI to report
+``backend=mlx``.

@@ -133,15 +133,25 @@ backend exposes a uniform surface (``device``, ``capabilities``,
 ``set_memory_fraction``, ``memory_allocated``):
 
 - ``CUDABackend`` — NVIDIA GPUs, supports memory fraction and
-  multi-GPU indexing.
-- ``MPSBackend`` — Apple Silicon via PyTorch MPS.
+  multi-GPU indexing. Also drives AMD ROCm via HIP.
+- ``MPSBackend`` — Apple Silicon via PyTorch MPS. Executes stock
+  ``nn.Module`` unchanged. No BF16 (PyTorch MPS limitation).
 - ``MLXBackend`` — Apple Silicon via MLX (lazy import).
+  **Not auto-selected.** Dormant: advertises capabilities
+  (``mlx_available=true``, BF16 support) for future scheduling but
+  ``execute()`` requires ``__mlx_aware__ = True`` on the module and
+  refuses silent fallback to PyTorch. See :doc:`ADR-0008 </architecture/decisions/0008-mlx-deferred-mps-primary>`.
 - ``CPUBackend`` — fallback, MKL-accelerated where available.
 
 ``Node._detect_backend`` selects the backend based on
 ``NodeConfig.device`` (``auto`` dispatches to
-``detect_backend``). Multiple shards per node share the same
-backend; there is no separate ``DeviceManager`` class.
+``detect_backend``). Auto-detection priority is
+NVIDIA > AMD (ROCm) > Apple MPS > CPU; MLX is intentionally
+skipped. Multiple shards per node share the same backend; there
+is no separate ``DeviceManager`` class. The resolved accelerator
+name (e.g. ``Apple M4 Pro``, ``NVIDIA A100-SXM4-80GB``) is
+advertised to the hub as ``gpu_type`` and surfaced in the provider
+TUI.
 
 Forward Pass
 ------------
