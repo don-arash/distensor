@@ -8,11 +8,7 @@ from unittest import mock
 import pytest
 from distensor_server.hub_ca import HubCAFetchError, fetch_hub_ca_if_configured
 
-_VALID_PEM = (
-    b"-----BEGIN CERTIFICATE-----\n"
-    b"MIIBhTCCASugAwIBAgIUfake\n"
-    b"-----END CERTIFICATE-----\n"
-)
+_VALID_PEM = b"-----BEGIN CERTIFICATE-----\nMIIBhTCCASugAwIBAgIUfake\n-----END CERTIFICATE-----\n"
 
 
 @pytest.fixture(autouse=True)
