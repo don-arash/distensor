@@ -13,18 +13,18 @@ from typing import TextIO
 
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
-_DIM = "\033[2m"
 
 _LEVEL_COLORS: dict[int, str] = {
-    logging.DEBUG: "\033[36m",      # cyan
-    logging.INFO: "\033[32m",       # green
-    logging.WARNING: "\033[33m",    # yellow
-    logging.ERROR: "\033[31m",      # red
-    logging.CRITICAL: "\033[1;41m", # bold on red bg
+    logging.DEBUG: "\033[96m",      # bright cyan
+    logging.INFO: "\033[92m",       # bright green
+    logging.WARNING: "\033[93m",    # bright yellow
+    logging.ERROR: "\033[91m",      # bright red
+    logging.CRITICAL: "\033[97;41m", # white on red bg
 }
 
-_NAME_COLOR = "\033[35m"   # magenta
-_TIME_COLOR = _DIM          # dim grey
+_NAME_COLOR = "\033[95m"   # bright magenta
+_TIME_COLOR = "\033[94m"   # bright blue
+_LEVEL_WIDTH = 8           # pad level names for column alignment
 
 
 def supports_color(stream: TextIO | None = None) -> bool:
@@ -60,18 +60,19 @@ class ColorFormatter(logging.Formatter):
         original_levelname = record.levelname
         original_name = record.name
         color = _LEVEL_COLORS.get(record.levelno, "")
-        record.levelname = f"{color}{_BOLD}{original_levelname}{_RESET}"
-        record.name = f"{_NAME_COLOR}{original_name}{_RESET}"
+        padded_level = original_levelname.ljust(_LEVEL_WIDTH)
+        record.levelname = f"{_BOLD}{color}{padded_level}{_RESET}"
+        record.name = f"{_BOLD}{_NAME_COLOR}{original_name}{_RESET}"
         try:
             formatted = super().format(record)
         finally:
             record.levelname = original_levelname
             record.name = original_name
 
-        # Dim the leading timestamp if the format starts with %(asctime)s.
+        # Color + bold the leading timestamp when the format leads with it.
         if self._fmt and self._fmt.startswith("%(asctime)s") and record.asctime:
             formatted = formatted.replace(
-                record.asctime, f"{_TIME_COLOR}{record.asctime}{_RESET}", 1
+                record.asctime, f"{_BOLD}{_TIME_COLOR}{record.asctime}{_RESET}", 1
             )
         return formatted
 
