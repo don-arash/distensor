@@ -256,9 +256,24 @@ class AuthInterceptor(grpc.ServerInterceptor):
 
 
 class MeteringInterceptor(grpc.ServerInterceptor):
-    """gRPC server interceptor for usage metering.
+    """gRPC server interceptor for usage metering — NOT WIRED.
 
-    Records usage events for billable operations.
+    **Status:** this interceptor is defined and exported but never
+    installed on any gRPC server in the current codebase. Its per-RPC
+    hook (``_record_usage``) previously debug-logged and discarded every
+    call, producing an invisible billing gap. To prevent anyone enabling
+    it in its current shape, ``_record_usage`` now raises
+    ``NotImplementedError``.
+
+    **Design gap (audit item #19):** ``AccountingService.record_usage_event``
+    requires a ``UsageEvent(run_id, worker_id, ...)``. Most gRPC
+    interceptor-visible calls (heartbeat, register, generic worker RPCs)
+    have no ``run_id`` in scope — attribution only makes sense for
+    training-scoped calls. Real per-RPC metering therefore needs a
+    product decision about which RPCs are billable and how ``run_id``
+    flows into their auth context. The HTTP endpoint
+    ``/api/v1/usage/event`` already exists for explicit training-progress
+    metering and is the working path today.
     """
 
     def __init__(
@@ -413,25 +428,22 @@ class MeteringInterceptor(grpc.ServerInterceptor):
         duration: float,
         success: bool,
     ) -> None:
-        """Record usage event.
+        """Record a usage event for a metered RPC.
 
-        Args:
-            context: gRPC context.
-            method: Method name.
-            duration: Call duration in seconds.
-            success: Whether call succeeded.
+        Not implemented. See the class docstring: the audit flagged this
+        as a silent billing stub, and the real fix requires a product
+        decision about which RPCs are billable and how ``run_id`` flows
+        into auth context. Raising here so that anyone installing this
+        interceptor on a live gRPC server fails loudly instead of
+        dropping billable events on the floor.
         """
-        try:
-            # Extract run_id and worker_id from context if available
-            getattr(context, "auth", None)
-
-            # For now, just log - full metering would extract more info
-            logger.debug(
-                f"Metered call: method={method}, duration={duration:.3f}s, success={success}"
-            )
-
-        except Exception as e:
-            logger.warning(f"Failed to record usage: {e}")
+        del context, method, duration, success
+        raise NotImplementedError(
+            "MeteringInterceptor._record_usage is not implemented. "
+            "Per-RPC metering needs a run_id attribution contract; use "
+            "the HTTP /api/v1/usage/event endpoint for explicit "
+            "training-progress events until that contract exists."
+        )
 
 
 def get_auth_context(context: grpc.ServicerContext) -> AuthContext:

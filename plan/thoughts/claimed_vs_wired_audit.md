@@ -141,14 +141,20 @@ workers exist in Postgres but not in Redis (or vice versa). `AllocationService`
 queries Postgres and sees no workers. Fix: writes to both stores must be a
 single transactional unit, or registration must fail if either store fails.
 
-#### 19. `MeteringInterceptor` records nothing
+#### 19. `MeteringInterceptor` records nothing ✅ STUBBED LOUD
 
-`distensor/cloud/grpc/interceptor.py:424-434` debug-logs intent to record
-usage but never invokes `AccountingService.record_usage()`. Catches generic
-`Exception` and logs warning. Billing is incomplete and inaccurate; provider
-underpayment, trainer overstatement, no audit trail. Fix: route the per-RPC
-hook through the real `AccountingService`; raise on persistence failure
-rather than swallow.
+`distensor/cloud/grpc/interceptor.py:424-434` debug-logged intent to record
+usage but never invoked `AccountingService.record_usage()`. Caught generic
+`Exception`. Also: the interceptor is defined and exported but **never
+installed on any gRPC server** in the codebase. **Resolution:**
+`_record_usage` now raises `NotImplementedError` pointing at the working
+HTTP path (`/api/v1/usage/event`) for explicit training-progress metering.
+The interceptor stays as a placeholder for a future product decision —
+per-RPC metering needs a `run_id` attribution contract (most
+interceptor-visible RPCs like heartbeat/register have no run in scope),
+and designing that is out of scope here. Contract test in
+`tests/cloud/grpc/test_metering.py` locks the raise so silent
+re-enablement is impossible.
 
 #### 20. `MeshService.RequestAllocation` marks workers busy with no durable lease
 
