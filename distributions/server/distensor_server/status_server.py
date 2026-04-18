@@ -154,6 +154,7 @@ def _make_handler(state: dict[str, Any], log_capture: LogCapture):
                     "connected": node_state.get("connected", False),
                     "hub_endpoint": state.get("hub_endpoint", ""),
                     "backend": node_state.get("backend", "unknown"),
+                    "gpu_type": node_state.get("gpu_type", ""),
                     "device": node_state.get("device", "unknown"),
                     "api_key_set": state.get("api_key_set", False),
                 },

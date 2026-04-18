@@ -93,13 +93,16 @@ class Sidebar(Widget):
         connected: bool,
         node_id: str = "—",
         backend: str = "—",
+        gpu_type: str = "",
         memory: str = "",
     ) -> None:
         """Update the connection status display."""
         dot = "[#4ade80]●[/]" if connected else "[#f87171]●[/]"
         label = "connected" if connected else "disconnected"
         detail = node_id
-        if backend != "—":
+        if gpu_type and backend != "—":
+            detail += f" · {gpu_type} ({backend})"
+        elif backend != "—":
             detail += f" · {backend}"
         if memory:
             detail += f" · {memory}"

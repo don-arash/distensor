@@ -141,13 +141,17 @@ class Supervisor:
 
         # Node info
         backend_name = "unknown"
+        gpu_type = ""
         with contextlib.suppress(Exception):
             backend_name = type(node._backend).__name__.replace("Backend", "").lower()
+        with contextlib.suppress(Exception):
+            gpu_type = node._backend.capabilities().device_name
 
         self._state["node"] = {
             "node_id": node.node_id,
             "connected": True,
             "backend": backend_name,
+            "gpu_type": gpu_type,
             "device": self._config.device,
         }
 

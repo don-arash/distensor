@@ -46,12 +46,19 @@ class DashboardContent(Widget):
             return
 
         sup = status.get("supervisor", {})
-        status.get("node", {})
+        node = status.get("node", {})
         work = status.get("work", {})
 
         # Header metadata
         uptime = int(sup.get("uptime_seconds", 0))
         h, m = divmod(uptime // 60, 60)
+        accel_text = ""
+        backend = node.get("backend", "")
+        gpu_type = node.get("gpu_type", "")
+        if gpu_type and backend:
+            accel_text = f" · [#36b5a0]{gpu_type}[/] [#888888]({backend.upper()})[/]"
+        elif backend:
+            accel_text = f" · [#36b5a0]{backend.upper()}[/]"
         hb_text = ""
         if metrics:
             hb = metrics.get("heartbeat", {})
@@ -60,7 +67,7 @@ class DashboardContent(Widget):
                 hb_text = f" · heartbeat [#4ade80]{age:.1f}s ago[/]"
                 if not hb.get("last_ok", False) and hb.get("last_error"):
                     hb_text = f" · heartbeat [#f87171]{hb['last_error']}[/]"
-        meta.update(f"uptime [#36b5a0]{h}h{m:02d}m[/]{hb_text}")
+        meta.update(f"uptime [#36b5a0]{h}h{m:02d}m[/]{accel_text}{hb_text}")
 
         # Metrics
         if metrics:
