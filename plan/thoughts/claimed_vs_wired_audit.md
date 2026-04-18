@@ -211,13 +211,15 @@ transient Redis/registry blip doesn't kill the thread. Tests cover
 idempotent start/stop, real periodic sweep (bounded busy-wait), and
 survival across transient failures.
 
-**Pending — hub server wiring.** `distensor/hub/server.py` still
-needs to (a) inject `RedisMeshLeaseStore(redis)` into
-`MeshServiceImpl` when `config.use_hybrid_registry` is True, and (b)
-call `start_lease_reaper()` at startup + `stop_lease_reaper()` at
-graceful shutdown. Deferred because the hub/server.py file is
-currently being edited by another agent (audit item #12); this is a
-one-line integration on top of their work once it merges.
+**Hub server wiring ✅ LANDED.** (a) resolved in commit `97ed043` —
+`MeshServiceImpl.__init__` now auto-selects `RedisMeshLeaseStore` when
+a `redis` client is present; the hub already passes `redis=...`. (b)
+`distensor/hub/server.py` captures the `MeshServiceImpl` instance,
+calls `start_lease_reaper` after `server.start()` at a cadence tied
+to `node_timeout_seconds / 2` (same rhythm as the node-pruning loop),
+and calls `stop_lease_reaper` in the `stop()` teardown before
+`server.stop()`. Wrapped in `contextlib.suppress(AttributeError)` to
+tolerate partial-construction shutdown paths in tests.
 
 #### 21. ZeRO-3 optimizer step silently skips when uninitialized ✅ LANDED
 
