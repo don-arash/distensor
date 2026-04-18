@@ -55,6 +55,18 @@ run_rule \
   "[0-9]+[[:space:]]*\\*[[:space:]]*1024[[:space:]]*\\*[[:space:]]*1024[[:space:]]*\\*[[:space:]]*1024" \
   distensor/hub/services distensor/cloud/services distensor/node/services
 
+# Rule 3 — bare ``success=False`` return with no error field (item #13).
+# Matches ``return FooResponse(success=False)`` or ``return FooResponse(
+# success=False,)``: a single-arg constructor whose only populated field is
+# ``success=False`` and therefore carries no error message or code. Every
+# audit-found silent-stub return had this exact shape. Legitimate uses
+# (auth.py, compute.py) always pass ``error=...`` or ``error_message=...``
+# alongside and so match a multi-arg constructor shape the regex ignores.
+run_rule \
+  "bare_success_false" \
+  "return X(success=False) with no error field is a silent stub. Populate error= with a message or raise." \
+  "return[[:space:]]+[A-Za-z_][A-Za-z0-9_]*\\([[:space:]]*success[[:space:]]*=[[:space:]]*False[[:space:]]*,?[[:space:]]*\\)"
+
 if (( fail == 0 )); then
   echo "✅ check_no_stubs: clean."
   exit 0

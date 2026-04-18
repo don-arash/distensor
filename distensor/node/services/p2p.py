@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 from distensor.comm import make_version_header
 from distensor.proto import (
     Duration,
+    Error,
+    ErrorCode,
     P2PAck,
     P2PTensorTransfer,
     ProbeRequest,
@@ -243,6 +245,10 @@ class P2PServiceImpl(P2PServiceServicer):
                 version=make_version_header(),
                 sync_id=sync_id,
                 success=False,
+                error=Error(
+                    code=ErrorCode.ERROR_CODE_INVALID_ARGUMENT,
+                    message=f"Unsupported P2P transfer_type: {transfer_type}",
+                ),
             )
 
         elapsed_ms = (time.time() - start) * 1000

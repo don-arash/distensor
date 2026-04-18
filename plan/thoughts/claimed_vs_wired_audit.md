@@ -293,8 +293,16 @@ Guardrails to add alongside the fixes (partial Track C landed):
   `(dp,tp,pp)` triples; assert checkpoint SHA-256 matches `sha256sum` of the
   on-disk bytes; assert loss varies across steps; assert `GetDiagnostics`
   differs across two workers.
-- Proto invariant (validator or test): every response with `success=False`
-  must carry a non-empty `error.message`.
+- ✅ LANDED: Proto invariant — AST-based static check in
+  `tests/proto/test_response_invariant.py` rejects any
+  `return X(success=False)` that lacks an explanatory kwarg
+  (`error`/`error_code`/`error_message`/`code`/`message`). Caught two
+  latent violations on first run: `P2PAck` fallback branch in
+  `node/services/p2p.py` (fixed to populate `error=Error(code=...,
+  message=...)`), and the `RevocationResult` accepts `message=` as its
+  explanatory field (now allow-listed). A parallel shell-based regex
+  rule lives in `scripts/check_no_stubs.sh` for fast grep-time
+  feedback; the pytest version gives the structural rigor.
 
 ### Recommended order to tackle
 
