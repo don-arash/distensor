@@ -27,6 +27,10 @@ FROM python:3.12-slim
 ARG DISTENSOR_VERSION=0.1.0
 ARG DISTENSOR_INDEX_URL=https://api-development-205c.up.railway.app/install/simple/
 ARG DISTENSOR_EXTRA_INDEX_URL=https://pypi.org/simple/
+# Trusted-host override for plain-HTTP dev indexes (e.g. a locally-running
+# cloud API at http://host.docker.internal:8000/install/simple/). Leave
+# empty for production TLS-fronted deployments.
+ARG DISTENSOR_PIP_TRUSTED_HOST=
 # CPU-only torch. GPU variants will override this in PR #2.
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
 
@@ -48,6 +52,7 @@ RUN pip install --index-url "${TORCH_INDEX_URL}" "torch>=2.0"
 RUN pip install \
         --index-url "${DISTENSOR_INDEX_URL}" \
         --extra-index-url "${DISTENSOR_EXTRA_INDEX_URL}" \
+        ${DISTENSOR_PIP_TRUSTED_HOST:+--trusted-host ${DISTENSOR_PIP_TRUSTED_HOST}} \
         "distensor==${DISTENSOR_VERSION}" \
         "distensor-server==${DISTENSOR_VERSION}" \
         "distensor-tui==${DISTENSOR_VERSION}"

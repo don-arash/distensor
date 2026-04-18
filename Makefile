@@ -425,12 +425,16 @@ tui-providers-train:
 
 DISTENSOR_VERSION ?= 0.1.0
 DISTENSOR_INDEX_URL ?= https://api-development-205c.up.railway.app/install/simple/
+# pip rejects plain-HTTP indexes by default; set TRUSTED_HOST when
+# DISTENSOR_INDEX_URL targets a local cloud API over http://.
+DISTENSOR_PIP_TRUSTED_HOST ?=
 DOCKER_PROVIDER_IMAGE ?= distensor-provider:local
 
 docker-provider-build:
 	docker build \
 		--build-arg DISTENSOR_VERSION=$(DISTENSOR_VERSION) \
 		--build-arg DISTENSOR_INDEX_URL=$(DISTENSOR_INDEX_URL) \
+		--build-arg DISTENSOR_PIP_TRUSTED_HOST=$(DISTENSOR_PIP_TRUSTED_HOST) \
 		-t $(DOCKER_PROVIDER_IMAGE) \
 		distributions/docker/
 
