@@ -11,8 +11,23 @@ from distensor.core.exceptions import AuthenticationError
 AUTH_METADATA_KEY = "x-distensor-api-key"
 SESSION_METADATA_KEY = "x-distensor-session-id"
 
-# Type alias for key validator function: returns (is_valid, user_id)
-KeyValidator = Callable[[str], tuple[bool, str | None]]
+# Key validator: returns (is_valid, user_id, provider_id).
+KeyValidator = Callable[[str], tuple[bool, str | None, str | None]]
+
+
+class HubAuthContext:
+    """Auth principal exposed to hub servicers via ``context.auth``.
+
+    Mirrors the shape of ``distensor.cloud.grpc.interceptor.AuthContext`` so
+    hub services can read ``context.auth.provider_id`` / ``context.auth.user_id``
+    uniformly regardless of which interceptor populated it.
+    """
+
+    __slots__ = ("user_id", "provider_id")
+
+    def __init__(self, user_id: str | None = None, provider_id: str | None = None) -> None:
+        self.user_id = user_id
+        self.provider_id = provider_id
 
 
 class ClientAuthInterceptor(grpc.UnaryUnaryClientInterceptor):
@@ -232,13 +247,18 @@ class HubAuthInterceptor(grpc.ServerInterceptor):
             "/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo",
         }
 
-    def _default_validator(self, key: str) -> tuple[bool, str | None]:
-        """Default validator: accept any validly-formatted key."""
+    def _default_validator(self, key: str) -> tuple[bool, str | None, str | None]:
+        """Format-only validator used when no cloud-backed validator is supplied.
+
+        Returns (valid, user_id, provider_id). Standalone mode can't resolve
+        the key's owner, so identity fields are None and servicers treat the
+        call as unattributed.
+        """
         try:
-            parsed = APIKey.parse(key)
-            return True, f"user_{parsed.key_type}"
+            APIKey.parse(key)
+            return True, None, None
         except AuthenticationError:
-            return False, None
+            return False, None, None
 
     def intercept_service(
         self,
@@ -259,13 +279,65 @@ class HubAuthInterceptor(grpc.ServerInterceptor):
         if not api_key:
             return _create_unauthenticated_handler("Missing API key")
 
-        # Validate key
-        valid, _user_id = self._validator(api_key)
+        valid, user_id, provider_id = self._validator(api_key)
         if not valid:
             return _create_unauthenticated_handler("Invalid API key")
 
-        # Key is valid, continue to handler
-        return continuation(handler_call_details)
+        # Wrap the downstream handler so servicers see the authenticated
+        # principal on ``context.auth``. Without this, provider attribution
+        # on worker registration silently defaults to "(default)".
+        handler = continuation(handler_call_details)
+        if handler is None:
+            return None
+        auth = HubAuthContext(user_id=user_id, provider_id=provider_id)
+        return _wrap_handler_with_auth(handler, auth)
+
+
+def _wrap_handler_with_auth(
+    handler: grpc.RpcMethodHandler,
+    auth: HubAuthContext,
+) -> grpc.RpcMethodHandler:
+    """Return a handler that attaches ``auth`` to ``context.auth`` before dispatch."""
+
+    def _unary(fn: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapped(request: Any, context: grpc.ServicerContext) -> Any:
+            context.auth = auth  # type: ignore[attr-defined]
+            return fn(request, context)
+
+        return wrapped
+
+    def _stream(fn: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapped(request_iterator: Any, context: grpc.ServicerContext) -> Any:
+            context.auth = auth  # type: ignore[attr-defined]
+            return fn(request_iterator, context)
+
+        return wrapped
+
+    if handler.unary_unary:
+        return grpc.unary_unary_rpc_method_handler(
+            _unary(handler.unary_unary),
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
+    if handler.unary_stream:
+        return grpc.unary_stream_rpc_method_handler(
+            _unary(handler.unary_stream),
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
+    if handler.stream_unary:
+        return grpc.stream_unary_rpc_method_handler(
+            _stream(handler.stream_unary),
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
+    if handler.stream_stream:
+        return grpc.stream_stream_rpc_method_handler(
+            _stream(handler.stream_stream),
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
+    return handler
 
 
 def _create_unauthenticated_handler(message: str) -> grpc.RpcMethodHandler:

@@ -148,15 +148,15 @@ class Hub:
 
         session_factory = self._session_factory
 
-        def _validate(key: str) -> tuple[bool, str | None]:
+        def _validate(key: str) -> tuple[bool, str | None, str | None]:
             session = session_factory()
             try:
                 auth_svc = AuthService(session, redis=self._redis_client)
                 result = auth_svc.validate_api_key(key)
-                return result.success, result.provider_id or result.user_id
+                return result.success, result.user_id, result.provider_id
             except Exception:
                 logger.warning("Auth validation error", exc_info=True)
-                return False, None
+                return False, None, None
             finally:
                 session.close()
 

@@ -17,6 +17,15 @@ from distensor.auth.interceptor import (
 )
 
 
+def _make_unary_handler(fn) -> grpc.RpcMethodHandler:
+    """Build a real unary-unary handler so HubAuthInterceptor's wrapping path runs."""
+    return grpc.unary_unary_rpc_method_handler(
+        fn,
+        request_deserializer=lambda b: b,
+        response_serializer=lambda v: v,
+    )
+
+
 class ClientAuthInterceptorTest(absltest.TestCase):
     def test_adds_api_key_to_metadata(self) -> None:
         key = APIKey.parse("dst_live_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6")
@@ -155,11 +164,11 @@ class HubAuthInterceptorTest(absltest.TestCase):
         ]
 
         continuation = mock.MagicMock()
-        continuation.return_value = "handler"
+        continuation.return_value = _make_unary_handler(lambda req, ctx: "ok")
 
         result = interceptor.intercept_service(continuation, handler_details)
 
-        self.assertEqual(result, "handler")
+        self.assertIsNotNone(result)
         continuation.assert_called_once()
 
     def test_rejects_missing_key(self) -> None:
@@ -222,10 +231,10 @@ class HubAuthInterceptorTest(absltest.TestCase):
         self.assertEqual(result, "handler")
 
     def test_custom_validator(self) -> None:
-        def custom_validator(key: str) -> tuple[bool, str | None]:
+        def custom_validator(key: str) -> tuple[bool, str | None, str | None]:
             if key == "custom_secret":
-                return True, "custom_user"
-            return False, None
+                return True, "custom_user", None
+            return False, None, None
 
         interceptor = HubAuthInterceptor(validator=custom_validator)
 
@@ -234,15 +243,42 @@ class HubAuthInterceptorTest(absltest.TestCase):
         handler_details.invocation_metadata = [(AUTH_METADATA_KEY, "custom_secret")]
 
         continuation = mock.MagicMock()
-        continuation.return_value = "handler"
+        continuation.return_value = _make_unary_handler(lambda req, ctx: "ok")
 
         result = interceptor.intercept_service(continuation, handler_details)
 
-        self.assertEqual(result, "handler")
+        self.assertIsNotNone(result)
+        continuation.assert_called_once()
+
+    def test_valid_key_injects_auth_context(self) -> None:
+        def custom_validator(_key: str) -> tuple[bool, str | None, str | None]:
+            return True, None, "provider-123"
+
+        interceptor = HubAuthInterceptor(validator=custom_validator)
+
+        handler_details = mock.MagicMock(spec=grpc.HandlerCallDetails)
+        handler_details.method = "/distensor/TestMethod"
+        handler_details.invocation_metadata = [(AUTH_METADATA_KEY, "any")]
+
+        captured = {}
+
+        def inner(_req, ctx):
+            captured["auth"] = ctx.auth
+            return "ok"
+
+        continuation = mock.MagicMock(return_value=_make_unary_handler(inner))
+        handler = interceptor.intercept_service(continuation, handler_details)
+
+        self.assertIsNotNone(handler)
+        ctx = mock.MagicMock(spec=grpc.ServicerContext)
+        handler.unary_unary(None, ctx)
+
+        self.assertEqual(captured["auth"].provider_id, "provider-123")
+        self.assertIsNone(captured["auth"].user_id)
 
     def test_custom_validator_rejection(self) -> None:
-        def custom_validator(_key: str) -> tuple[bool, str | None]:
-            return False, None
+        def custom_validator(_key: str) -> tuple[bool, str | None, str | None]:
+            return False, None, None
 
         interceptor = HubAuthInterceptor(validator=custom_validator)
 
