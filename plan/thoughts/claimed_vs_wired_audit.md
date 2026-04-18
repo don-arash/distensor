@@ -289,9 +289,20 @@ Guardrails to add alongside the fixes (partial Track C landed):
   every Track A / Track C `NotImplementedError` contract. When a hub
   handler is reimplemented for real, the contract test must be
   superseded with a real behavior test in the same file.
-- **Pending:** `tests/cloud/services/` — defer until item #14 lands
-  (AllocationService requires DB/Redis fixtures; scaffolding it today
-  against broken rank logic would just codify the bug).
+- ✅ LANDED: `tests/cloud/services/` scaffolded with a SQLite-backed
+  AllocationService test slice (commit `07c5ff1`). `conftest.py`
+  registers SQLAlchemy `@compiles` hooks rendering Postgres `UUID` as
+  `CHAR(36)` and `JSONB` as `JSON` for the `sqlite` dialect only —
+  production DDL unaffected, no testcontainers dep. 10 behavior tests
+  cover happy paths (DP=1, DP=2 TP=2 PP=2 rank triples match
+  `decompose_rank`, deterministic sort gives stable assignment),
+  validation (topology-product mismatch, insufficient workers,
+  unknown run, busy-worker skipping), and claim→activate→release
+  lifecycle. Surfaced + fixed a real production bug:
+  `AllocationService._to_allocation_info` called `.status.name` on a
+  plain `int` returned by SQLAlchemy (the column is `Integer` backing
+  an `IntEnum`) — now coerces to `AllocationStatus(int(...))` before
+  `.name`. Every HTTP-API path that re-queries would have hit this.
 - ✅ LANDED (mostly): Sandbox scenario hardening. `SandboxOrchestrator.verify_checkpoint`
   now also (a) recomputes SHA-256 on each shard's bytes and fails on
   manifest-vs-disk mismatch, (b) asserts every `(dp_rank, tp_rank,
