@@ -21,7 +21,6 @@ from pathlib import Path
 
 from distensor_server.config import (
     DEFAULT_PORT_FILE,
-    DEFAULT_STATUS_PORT,
     load_config,
 )
 
@@ -133,11 +132,16 @@ def _cmd_run(args: argparse.Namespace) -> None:
 
     from distensor.comm import TLSConfig
     from distensor.node.config import NodeConfig
-
-    from distensor_server.config import ServerConfig
     from distensor_server.credentials import load_credentials
+    from distensor_server.hub_ca import HubCAFetchError, fetch_hub_ca_if_configured
     from distensor_server.log_capture import LogCapture
     from distensor_server.supervisor import Supervisor
+
+    try:
+        fetch_hub_ca_if_configured()
+    except HubCAFetchError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
 
     config = load_config(
         hub=args.hub,

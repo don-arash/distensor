@@ -18,7 +18,6 @@ from typing import Any
 
 from distensor.node.config import NodeConfig
 from distensor.node.daemon import NodeDaemon
-
 from distensor_server import __version__
 from distensor_server.config import ServerConfig
 from distensor_server.log_capture import LogCapture
