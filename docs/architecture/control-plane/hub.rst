@@ -34,13 +34,29 @@ gRPC Services
    * - Service
      - Description
    * - ``MeshService``
-     - Query mesh info, check availability, node heartbeat
+     - Query mesh info, check availability, node heartbeat, allocation
+       requests + releases. Owns a ``MeshLeaseStore`` (Redis-backed
+       when a ``RedisClient`` is present, in-memory otherwise) that
+       tracks active allocation leases; a background reaper sweeps
+       past-due leases and returns orphaned ``"busy"`` workers to the
+       idle pool.
    * - ``JobService``
      - Submit, cancel, and query jobs
    * - ``TrainingService``
-     - Orchestrate training steps (coordinator-driven)
+     - ``GetDiagnostics`` (parallel fan-out to every assigned worker,
+       reads real ``ComputeBackend.memory_stats()`` and aggregates;
+       see :doc:`../../runbooks/advanced/gradient-correctness`) and
+       ``StreamMetrics``. ``ForwardBackward`` and ``OptimizerStep``
+       are proto-level surface only and raise
+       ``NotImplementedError`` on the hub side — real
+       forward/backward/step runs on workers via
+       ``PipelineScheduler`` under ``Trainer.train_step()``.
    * - ``CheckpointService``
-     - Coordinate distributed checkpoints
+     - Proto surface only; all four RPCs raise
+       ``NotImplementedError``. Real distributed checkpointing goes
+       through ``DistributedCheckpointer.save_distributed()`` on the
+       trainer side, which coordinates per-worker
+       ``ComputeService.SaveCheckpointShard`` calls.
    * - ``SyncService``
      - Distribute topology and synchronize global events
 
@@ -84,7 +100,17 @@ Manages training job lifecycle:
 TopologyRegistry
 ^^^^^^^^^^^^^^^^
 
-Assigns nodes to 4D parallelism positions:
+Assigns nodes to 4D parallelism positions. The decomposition formula
+is the canonical row-major mapping defined in
+:doc:`../decisions/0007-unified-rank-assignment` and implemented in
+``distensor.core.topology.decompose_rank``; ``TopologyRegistry.assign``,
+``WorkerTopology.from_worker_ids``, and
+``AllocationService.request_allocation`` all delegate to the same
+helper so cloud, hub, and worker paths cannot disagree on which
+worker holds which ``(dp_rank, pp_rank, tp_rank)``. SP (``sp_degree``)
+is accepted in the signature for forward-compatibility but
+``ParallelConfig`` rejects ``sequence_parallel > 1`` until SP is
+wired end-to-end.
 
 .. code-block:: python
 

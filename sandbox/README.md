@@ -398,6 +398,26 @@ make sandbox-scenario SCENARIO=dp_tp_pp
 
 **Config:** `ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)`
 
+**Value-level assertions:** the scenario enforces several invariants
+beyond "training ran to completion":
+
+- **Loss varies across steps.** `len(set(round(loss, 8) for loss in losses)) > 1`
+  rejects a stubbed forward/backward that reports the same value every
+  step. Not monotone-decreasing (robust to legitimate noise), just
+  "more than one distinct value".
+- **Checkpoint SHA-256 matches disk bytes.** `SandboxOrchestrator.verify_checkpoint`
+  recomputes SHA-256 on each shard file and fails the scenario on
+  manifest-vs-disk mismatch.
+- **Distinct `(dp_rank, tp_rank, stage_id)` triples.** All 8 shards
+  in the manifest must occupy distinct topology coordinates — the
+  post-ADR-0007 invariant that a regressed rank decomposition would
+  break.
+
+**SP not supported.** `sequence_parallel` is accepted in
+`ParallelConfig` for forward-compat but any value > 1 raises
+`ConfigurationError`; keep it at the default `1` until SP lands
+end-to-end on the worker/sync/kernel side.
+
 #### grad_correctness: Distributed step vs. torch reference
 
 **Correctness scenario**, not a perf scenario. Runs **one** seeded training

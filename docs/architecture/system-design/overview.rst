@@ -81,11 +81,15 @@ disTensor exposes four parallelism dimensions through ``ParallelConfig``
   Implemented by ``PPTransferExecutor`` and ``PipelineScheduler`` (GPipe,
   1F1B, Interleaved).
 
-- **Sequence Parallel (SP)**: Shard along the sequence dimension. The
-  ``sequence_parallel`` field is accepted by ``ParallelConfig`` and validated,
-  but does not currently have a dedicated sync executor in ``distensor.sync``;
-  treat it as reserved surface that operates within TP groups
-  (``total_workers = dp * tp * pp``).
+- **Sequence Parallel (SP)**: Shard along the sequence dimension.
+  **Not yet implemented end-to-end.** The ``sequence_parallel`` field
+  exists on ``ParallelConfig`` and the proto for forward-compatibility,
+  but ``WorkerTopology`` does not carry ``sp_rank``, ``distensor.sync``
+  has no SP collectives, and no kernel partitions activations along the
+  sequence dimension. ``ParallelConfig.__post_init__`` rejects
+  ``sequence_parallel > 1`` with a ``ConfigurationError``. Use
+  ``sequence_parallel=1`` (the default); the invariant
+  ``total_workers = dp * tp * pp`` holds.
 
 Data Flow
 ---------
