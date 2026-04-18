@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import platform
 import stat
 import sys
@@ -109,7 +108,7 @@ def _make_handler(state: dict[str, Any], log_capture: LogCapture):
     """Create a request handler class closed over shared state."""
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/")
             query = parse_qs(parsed.query)
@@ -127,7 +126,7 @@ def _make_handler(state: dict[str, Any], log_capture: LogCapture):
             else:
                 self._send_json(404, {"error": "not_found"})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/")
 
@@ -155,6 +154,7 @@ def _make_handler(state: dict[str, Any], log_capture: LogCapture):
                     "connected": node_state.get("connected", False),
                     "hub_endpoint": state.get("hub_endpoint", ""),
                     "backend": node_state.get("backend", "unknown"),
+                    "gpu_type": node_state.get("gpu_type", ""),
                     "device": node_state.get("device", "unknown"),
                     "api_key_set": state.get("api_key_set", False),
                 },

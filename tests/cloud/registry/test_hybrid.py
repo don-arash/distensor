@@ -11,9 +11,11 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+import redis as redis_lib
 from sqlalchemy.exc import OperationalError
 
 from distensor.cloud.registry.hybrid import HybridNodeRegistry, NodeInfo
+from distensor.core.exceptions import RegistryPersistenceError
 
 
 def _make_info() -> NodeInfo:
@@ -55,8 +57,13 @@ class TestHybridRegisterAtomicity:
             default_provider_id="00000000-0000-0000-0000-000000000000",
         )
 
-        with pytest.raises(OperationalError):
+        with pytest.raises(RegistryPersistenceError) as excinfo:
             registry.register(node_id="test-node-1", info=_make_info())
+
+        # Postgres failures must surface as a structured domain exception so
+        # MeshService can translate to gRPC UNAVAILABLE (see GitHub #33).
+        assert excinfo.value.backend == "postgres"
+        assert isinstance(excinfo.value.__cause__, OperationalError)
 
         # Redis was written first (normal hot path).
         assert redis.set_worker.call_count == 1, (
@@ -67,6 +74,34 @@ class TestHybridRegisterAtomicity:
             "register() must roll back the Redis write when Postgres fails"
         )
         redis.delete_worker.assert_called_with("test-node-1")
+
+    def test_redis_failure_raises_persistence_error_without_touching_postgres(self) -> None:
+        """Redis errors surface as RegistryPersistenceError(backend='redis').
+
+        Previously the raw redis.exceptions.ConnectionError propagated out of
+        register() and workers saw StatusCode.UNKNOWN instead of a structured
+        UNAVAILABLE. See GitHub #33.
+        """
+        redis = MagicMock()
+        redis.set_worker.side_effect = redis_lib.ConnectionError("redis down")
+
+        session_factory = MagicMock()  # Postgres path must not be reached
+
+        registry = HybridNodeRegistry(
+            session_factory=session_factory,
+            redis=redis,
+            default_provider_id="00000000-0000-0000-0000-000000000000",
+        )
+
+        with pytest.raises(RegistryPersistenceError) as excinfo:
+            registry.register(node_id="test-node-1", info=_make_info())
+
+        assert excinfo.value.backend == "redis"
+        assert isinstance(excinfo.value.__cause__, redis_lib.ConnectionError)
+        # Postgres must not be touched if Redis failed — we're still at step 1.
+        assert not session_factory.called, "Postgres path must not run when the Redis write raised"
+        # Rollback of a never-succeeded Redis write is not attempted.
+        assert not redis.delete_worker.called
 
     def test_successful_register_does_not_delete_redis(self) -> None:
         """The rollback path is only taken on Postgres failure."""

@@ -18,7 +18,6 @@ from typing import Any
 
 from distensor.node.config import NodeConfig
 from distensor.node.daemon import NodeDaemon
-
 from distensor_server import __version__
 from distensor_server.config import ServerConfig
 from distensor_server.log_capture import LogCapture
@@ -142,13 +141,17 @@ class Supervisor:
 
         # Node info
         backend_name = "unknown"
+        gpu_type = ""
         with contextlib.suppress(Exception):
             backend_name = type(node._backend).__name__.replace("Backend", "").lower()
+        with contextlib.suppress(Exception):
+            gpu_type = node._backend.capabilities().device_name
 
         self._state["node"] = {
             "node_id": node.node_id,
             "connected": True,
             "backend": backend_name,
+            "gpu_type": gpu_type,
             "device": self._config.device,
         }
 
