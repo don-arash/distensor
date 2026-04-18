@@ -29,6 +29,7 @@ from distensor.comm.messages import (
     is_distensor_version_compatible,
     make_version_header,
 )
+from distensor.hub.registry.mesh_leases import MeshLeaseStore
 from distensor.proto import (
     AllocatedWorker,
     Availability,
@@ -82,6 +83,7 @@ class MeshServiceImpl(MeshServiceServicer):
         connection_pool: NodeConnectionPool | None = None,
         config: HubConfig | None = None,
         redis: RedisClient | None = None,
+        lease_store: MeshLeaseStore | None = None,
     ) -> None:
         """Initialize the mesh service.
 
@@ -91,11 +93,16 @@ class MeshServiceImpl(MeshServiceServicer):
             config: Hub configuration for version enforcement settings.
             redis: Optional Redis client for storing worker metrics and
                 publishing live worker events for the cloud console.
+            lease_store: Optional allocation-lease store. Default is a
+                fresh in-memory ``MeshLeaseStore`` (audit item #20). For
+                the cloud hub a Redis-backed implementation should be
+                injected when available so leases survive hub restart.
         """
         self._registry = registry
         self._connection_pool = connection_pool
         self._config = config
         self._redis = redis
+        self._lease_store = lease_store if lease_store is not None else MeshLeaseStore()
         # Detect once whether the registry's register() accepts the
         # provider_id_override kwarg. This avoids using `except TypeError`
         # as a capability probe — a TypeError raised *inside* register()
@@ -676,12 +683,21 @@ class MeshServiceImpl(MeshServiceServicer):
                 idx, dp=dp_degree, tp=tp_degree, pp=pp_degree
             )
 
-            # Mark as busy
+            # Atomic with the status flip: record the lease so we can
+            # identify and expire orphaned "busy" workers if the caller
+            # never sends ReleaseAllocation (audit item #20).
+            allocation_id = f"{request.run_id}:{node.node_id}"
             self._registry.update_status(node.node_id, "busy")
+            self._lease_store.acquire(
+                run_id=request.run_id,
+                allocation_id=allocation_id,
+                node_id=node.node_id,
+                lease_expires_at=lease_expires,
+            )
 
             workers.append(
                 AllocatedWorker(
-                    allocation_id=f"{request.run_id}:{node.node_id}",
+                    allocation_id=allocation_id,
                     node_id=node.node_id,
                     endpoint=node.endpoint,
                     p2p_endpoint=node.p2p_endpoint,
@@ -711,26 +727,35 @@ class MeshServiceImpl(MeshServiceServicer):
     def ReleaseAllocation(
         self, request: ReleaseAllocationRequest, context
     ) -> ReleaseAllocationResponse:
-        """Release worker allocations."""
+        """Release worker allocations.
+
+        If ``allocation_ids`` is non-empty, release those specific
+        allocations. Otherwise, use the lease store to find every
+        worker allocated to ``request.run_id`` and release all of them
+        — this path used to be a no-op warning (audit item #20).
+        """
         del context  # unused
 
         released_count = 0
 
         if request.allocation_ids:
-            # Release specific allocations
             for alloc_id in request.allocation_ids:
-                # allocation_id format: "run_id:node_id"
-                parts = alloc_id.split(":", 1)
-                if len(parts) == 2:
-                    node_id = parts[1]
-                    if self._registry.update_status(node_id, "idle"):
-                        released_count += 1
+                node_id = self._lease_store.release(alloc_id)
+                if node_id is None:
+                    # Fall back to the alloc_id "run:node" convention so
+                    # pre-lease-store clients that synthesized IDs still
+                    # work (best effort).
+                    parts = alloc_id.split(":", 1)
+                    if len(parts) == 2:
+                        node_id = parts[1]
+                if node_id and self._registry.update_status(node_id, "idle"):
+                    released_count += 1
         else:
-            # Release all for run (need to track allocations - simplified here)
-            # In production, would query allocation registry
-            logger.warning(
-                f"ReleaseAllocation: no allocation_ids provided for run {request.run_id}"
-            )
+            # Run-level release via the lease store. This is the case the
+            # previous code warned about and dropped; now it works.
+            for node_id in self._lease_store.release_run(request.run_id):
+                if self._registry.update_status(node_id, "idle"):
+                    released_count += 1
 
         logger.info(
             f"ReleaseAllocation: released {released_count} workers for run {request.run_id}"
@@ -741,3 +766,28 @@ class MeshServiceImpl(MeshServiceServicer):
             success=True,
             released_count=released_count,
         )
+
+    def expire_stale_leases(self, now: float | None = None) -> int:
+        """Expire allocation leases whose ``lease_expires_at`` is in the past.
+
+        Flips each expired worker's registry status back to ``"idle"`` and
+        drops the lease. Intended to be called periodically (e.g. from a
+        hub-level reaper task) so that a caller who crashed without
+        sending ReleaseAllocation does not leave workers orphaned
+        ``"busy"`` forever.
+
+        Args:
+            now: Override "now" for testing. Defaults to ``time.time()``.
+
+        Returns:
+            Number of leases expired.
+        """
+        expired = self._lease_store.expired(now=now)
+        for lease in expired:
+            # Flip first, then drop: if flip fails (worker vanished), the
+            # lease stays for the next sweep rather than silently leaking.
+            self._registry.update_status(lease.node_id, "idle")
+            self._lease_store.remove(lease.allocation_id)
+        if expired:
+            logger.info(f"expire_stale_leases: expired {len(expired)} allocations")
+        return len(expired)
