@@ -658,18 +658,23 @@ class MeshServiceImpl(MeshServiceServicer):
         # Assign ranks if parallelism hints provided
         tp_degree = constraints.tp_degree if constraints.tp_degree > 0 else 1
         pp_degree = constraints.pp_degree if constraints.pp_degree > 0 else 1
+        # dp_degree is implicit from worker_count / (tp*pp). Use ceiling so a
+        # ragged worker_count (not divisible by tp*pp) still fits into the
+        # topology — decompose_rank enforces its invariants downstream.
+        # Delegates to the shared helper (ADR-0007) instead of open-coding
+        # the formula; this was the fourth and last caller.
+        from distensor.core.topology import decompose_rank
+
+        dp_degree = max(1, -(-worker_count // (tp_degree * pp_degree)))
 
         # Mark workers as busy and build response
         workers: list[AllocatedWorker] = []
         lease_expires = time.time() + (constraints.lease_duration_seconds or 3600)
 
         for idx, node in enumerate(selected):
-            # Compute 4D position: DP-outer, PP, TP, SP-inner
-            # For now: simple linear assignment
-            dp_rank = idx // (tp_degree * pp_degree)
-            remainder = idx % (tp_degree * pp_degree)
-            pp_rank = remainder // tp_degree
-            tp_rank = remainder % tp_degree
+            dp_rank, pp_rank, tp_rank, _sp_rank = decompose_rank(
+                idx, dp=dp_degree, tp=tp_degree, pp=pp_degree
+            )
 
             # Mark as busy
             self._registry.update_status(node.node_id, "busy")

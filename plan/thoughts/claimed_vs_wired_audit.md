@@ -163,14 +163,33 @@ and designing that is out of scope here. Contract test in
 `tests/cloud/grpc/test_metering.py` locks the raise so silent
 re-enablement is impossible.
 
-#### 20. `MeshService.RequestAllocation` marks workers busy with no durable lease
+#### 20. `MeshService.RequestAllocation` marks workers busy with no durable lease (partial)
 
 `distensor/hub/services/mesh.py:675`. Worker status set to `"busy"` in the
-in-memory registry; no allocation lease record is created. If the hub crashes
-between marking-busy and the next checkpoint, workers are orphaned `busy`
-forever. Fix: lease must be created in the same atomic step as the
-status flip; on hub restart, reconcile from the lease store and re-mark
-workers `available` if their lease has expired.
+registry; no allocation lease record is created. If the hub crashes
+between marking-busy and the next checkpoint, workers are orphaned
+`"busy"` forever.
+
+**Rank-decomposition half ✅ LANDED.** On reading this handler I found a
+**fourth** open-coded copy of the rank formula that slipped past
+ADR-0007's initial sweep (lines 669-672). Migrated to
+`decompose_rank`; the helper is now the single source of truth for the
+worker, hub, cloud, *and* mesh paths. No behavior change (formulas were
+mathematically identical), but the drift hazard is gone.
+
+**Lease-durability half: deferred as a design decision.** The cloud's
+`AllocationService` (item #14) already has a durable `Allocation` table
+with `lease_expires_at` in Postgres. The hub's `MeshService` is a
+parallel allocation path used by the SDK (`ds.request_allocation()`
+via `distensor/mesh/discovery.py`). Two options, both with product
+implications:
+- **Unify:** have `MeshService.RequestAllocation` delegate to
+  `AllocationService`. Requires the hub to have a cloud DB session,
+  which conflates the standalone and cloud hub modes.
+- **Parallel durable store:** add an in-Redis lease with TTL (survives
+  hub restart, self-expires). Smaller change but introduces a second
+  allocation model.
+Flagging as a follow-up item; not blocking.
 
 #### 21. ZeRO-3 optimizer step silently skips when uninitialized
 
