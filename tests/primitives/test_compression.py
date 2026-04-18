@@ -117,6 +117,50 @@ class TestQuantizationCompressor(absltest.TestCase):
         with self.assertRaises(ValueError):
             QuantizationCompressor(bits=3)
 
+    def test_stateless_across_calls(self):
+        """QuantizationCompressor is stateless: compressing the same tensor
+        after other compressions must produce byte-identical output.
+
+        Locks the invariant that motivates the inherited no-op reset_state.
+        If someone adds an error-feedback buffer or running scale to this
+        compressor, this test fails until they also override reset_state
+        and drop the docstring promise of statelessness.
+        """
+        comp = QuantizationCompressor(bits=8)
+        torch.manual_seed(0)
+        target = torch.randn(64)
+
+        baseline = comp.compress(target)
+        # Interleave with other tensors that exercise different min/max/scale.
+        comp.compress(torch.ones(32) * 1000.0)
+        comp.compress(torch.zeros(16))
+        comp.compress(torch.linspace(-5.0, 5.0, 128))
+
+        again = comp.compress(target)
+
+        self.assertTrue(torch.equal(again.data, baseline.data))
+        self.assertEqual(again.metadata, baseline.metadata)
+        self.assertEqual(again.original_shape, baseline.original_shape)
+        self.assertEqual(again.original_dtype, baseline.original_dtype)
+        self.assertEqual(again.compression_ratio, baseline.compression_ratio)
+
+    def test_reset_state_is_a_safe_noop(self):
+        """Base class no-op reset_state must remain callable on quantizer.
+
+        No state to reset, but the contract on Compressor.reset_state still
+        requires the method to be callable without raising.
+        """
+        comp = QuantizationCompressor(bits=8)
+        torch.manual_seed(0)
+        target = torch.randn(64)
+
+        before = comp.compress(target)
+        comp.reset_state()  # must not raise
+        after = comp.compress(target)
+
+        self.assertTrue(torch.equal(after.data, before.data))
+        self.assertEqual(after.metadata, before.metadata)
+
 
 class TestOneBitCompressor(absltest.TestCase):
     """Tests for OneBitCompressor."""

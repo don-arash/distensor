@@ -264,3 +264,34 @@ message OptimizerStepCommand {
   float gradient_clip_norm = 3;   // Gradient clipping norm (0 = no clipping)
   bool zero_grad_after = 4;        // Zero gradients after step
 }
+
+// Per-worker diagnostics request. Sent by the hub to each participating
+// worker when a client calls TrainingService.GetDiagnostics. An empty
+// job_id means "worker-wide stats, no per-job slice".
+message WorkerDiagnosticsRequest {
+  VersionHeader version = 1;
+  JobId job_id = 2;
+  bool include_gradients = 3;
+  bool include_activations = 4;
+  bool include_weights = 5;
+  bool include_optimizer_state = 6;
+  repeated string layer_patterns = 7;
+}
+
+// Per-worker diagnostics response. The hub sums allocated/reserved
+// across all workers for a job and reports peak_allocated as the max.
+message WorkerDiagnosticsResponse {
+  VersionHeader version = 1;
+  string worker_id = 2;
+  string backend_type = 3;                // "cuda" | "mps" | "cpu" | "mlx"
+  MemoryInfo memory = 4;
+  repeated GradientInfo gradients = 5;
+  repeated ActivationInfo activations = 6;
+  repeated WeightInfo weights = 7;
+  OptimizerStateInfo optimizer_state = 8;
+  int64 timestamp_ms = 9;
+  // True if the backend can report a real peak_allocated_bytes. MPS/MLX
+  // set this false so aggregators can distinguish "0 peak" from
+  // "peak unsupported".
+  bool peak_allocated_supported = 10;
+}

@@ -61,17 +61,32 @@ class ComputeBackend(ABC):
         """Get reserved memory (cached) in bytes."""
         ...
 
+    def peak_memory_allocated(self) -> int | None:
+        """Get peak memory allocated since process / backend start.
+
+        Default is ``None`` meaning the backend cannot report a peak. CUDA
+        and CPU backends override this. The hub distinguishes "0 peak"
+        from "unsupported" via this ``None`` signal in diagnostics.
+        """
+        return None
+
     def memory_stats(self) -> dict[str, int]:
         """Get memory statistics.
 
         Returns:
-            Dict with 'allocated', 'available', 'reserved' keys.
+            Dict with 'allocated', 'available', 'reserved' keys. The
+            'peak_allocated' key is included only when the backend
+            supports it (``peak_memory_allocated() is not None``).
         """
-        return {
+        stats = {
             "allocated": self.memory_allocated(),
             "available": self.memory_available(),
             "reserved": self.memory_reserved(),
         }
+        peak = self.peak_memory_allocated()
+        if peak is not None:
+            stats["peak_allocated"] = peak
+        return stats
 
     @abstractmethod
     def synchronize(self) -> None:

@@ -171,6 +171,8 @@ from distensor.proto.worker_pb2 import (
     SyncGradients,
     TPSyncConfig,
     WorkerCommand,
+    WorkerDiagnosticsRequest,
+    WorkerDiagnosticsResponse,
     WorkerMetrics,
     WorkerStatus,
 )
@@ -323,6 +325,8 @@ __all__ = [
     "WeightInfo",
     "WorkerAssignment",
     "WorkerCommand",
+    "WorkerDiagnosticsRequest",
+    "WorkerDiagnosticsResponse",
     "WorkerId",
     "WorkerList",
     "WorkerMetrics",

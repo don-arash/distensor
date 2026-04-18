@@ -36,6 +36,10 @@ class JobError(DisTensorError):
     """Job submission or execution failures."""
 
 
+class JobNotFoundError(JobError):
+    """Raised when an operation references a job_id that is not in the registry."""
+
+
 class CommunicationError(DisTensorError):
     """Network or transport failures."""
 
@@ -46,6 +50,24 @@ class CheckpointError(DisTensorError):
 
 class ValidationError(DisTensorError):
     """Input validation failures."""
+
+
+class InvalidStateError(DisTensorError):
+    """Operation called on an object that is in an invalid state for it.
+
+    Example: ``DistributedModel.forward_backward`` invoked on a meta-device
+    model that has not been materialized with real weights.
+    """
+
+
+class InvalidTopologyError(DisTensorError):
+    """Topology configuration is inconsistent.
+
+    Raised when the parallelism degrees supplied to a rank decomposition
+    disagree with the number of workers (e.g. ``dp*tp*pp*sp != worker_count``),
+    when an index falls outside ``[0, dp*tp*pp*sp)``, or when any degree is
+    non-positive. See ADR-0007 and ``distensor.core.topology``.
+    """
 
 
 class RetryExhaustedError(CommunicationError):

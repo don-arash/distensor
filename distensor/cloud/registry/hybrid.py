@@ -171,8 +171,25 @@ class HybridNodeRegistry(NodeRegistryInterface):
 
                 session.commit()
                 logger.debug(f"Registered node {node_id} (Redis + Postgres)")
-        except SQLAlchemyError as e:
-            logger.warning(f"Postgres register failed for {node_id}: {e}")
+        except SQLAlchemyError:
+            # Postgres is the durable side and AllocationService queries it;
+            # letting a Postgres failure pass silently while Redis has the
+            # record leaves the registry permanently desynchronized (workers
+            # visible over the heartbeat path but unallocatable). Roll back
+            # the Redis write best-effort and propagate so the caller
+            # observes the failure and can retry or alert.
+            try:
+                self._redis.delete_worker(node_id)
+            except Exception as cleanup_err:
+                logger.error(
+                    "Failed to roll back Redis after Postgres register failed "
+                    "for %s: %s. Redis and Postgres may be inconsistent; "
+                    "manual reconciliation required.",
+                    node_id,
+                    cleanup_err,
+                )
+            logger.error(f"Postgres register failed for {node_id}; Redis rolled back")
+            raise
 
     def unregister(self, node_id: str) -> bool:
         """Remove a node from the registry.

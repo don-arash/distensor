@@ -681,6 +681,10 @@ class SandboxOrchestrator:
             logger.error(f"Checkpoint manifest has zero model shards: {manifest_path}")
             return False
 
+        import hashlib
+
+        seen_rank_triples: set[tuple[int, int, int]] = set()
+
         for shard in manifest.shard_files:
             shard_file = ckpt_path / shard.filename
             if not shard_file.exists():
@@ -702,13 +706,67 @@ class SandboxOrchestrator:
                 )
                 return False
 
+            # Shard checksum must match the file it points at. Audit item #11
+            # landed a real SHA-256 on the worker save path; this catches any
+            # future drift where the manifest and disk disagree (bit rot,
+            # partial writes, or a regressed stub that fabricates a digest).
+            if shard.checksum:
+                actual = "sha256:" + hashlib.sha256(shard_file.read_bytes()).hexdigest()
+                if actual != shard.checksum:
+                    logger.error(
+                        "Checkpoint shard %s checksum mismatch: manifest=%s actual=%s",
+                        shard_file,
+                        shard.checksum,
+                        actual,
+                    )
+                    return False
+
+            # Rank coordinates must be unique across the manifest. Audit item
+            # #14 landed a unified rank decomposition; this catches any case
+            # where two shards claim the same (dp, tp, pp) coordinate — the
+            # signature of a regressed AllocationService or duplicated save.
+            triple = (shard.dp_rank, shard.tp_rank, shard.stage_id)
+            if triple in seen_rank_triples:
+                logger.error(
+                    "Checkpoint manifest has duplicate rank triple %s "
+                    "(at least two shards claim the same position)",
+                    triple,
+                )
+                return False
+            seen_rank_triples.add(triple)
+
+        # Triple *coverage* — every expected (dp, tp, pp) coordinate must
+        # be present. Uniqueness alone doesn't catch a partial save where,
+        # say, 5 of 8 expected shards made it to disk and the other 3 were
+        # silently dropped. Audit items #14 and #20 both rely on a
+        # complete grid — any gap means a worker's state is unrecoverable.
+        dp = manifest.model_info.data_parallel
+        tp = manifest.model_info.tensor_parallel
+        pp = manifest.model_info.pipeline_parallel
+        expected_triples = {(d, t, p) for d in range(dp) for t in range(tp) for p in range(pp)}
+        missing = expected_triples - seen_rank_triples
+        if missing:
+            logger.error(
+                "Checkpoint manifest is missing %d of %d expected rank "
+                "triples: %s (DP=%d TP=%d PP=%d). A partial save like this "
+                "is unrecoverable — at least one worker's state never "
+                "reached disk.",
+                len(missing),
+                len(expected_triples),
+                sorted(missing),
+                dp,
+                tp,
+                pp,
+            )
+            return False
+
         logger.info(
             "Checkpoint verification passed: %s (%d shards, DP=%d TP=%d PP=%d)",
             ckpt_path,
             len(manifest.shard_files),
-            manifest.model_info.data_parallel,
-            manifest.model_info.tensor_parallel,
-            manifest.model_info.pipeline_parallel,
+            dp,
+            tp,
+            pp,
         )
         return True
 

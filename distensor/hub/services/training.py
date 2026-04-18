@@ -5,32 +5,44 @@ Orchestrates training operations across nodes and tracks training metrics.
 
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+import grpc
+
+from distensor.core.exceptions import JobNotFoundError
 from distensor.proto import (
     Diagnostics,
-    DiagnosticsRequest,
-    ForwardBackwardRequest,
-    LossResult,
     MemoryInfo,
-    OptimizerStepRequest,
-    OptimizerStepResponse,
-    Timing,
+    WorkerDiagnosticsRequest,
+    WorkerDiagnosticsResponse,
 )
-from distensor.proto.services_pb2 import StreamMetricsRequest, TrainingMetrics
+from distensor.proto.services_pb2 import TrainingMetrics
 from distensor.proto.services_pb2_grpc import TrainingServiceServicer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    import grpc
-
+    from distensor.comm.grpc_client import WorkerClient
     from distensor.hub.registry.jobs import JobRegistry
     from distensor.hub.registry.nodes import NodeRegistry
+    from distensor.proto import (
+        DiagnosticsRequest,
+        ForwardBackwardRequest,
+        LossResult,
+        OptimizerStepRequest,
+        OptimizerStepResponse,
+    )
+    from distensor.proto.services_pb2 import StreamMetricsRequest
+
+WorkerClientFactory = Callable[[str], "WorkerClient"]
+
+DIAGNOSTICS_PER_WORKER_TIMEOUT_S = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +149,35 @@ class TrainingStateRegistry:
             return list(state.losses) if state else []
 
 
+def _aggregate_diagnostics(responses: list[WorkerDiagnosticsResponse]) -> Diagnostics:
+    """Sum memory across workers; take the max peak.
+
+    When no worker on the job reports ``peak_allocated_supported`` the
+    aggregate peak is left at 0 — the hub cannot invent a peak the
+    backends can't measure.
+    """
+    from distensor.comm.messages import make_version_header
+
+    total_allocated = 0
+    total_reserved = 0
+    max_peak = 0
+    any_peak_supported = False
+    for resp in responses:
+        total_allocated += resp.memory.allocated_bytes
+        total_reserved += resp.memory.reserved_bytes
+        if resp.peak_allocated_supported:
+            any_peak_supported = True
+            if resp.memory.peak_allocated_bytes > max_peak:
+                max_peak = resp.memory.peak_allocated_bytes
+
+    memory = MemoryInfo(
+        allocated_bytes=total_allocated,
+        reserved_bytes=total_reserved,
+        peak_allocated_bytes=max_peak if any_peak_supported else 0,
+    )
+    return Diagnostics(version=make_version_header(), memory=memory)
+
+
 class TrainingServiceImpl(TrainingServiceServicer):
     """Training service with computation orchestration.
 
@@ -148,19 +189,24 @@ class TrainingServiceImpl(TrainingServiceServicer):
         job_registry: JobRegistry,
         node_registry: NodeRegistry | None = None,
         state_registry: TrainingStateRegistry | None = None,
+        worker_client_factory: WorkerClientFactory | None = None,
     ) -> None:
         """Initialize the training service.
 
         Args:
             job_registry: Registry for job records.
-            node_registry: Registry for compute nodes (optional).
+            node_registry: Registry for compute nodes. Required for
+                ``GetDiagnostics``; other RPCs tolerate ``None``.
             state_registry: Registry for training state (optional).
+            worker_client_factory: Maps a node_id to a ``WorkerClient`` used
+                by ``GetDiagnostics`` to fan out. When ``None`` a default
+                factory is built lazily from ``node_registry`` endpoints.
+                Tests inject a stub factory to avoid real workers.
         """
         self._job_registry = job_registry
         self._node_registry = node_registry
         self._state_registry = state_registry or TrainingStateRegistry()
-        self._pending_results: dict[str, dict[str, Any]] = {}
-        self._lock = threading.Lock()
+        self._worker_client_factory = worker_client_factory
 
     @property
     def state_registry(self) -> TrainingStateRegistry:
@@ -182,122 +228,134 @@ class TrainingServiceImpl(TrainingServiceServicer):
         """Get loss history for a job."""
         return self._state_registry.get_losses(job_id)
 
-    def set_pending_result(
-        self,
-        job_id: str,
-        loss: float,
-        grad_norm: float,
-        timing: dict[str, float] | None = None,
-    ) -> None:
-        """Set a pending result for the next ForwardBackward call.
-
-        Args:
-            job_id: Job ID.
-            loss: Computed loss.
-            grad_norm: Computed gradient norm.
-            timing: Timing breakdown (forward_ms, backward_ms, comm_ms).
-        """
-        with self._lock:
-            self._pending_results[job_id] = {
-                "loss": loss,
-                "grad_norm": grad_norm,
-                "timing": timing or {},
-            }
-
     def ForwardBackward(
         self, request: ForwardBackwardRequest, context: grpc.ServicerContext
     ) -> LossResult:
-        """Execute forward-backward pass.
+        """Not implemented on the hub.
 
-        Returns pending result if set, otherwise returns error.
+        Forward/backward execution happens on workers via PipelineScheduler.
+        Trainers should call Trainer.train_step() (which drives the scheduler
+        and worker-direct RPCs), not this RPC.
         """
-        del context  # unused
-        job_id = request.job_id.uuid if request.job_id else ""
-
-        job = self._job_registry.get(job_id)
-        if job is None:
-            return LossResult(success=False)
-
-        # Check for pending result
-        with self._lock:
-            pending = self._pending_results.pop(job_id, None)
-
-        if pending is not None:
-            loss = pending["loss"]
-            grad_norm = pending["grad_norm"]
-            timing_data = pending.get("timing", {})
-
-            self._state_registry.set_loss(job_id, loss, grad_norm)
-
-            return LossResult(
-                loss=loss,
-                gradient_norm=grad_norm,
-                micro_batch_losses=[loss],
-                timing=Timing(
-                    total_ms=timing_data.get("total_ms", 0.0),
-                    forward_ms=timing_data.get("forward_ms", 0.0),
-                    backward_ms=timing_data.get("backward_ms", 0.0),
-                    comm_ms=timing_data.get("comm_ms", 0.0),
-                ),
-                success=True,
-            )
-
-        # No pending result
-        return LossResult(success=False)
+        del request, context
+        raise NotImplementedError(
+            "Hub TrainingService.ForwardBackward is not implemented. "
+            "Forward/backward runs on workers via PipelineScheduler; "
+            "use Trainer.train_step() instead."
+        )
 
     def OptimizerStep(
         self, request: OptimizerStepRequest, context: grpc.ServicerContext
     ) -> OptimizerStepResponse:
-        """Execute optimizer step."""
-        del context  # unused
-        job_id = request.job_id.uuid if request.job_id else ""
+        """Not implemented on the hub.
 
-        job = self._job_registry.get(job_id)
-        if job is None:
-            return OptimizerStepResponse(success=False)
-
-        state = self._state_registry.get_or_create(job_id)
-        grad_norm = state.grad_norms[-1] if state.grad_norms else 0.0
-
-        clip_norm = request.gradient_clip_norm if request.gradient_clip_norm > 0 else float("inf")
-        grad_norm_after = min(grad_norm, clip_norm)
-
-        return OptimizerStepResponse(
-            success=True,
-            gradient_norm_before_clip=grad_norm,
-            gradient_norm_after_clip=grad_norm_after,
-            learning_rate=state.learning_rate,
+        Optimizer step runs on workers (ComputeService) under Trainer
+        orchestration. This RPC exists in the proto but has no server-side
+        implementation.
+        """
+        del request, context
+        raise NotImplementedError(
+            "Hub TrainingService.OptimizerStep is not implemented. "
+            "Optimizer step runs on workers under Trainer orchestration."
         )
+
+    def _default_worker_client_factory(self, node_id: str) -> WorkerClient:
+        """Build a ``WorkerClient`` for ``node_id`` from the node registry.
+
+        Raises ``ValueError`` if the node is unknown. The caller turns this
+        into a gRPC FAILED_PRECONDITION so the client sees a structured
+        error rather than an opaque UNKNOWN.
+        """
+        if self._node_registry is None:
+            raise ValueError("hub TrainingService has no node_registry wired")
+        node = self._node_registry.get(node_id)
+        if node is None or not node.endpoint:
+            raise ValueError(f"worker {node_id} not in node registry or missing endpoint")
+
+        from distensor.comm.grpc_client import ClientConfig, ClientManager
+
+        manager = ClientManager(
+            ClientConfig(
+                endpoint=node.endpoint,
+                timeout_seconds=DIAGNOSTICS_PER_WORKER_TIMEOUT_S,
+                insecure=True,
+            )
+        )
+        return manager.worker
+
+    def _fetch_worker_diagnostics(
+        self, node_id: str, request: WorkerDiagnosticsRequest
+    ) -> WorkerDiagnosticsResponse:
+        factory = self._worker_client_factory or self._default_worker_client_factory
+        client = factory(node_id)
+        return client.get_diagnostics(request, timeout=DIAGNOSTICS_PER_WORKER_TIMEOUT_S)
 
     def GetDiagnostics(
         self, request: DiagnosticsRequest, context: grpc.ServicerContext
     ) -> Diagnostics:
-        """Get training diagnostics."""
-        del context  # unused
-        job_id = request.job_id.uuid if request.job_id else ""
+        """Fan out to every worker assigned to ``job_id`` and aggregate.
 
-        state = self._state_registry.get(job_id)
-        if state is None:
-            return Diagnostics(
-                memory=MemoryInfo(
-                    allocated_bytes=0,
-                    reserved_bytes=0,
-                    peak_allocated_bytes=0,
-                ),
+        Aggregation: ``allocated`` and ``reserved`` are summed across the
+        DP x TP x PP mesh; ``peak_allocated`` is reported as the maximum
+        single-worker peak (the biggest headroom problem). Any worker RPC
+        failure is surfaced as INTERNAL — the plan explicitly forbids
+        silently skipping slow/dead workers because partial diagnostics
+        are worse than none.
+        """
+        job_id = request.job_id.uuid if request.job_id else ""
+        if not job_id:
+            context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                "GetDiagnostics requires a job_id",
             )
 
-        return Diagnostics(
-            memory=MemoryInfo(
-                allocated_bytes=1024 * 1024 * 1024,
-                reserved_bytes=2 * 1024 * 1024 * 1024,
-                peak_allocated_bytes=1500 * 1024 * 1024,
-                by_category={
-                    "weights": 512 * 1024 * 1024,
-                    "activations": 256 * 1024 * 1024,
-                    "gradients": 256 * 1024 * 1024,
-                },
-            ),
+        job = self._job_registry.get(job_id)
+        if job is None:
+            context.abort(
+                grpc.StatusCode.NOT_FOUND,
+                f"job {job_id} not found in registry",
+            )
+        assigned = list(job.assigned_nodes)
+        if not assigned:
+            raise JobNotFoundError(
+                f"job {job_id} has no assigned workers; cannot collect diagnostics",
+                {"job_id": job_id},
+            )
+
+        worker_request = WorkerDiagnosticsRequest(
+            job_id=request.job_id,
+            include_gradients=request.include_gradients,
+            include_activations=request.include_activations,
+            include_weights=request.include_weights,
+            include_optimizer_state=request.include_optimizer_state,
+            layer_patterns=list(request.layer_patterns),
         )
+
+        responses: list[WorkerDiagnosticsResponse] = []
+        errors: list[tuple[str, str]] = []
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=max(1, len(assigned)),
+            thread_name_prefix="hub-diag-",
+        ) as pool:
+            future_to_node = {
+                pool.submit(self._fetch_worker_diagnostics, node_id, worker_request): node_id
+                for node_id in assigned
+            }
+            for future in concurrent.futures.as_completed(future_to_node):
+                node_id = future_to_node[future]
+                try:
+                    responses.append(future.result())
+                except Exception as exc:
+                    errors.append((node_id, str(exc)))
+
+        if errors:
+            detail = "; ".join(f"{nid}: {msg}" for nid, msg in errors)
+            context.abort(
+                grpc.StatusCode.INTERNAL,
+                f"GetDiagnostics failed on {len(errors)}/{len(assigned)} workers: {detail}",
+            )
+
+        return _aggregate_diagnostics(responses)
 
     def StreamMetrics(
         self, request: StreamMetricsRequest, context: grpc.ServicerContext

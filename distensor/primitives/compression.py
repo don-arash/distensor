@@ -211,7 +211,12 @@ class RandomKCompressor(Compressor):
 class QuantizationCompressor(Compressor):
     """Quantization-based compressor.
 
-    Reduces precision from fp32 to lower bit representations.
+    Reduces precision from fp32 to lower bit representations. **Stateless**
+    — each ``compress()`` call derives scale and zero-point from the input
+    tensor alone and carries no error-feedback buffer across calls. The
+    base class ``reset_state()`` no-op is therefore correct as inherited;
+    if state is ever added here (e.g. a running quantization-error
+    accumulator), override ``reset_state()`` and add a regression test.
     """
 
     def __init__(self, bits: int = 8) -> None:
@@ -259,9 +264,6 @@ class QuantizationCompressor(Compressor):
 
         dequantized = compressed.data.float() * scale + min_val
         return dequantized.to(compressed.original_dtype)
-
-    def reset_state(self) -> None:
-        pass
 
 
 class OneBitCompressor(Compressor):

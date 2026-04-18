@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,8 @@ from distensor.comm.messages import (
     is_distensor_version_compatible,
     make_version_header,
 )
+from distensor.hub.registry.mesh_leases import MeshLeaseStore, MeshLeaseStoreProtocol
+from distensor.hub.registry.mesh_leases_redis import RedisMeshLeaseStore
 from distensor.proto import (
     AllocatedWorker,
     Availability,
@@ -82,6 +85,7 @@ class MeshServiceImpl(MeshServiceServicer):
         connection_pool: NodeConnectionPool | None = None,
         config: HubConfig | None = None,
         redis: RedisClient | None = None,
+        lease_store: MeshLeaseStoreProtocol | None = None,
     ) -> None:
         """Initialize the mesh service.
 
@@ -91,11 +95,35 @@ class MeshServiceImpl(MeshServiceServicer):
             config: Hub configuration for version enforcement settings.
             redis: Optional Redis client for storing worker metrics and
                 publishing live worker events for the cloud console.
+            lease_store: Optional allocation-lease store implementing
+                ``MeshLeaseStoreProtocol``. When ``None``, auto-selects:
+                ``RedisMeshLeaseStore(redis)`` if a ``redis`` client was
+                provided (cloud hub — leases survive restart), otherwise
+                ``MeshLeaseStore`` (standalone hub — in-memory only).
+                Pass an explicit store to override the auto-selection.
         """
         self._registry = registry
         self._connection_pool = connection_pool
         self._config = config
         self._redis = redis
+        if lease_store is not None:
+            self._lease_store: MeshLeaseStoreProtocol = lease_store
+        elif redis is not None:
+            # Cloud hub: Redis is the source of truth so leases survive
+            # hub restart. Reaper on the new hub flips orphaned busy
+            # workers back to idle based on lease_expires_at stored in
+            # each lease's value.
+            self._lease_store = RedisMeshLeaseStore(redis)
+        else:
+            # Standalone hub: no durable store available; fall back to
+            # in-memory. Leases are lost on hub restart (acceptable
+            # because standalone workers are also lost on restart).
+            self._lease_store = MeshLeaseStore()
+        # Background lease reaper — initialized lazily via
+        # ``start_lease_reaper()`` so tests that construct MeshServiceImpl
+        # don't inherit an unstoppable thread.
+        self._reaper_thread: threading.Thread | None = None
+        self._reaper_stop: threading.Event | None = None
         # Detect once whether the registry's register() accepts the
         # provider_id_override kwarg. This avoids using `except TypeError`
         # as a capability probe — a TypeError raised *inside* register()
@@ -658,25 +686,39 @@ class MeshServiceImpl(MeshServiceServicer):
         # Assign ranks if parallelism hints provided
         tp_degree = constraints.tp_degree if constraints.tp_degree > 0 else 1
         pp_degree = constraints.pp_degree if constraints.pp_degree > 0 else 1
+        # dp_degree is implicit from worker_count / (tp*pp). Use ceiling so a
+        # ragged worker_count (not divisible by tp*pp) still fits into the
+        # topology — decompose_rank enforces its invariants downstream.
+        # Delegates to the shared helper (ADR-0007) instead of open-coding
+        # the formula; this was the fourth and last caller.
+        from distensor.core.topology import decompose_rank
+
+        dp_degree = max(1, -(-worker_count // (tp_degree * pp_degree)))
 
         # Mark workers as busy and build response
         workers: list[AllocatedWorker] = []
         lease_expires = time.time() + (constraints.lease_duration_seconds or 3600)
 
         for idx, node in enumerate(selected):
-            # Compute 4D position: DP-outer, PP, TP, SP-inner
-            # For now: simple linear assignment
-            dp_rank = idx // (tp_degree * pp_degree)
-            remainder = idx % (tp_degree * pp_degree)
-            pp_rank = remainder // tp_degree
-            tp_rank = remainder % tp_degree
+            dp_rank, pp_rank, tp_rank, _sp_rank = decompose_rank(
+                idx, dp=dp_degree, tp=tp_degree, pp=pp_degree
+            )
 
-            # Mark as busy
+            # Atomic with the status flip: record the lease so we can
+            # identify and expire orphaned "busy" workers if the caller
+            # never sends ReleaseAllocation (audit item #20).
+            allocation_id = f"{request.run_id}:{node.node_id}"
             self._registry.update_status(node.node_id, "busy")
+            self._lease_store.acquire(
+                run_id=request.run_id,
+                allocation_id=allocation_id,
+                node_id=node.node_id,
+                lease_expires_at=lease_expires,
+            )
 
             workers.append(
                 AllocatedWorker(
-                    allocation_id=f"{request.run_id}:{node.node_id}",
+                    allocation_id=allocation_id,
                     node_id=node.node_id,
                     endpoint=node.endpoint,
                     p2p_endpoint=node.p2p_endpoint,
@@ -706,26 +748,35 @@ class MeshServiceImpl(MeshServiceServicer):
     def ReleaseAllocation(
         self, request: ReleaseAllocationRequest, context
     ) -> ReleaseAllocationResponse:
-        """Release worker allocations."""
+        """Release worker allocations.
+
+        If ``allocation_ids`` is non-empty, release those specific
+        allocations. Otherwise, use the lease store to find every
+        worker allocated to ``request.run_id`` and release all of them
+        — this path used to be a no-op warning (audit item #20).
+        """
         del context  # unused
 
         released_count = 0
 
         if request.allocation_ids:
-            # Release specific allocations
             for alloc_id in request.allocation_ids:
-                # allocation_id format: "run_id:node_id"
-                parts = alloc_id.split(":", 1)
-                if len(parts) == 2:
-                    node_id = parts[1]
-                    if self._registry.update_status(node_id, "idle"):
-                        released_count += 1
+                node_id = self._lease_store.release(alloc_id)
+                if node_id is None:
+                    # Fall back to the alloc_id "run:node" convention so
+                    # pre-lease-store clients that synthesized IDs still
+                    # work (best effort).
+                    parts = alloc_id.split(":", 1)
+                    if len(parts) == 2:
+                        node_id = parts[1]
+                if node_id and self._registry.update_status(node_id, "idle"):
+                    released_count += 1
         else:
-            # Release all for run (need to track allocations - simplified here)
-            # In production, would query allocation registry
-            logger.warning(
-                f"ReleaseAllocation: no allocation_ids provided for run {request.run_id}"
-            )
+            # Run-level release via the lease store. This is the case the
+            # previous code warned about and dropped; now it works.
+            for node_id in self._lease_store.release_run(request.run_id):
+                if self._registry.update_status(node_id, "idle"):
+                    released_count += 1
 
         logger.info(
             f"ReleaseAllocation: released {released_count} workers for run {request.run_id}"
@@ -736,3 +787,101 @@ class MeshServiceImpl(MeshServiceServicer):
             success=True,
             released_count=released_count,
         )
+
+    def expire_stale_leases(self, now: float | None = None) -> int:
+        """Expire allocation leases whose ``lease_expires_at`` is in the past.
+
+        Flips each expired worker's registry status back to ``"idle"`` and
+        drops the lease. Intended to be called periodically (e.g. from a
+        hub-level reaper task) so that a caller who crashed without
+        sending ReleaseAllocation does not leave workers orphaned
+        ``"busy"`` forever.
+
+        Args:
+            now: Override "now" for testing. Defaults to ``time.time()``.
+
+        Returns:
+            Number of leases expired.
+        """
+        expired = self._lease_store.expired(now=now)
+        for lease in expired:
+            # Flip first, then drop: if flip fails (worker vanished), the
+            # lease stays for the next sweep rather than silently leaking.
+            self._registry.update_status(lease.node_id, "idle")
+            self._lease_store.remove(lease.allocation_id)
+        if expired:
+            logger.info(f"expire_stale_leases: expired {len(expired)} allocations")
+        return len(expired)
+
+    # ------------------------------------------------------------------
+    # Background lease reaper
+    # ------------------------------------------------------------------
+
+    def start_lease_reaper(self, interval_seconds: float = 60.0) -> None:
+        """Start a background thread that periodically sweeps stale leases.
+
+        Idempotent: calling twice is a no-op (returns silently if a
+        reaper is already running). The thread is marked daemon so it
+        does not block process shutdown, but callers should still invoke
+        :meth:`stop_lease_reaper` for a clean exit — exceptions during a
+        sweep are logged, not propagated, but the thread keeps running.
+
+        Args:
+            interval_seconds: Seconds to wait between sweeps. Defaults
+                to 60 s, which is far shorter than typical lease
+                durations (``lease_duration_seconds`` defaults to 3600)
+                so any orphan is reclaimed within a minute.
+        """
+        if self._reaper_thread is not None and self._reaper_thread.is_alive():
+            return
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=self._reaper_loop,
+            args=(interval_seconds, stop),
+            name="mesh-lease-reaper",
+            daemon=True,
+        )
+        self._reaper_stop = stop
+        self._reaper_thread = thread
+        thread.start()
+        logger.info("Started mesh lease reaper (interval=%.1fs)", interval_seconds)
+
+    def stop_lease_reaper(self, join_timeout: float = 5.0) -> None:
+        """Signal the reaper to exit and wait for it.
+
+        Idempotent: no-op if the reaper is not running. Best-effort
+        join — if the thread doesn't respond within ``join_timeout`` we
+        still clear the reference so a subsequent ``start`` works.
+        """
+        thread = self._reaper_thread
+        stop = self._reaper_stop
+        if thread is None or stop is None:
+            return
+        stop.set()
+        thread.join(timeout=join_timeout)
+        if thread.is_alive():
+            logger.warning(
+                "Mesh lease reaper did not stop within %.1fs; forcing detach",
+                join_timeout,
+            )
+        self._reaper_thread = None
+        self._reaper_stop = None
+
+    def _reaper_loop(self, interval: float, stop: threading.Event) -> None:
+        """Reaper thread body.
+
+        Uses ``Event.wait(timeout)`` for cancellable sleep — ``stop.set()``
+        wakes the thread immediately, the thread drains one last sweep,
+        then exits. Any exception in a sweep is logged; the reaper does
+        not bubble them up because the loop must keep running across
+        transient Redis/registry flakes.
+        """
+        while not stop.is_set():
+            try:
+                self.expire_stale_leases()
+            except Exception as exc:
+                # Bare Exception by design — a reaper that dies on the
+                # first transient failure is worse than one that logs
+                # and retries on the next tick.
+                logger.exception("Lease reaper sweep failed: %s", exc)
+            stop.wait(timeout=interval)

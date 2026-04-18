@@ -113,6 +113,14 @@ class DistributedOptimizer:
                 f"sync_frequency must be >= 1, got {sync_frequency}",
                 {"sync_frequency": sync_frequency},
             )
+        dp = model.parallel_config.data_parallel
+        if dp > 1 and dp_context is None:
+            raise ConfigurationError(
+                f"data_parallel={dp} requires a dp_context (CollectiveContext) "
+                "for gradient synchronization; got None. Either provide dp_context "
+                "from the distributed runtime or set data_parallel=1.",
+                {"data_parallel": dp},
+            )
 
         self._base_optimizer = base_optimizer
         self._model = model
@@ -130,12 +138,9 @@ class DistributedOptimizer:
             bucket_size_mb=bucket_size_mb,
         )
 
-        # Collective context for DP sync (built lazily)
-        self._dp_context: CollectiveContext | None = None
+        self._dp_context: CollectiveContext | None = dp_context
         self._last_sync_stats: SyncStats | None = None
         self._last_grad_norm: float | None = None
-        self._dp_context = dp_context
-        self._warned_dp_no_context = False
 
     @property
     def base_optimizer(self) -> optim.Optimizer:
@@ -283,18 +288,14 @@ class DistributedOptimizer:
                     p.grad.mul_(scale)
 
     def _get_dp_context(self) -> CollectiveContext | None:
-        """Get or create the DP collective context."""
-        dp = self._model.parallel_config.data_parallel
-        if dp <= 1:
+        """Get the DP collective context.
+
+        Returns None when data_parallel=1 (no cross-replica sync needed).
+        For data_parallel>1 the context is guaranteed non-None by the
+        constructor invariant.
+        """
+        if self._model.parallel_config.data_parallel <= 1:
             return None
-        if self._dp_context is None and not self._warned_dp_no_context:
-            # In single-process/local execution there are no true DP replicas to sync.
-            # Require an explicit context from a distributed runtime instead of fabricating one.
-            logger.info(
-                "DP=%d configured but no dp_context provided; skipping DP gradient sync in local mode.",
-                dp,
-            )
-            self._warned_dp_no_context = True
         return self._dp_context
 
     def state_dict(self) -> dict[str, Any]:

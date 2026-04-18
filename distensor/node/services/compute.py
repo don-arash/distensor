@@ -42,6 +42,7 @@ from distensor.proto.sync_pb2 import (
     GetSyncEventsRequest,
     GetSyncEventsResponse,
 )
+from distensor.proto.training_pb2 import MemoryInfo
 from distensor.proto.worker_pb2 import (
     BackwardMicrobatch,
     CommandResult,
@@ -53,6 +54,8 @@ from distensor.proto.worker_pb2 import (
     OptimizerStepCommand,
     PipelineCommand,
     SyncGradients,
+    WorkerDiagnosticsRequest,
+    WorkerDiagnosticsResponse,
 )
 from distensor.sync.groups import PPStage, TPGroup, WorkerPosition
 from distensor.sync.pp_transfer import PPTransferExecutor
@@ -64,6 +67,7 @@ if TYPE_CHECKING:
 
     import grpc
 
+    from distensor.node.compute.base import ComputeBackend
     from distensor.node.server import TensorBuffer
     from distensor.node.services.p2p import SyncEventLogger
 
@@ -87,6 +91,7 @@ class ComputeServiceImpl(WorkerServiceServicer):
         shards: dict[str, ModelShard],
         device: str = "cpu",
         event_logger: SyncEventLogger | None = None,
+        backend: ComputeBackend | None = None,
     ) -> None:
         """Initialize compute service.
 
@@ -96,12 +101,15 @@ class ComputeServiceImpl(WorkerServiceServicer):
             shards: Shared dict of model shards.
             device: Compute device string.
             event_logger: Shared sync event logger for observability.
+            backend: Concrete compute backend. Required for ``GetDiagnostics``;
+                legacy tests that never call diagnostics may omit it.
         """
         self._node_id = node_id
         self._buffer = buffer
         self._shards = shards
         self._device = device
         self._event_logger = event_logger
+        self._backend = backend
 
         # Labels for loss computation (set externally)
         self._current_labels: dict[int, torch.Tensor] = {}
@@ -1314,4 +1322,44 @@ class ComputeServiceImpl(WorkerServiceServicer):
             version=make_version_header(),
             success=True,
             measurements=measurements,
+        )
+
+    def GetDiagnostics(
+        self,
+        request: WorkerDiagnosticsRequest,
+        context: grpc.ServicerContext,
+    ) -> WorkerDiagnosticsResponse:
+        """Return a real memory snapshot from this worker's backend.
+
+        Memory numbers come from ``backend.memory_stats()``; gradient /
+        activation / weight / optimizer breakdowns are out of scope for
+        the memory-first rollout (plan todo #12 follow-ups) and are
+        returned empty regardless of the ``include_*`` flags.
+        """
+        del request
+        if self._backend is None:
+            import grpc as grpc_lib
+
+            context.abort(
+                grpc_lib.StatusCode.FAILED_PRECONDITION,
+                f"worker {self._node_id} has no compute backend attached; "
+                "diagnostics require a backend instance",
+            )
+
+        stats = self._backend.memory_stats()
+        peak_raw = self._backend.peak_memory_allocated()
+        peak_supported = peak_raw is not None
+        memory = MemoryInfo(
+            allocated_bytes=stats["allocated"],
+            reserved_bytes=stats["reserved"],
+            peak_allocated_bytes=peak_raw if peak_supported else 0,
+        )
+
+        return WorkerDiagnosticsResponse(
+            version=make_version_header(),
+            worker_id=self._node_id,
+            backend_type=self._backend.device_type,
+            memory=memory,
+            timestamp_ms=int(time.time() * 1000),
+            peak_allocated_supported=peak_supported,
         )

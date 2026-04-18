@@ -153,6 +153,22 @@ class CPUBackend(ComputeBackend):
         """Get reserved memory in bytes."""
         return 0  # No reserved memory on CPU
 
+    def peak_memory_allocated(self) -> int | None:
+        """Peak RSS via ``resource.getrusage``.
+
+        macOS reports ``ru_maxrss`` in bytes; Linux reports it in kilobytes.
+        Returns ``None`` on platforms where the probe is unavailable.
+        """
+        try:
+            import resource
+        except ImportError:
+            return None
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        maxrss = usage.ru_maxrss
+        if platform.system() == "Linux":
+            return maxrss * 1024
+        return maxrss
+
     def synchronize(self) -> None:
         """No-op for CPU."""
         pass

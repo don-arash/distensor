@@ -195,15 +195,18 @@ class Hub:
                 "Hybrid registry requested but Redis client is unset; "
                 "worker metrics and pub/sub events will not be published."
             )
-        add_MeshServiceServicer_to_server(
-            MeshServiceImpl(
-                self._node_registry,
-                self._connection_pool,
-                self._config,
-                redis=self._redis_client,
-            ),
-            server,
+        # Capture the MeshServiceImpl instance so the server lifecycle can
+        # start/stop its background lease reaper (audit item #20). When a
+        # Redis client is present, MeshServiceImpl auto-selects
+        # RedisMeshLeaseStore internally; either way the reaper flips
+        # orphaned "busy" workers back to "idle" after their lease expires.
+        self._mesh_service = MeshServiceImpl(
+            self._node_registry,
+            self._connection_pool,
+            self._config,
+            redis=self._redis_client,
         )
+        add_MeshServiceServicer_to_server(self._mesh_service, server)
         add_JobServiceServicer_to_server(
             JobServiceImpl(self._job_registry),
             server,
@@ -572,6 +575,16 @@ class Hub:
         )
         self._prune_thread.start()
 
+        # Start the mesh lease reaper (audit item #20). Sweeps past-due
+        # allocation leases at a cadence tied to the configured
+        # node_timeout_seconds — same rhythm as the node-pruning loop, so
+        # a worker that never sent ReleaseAllocation and whose lease has
+        # expired gets reclaimed on the next tick rather than staying
+        # "busy" forever.
+        self._mesh_service.start_lease_reaper(
+            interval_seconds=max(self._config.node_timeout_seconds / 2, 5.0)
+        )
+
     def _prune_loop(self) -> None:
         """Background loop to prune stale nodes."""
         while not self._stop_event.is_set():
@@ -588,6 +601,15 @@ class Hub:
         """
         logger.info("Stopping hub...")
         self._stop_event.set()
+        # Signal the lease reaper before tearing down the gRPC server so
+        # its thread has a chance to drain one last sweep and exit while
+        # the registry is still healthy. ``_mesh_service`` is set during
+        # ``_build_server``; defend against a ``stop()`` on a partially-
+        # constructed hub (tests).
+        import contextlib
+
+        with contextlib.suppress(AttributeError):
+            self._mesh_service.stop_lease_reaper(join_timeout=grace)
         self._connection_pool.close()
         self._server.stop(grace)
 

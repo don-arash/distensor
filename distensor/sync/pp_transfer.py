@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from distensor.comm import ClientManager
-    from distensor.comm.p2p import P2PManager, PeerConnection
+    from distensor.comm.p2p import P2PManager
     from distensor.node.server import TensorBuffer
     from distensor.sync.groups import PPStage, WorkerTopology
 
@@ -206,9 +206,8 @@ class PPTransferExecutor:
 
     stage: PPStage
     topology: WorkerTopology | None = None
-    p2p_manager: P2PManager | None = None  # Legacy/unused; kept for compatibility.
+    p2p_manager: P2PManager | None = None  # Legacy; passed by SyncCoordinator but unused.
     buffer: PPTransferBuffer = field(default_factory=PPTransferBuffer)
-    _connections: dict[str, PeerConnection] = field(default_factory=dict, init=False)
 
     # Distributed mode: explicit P2P gRPC clients to prev/next stage.
     # Keys: "prev", "next"
@@ -474,17 +473,6 @@ class PPTransferExecutor:
             len(payload),
         )
         return deserialize_tensor(payload)
-
-    def _get_or_create_connection(self, worker_id: str) -> PeerConnection | None:
-        """Get or create connection to a worker."""
-        if worker_id in self._connections:
-            return self._connections[worker_id]
-
-        if self.p2p_manager is None:
-            return None
-
-        # Would create actual connection here
-        return None
 
     def clear_buffer(self) -> None:
         """Clear all buffered tensors."""

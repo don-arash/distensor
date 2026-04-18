@@ -325,6 +325,7 @@ class Node:
             shards=self._shards,
             device=str(self._backend.device),
             event_logger=self._event_logger,
+            backend=self._backend,
         )
         self._p2p_service = P2PServiceImpl(
             node_id=self._node_id,

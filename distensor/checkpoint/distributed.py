@@ -167,46 +167,36 @@ class DistributedCheckpointer:
         optimizer_files: list[ShardFileInfo] = []
         failed_shards: list[str] = []
 
-        # Save model shards (one per PP stage, assuming local mode = single stage)
+        # Local mode = single process = single shard. The previous
+        # implementation wrote a PPxTP grid of files where only the
+        # (stage_id=0, tp_rank=0) shard carried real data and every other
+        # shard was an empty dict — a misleading structure (no actual
+        # sharding) and wasted I/O. We write exactly one model shard
+        # (and optionally one optimizer shard) at the canonical
+        # (0, 0) coordinates; the loader merges shard_files with
+        # ``dict.update`` so consumers of the manifest are unaffected.
         model_state = model.state_dict()
-        for stage_id in range(config.pipeline_parallel):
-            for tp_rank in range(config.tensor_parallel):
-                filename = create_shard_filename("model", stage_id, tp_rank, extension=".pt")
-                path = f"{checkpoint_dir}/model/{filename}"
+        model_filename = create_shard_filename("model", 0, 0, extension=".pt")
+        model_path = f"{checkpoint_dir}/model/{model_filename}"
+        try:
+            shard_files.append(
+                self._save_state_dict(model_state, model_path, stage_id=0, tp_rank=0)
+            )
+        except Exception as e:
+            logger.error(f"Failed to save model shard {model_filename}: {e}")
+            failed_shards.append(model_filename)
 
-                try:
-                    shard_info = self._save_state_dict(
-                        model_state if stage_id == 0 and tp_rank == 0 else {},
-                        path,
-                        stage_id,
-                        tp_rank,
-                    )
-                    shard_files.append(shard_info)
-                except Exception as e:
-                    logger.error(f"Failed to save model shard {filename}: {e}")
-                    failed_shards.append(filename)
-
-        # Save optimizer state
         if optimizer is not None:
             opt_state = optimizer.state_dict()
-            for stage_id in range(config.pipeline_parallel):
-                for tp_rank in range(config.tensor_parallel):
-                    filename = create_shard_filename(
-                        "optimizer", stage_id, tp_rank, extension=".pt"
-                    )
-                    path = f"{checkpoint_dir}/optimizer/{filename}"
-
-                    try:
-                        shard_info = self._save_state_dict(
-                            opt_state if stage_id == 0 and tp_rank == 0 else {},
-                            path,
-                            stage_id,
-                            tp_rank,
-                        )
-                        optimizer_files.append(shard_info)
-                    except Exception as e:
-                        logger.error(f"Failed to save optimizer shard {filename}: {e}")
-                        failed_shards.append(filename)
+            opt_filename = create_shard_filename("optimizer", 0, 0, extension=".pt")
+            opt_path = f"{checkpoint_dir}/optimizer/{opt_filename}"
+            try:
+                optimizer_files.append(
+                    self._save_state_dict(opt_state, opt_path, stage_id=0, tp_rank=0)
+                )
+            except Exception as e:
+                logger.error(f"Failed to save optimizer shard {opt_filename}: {e}")
+                failed_shards.append(opt_filename)
 
         # Build training state
         training_state = TrainingState(

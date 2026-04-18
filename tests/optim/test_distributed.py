@@ -199,6 +199,23 @@ class DistributedOptimizerCreationTest(absltest.TestCase):
             )
         self.assertIn("sync_frequency", str(cm.exception))
 
+    def test_dp_gt_one_without_context_raises(self) -> None:
+        """DP>1 with no dp_context is a configuration bug, not a silent skip.
+
+        Without a CollectiveContext the optimizer cannot synchronize gradients
+        across DP replicas. Previously this was logged once at info level and
+        training silently proceeded with un-synced gradients; now it fails
+        fast at construction.
+        """
+        dist_model = create_three_layer_dist_model(dp=2, pp=2)
+        base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.001)
+
+        with self.assertRaises(ConfigurationError) as cm:
+            DistributedOptimizer(base_opt, dist_model)
+        msg = str(cm.exception)
+        self.assertIn("data_parallel", msg)
+        self.assertIn("dp_context", msg)
+
 
 class DistributedOptimizerStepTest(absltest.TestCase):
     """Tests for optimizer step method."""
@@ -465,12 +482,18 @@ class ShardedModelOptimizationTest(absltest.TestCase):
 
     def test_optimize_with_data_parallel(self) -> None:
         """Test optimization with data parallel configuration."""
+        from distensor.primitives import CollectiveContext, Participant
+
         dist_model = create_three_layer_dist_model(dp=4, pp=2)
         base_opt = torch.optim.SGD(dist_model.parameters(), lr=0.1)
+        # Single-participant context: in-process test, no real DP replicas to sync.
+        # The world_size<=1 shortcut in _sync_gradients turns this into a no-op.
+        ctx = CollectiveContext(participants=[Participant(worker_id="w0", rank=0)])
         optimizer = DistributedOptimizer(
             base_opt,
             dist_model,
             grad_clip=1.0,
+            dp_context=ctx,
         )
 
         # Verify DP config
@@ -525,13 +548,17 @@ class ShardedModelOptimizationTest(absltest.TestCase):
 
     def test_optimize_full_4d_parallelism(self) -> None:
         """Test optimization with DP, TP, and PP all configured."""
+        from distensor.primitives import CollectiveContext, Participant
+
         dist_model = create_transformer_dist_model(dp=2, tp=2, pp=2)
         base_opt = torch.optim.AdamW(dist_model.parameters(), lr=0.001)
+        ctx = CollectiveContext(participants=[Participant(worker_id="w0", rank=0)])
         optimizer = DistributedOptimizer(
             base_opt,
             dist_model,
             grad_clip=1.0,
             sync_frequency=2,  # Gradient accumulation
+            dp_context=ctx,
         )
 
         # Verify full parallelism
@@ -561,7 +588,7 @@ class ShardedModelOptimizationTest(absltest.TestCase):
     def test_adam_loss_decreases(self) -> None:
         """Test that Adam optimizer reduces loss over training steps."""
         torch.manual_seed(123)
-        dist_model = create_three_layer_dist_model(dp=2, pp=2)
+        dist_model = create_three_layer_dist_model(dp=1, pp=2)
         base_opt = torch.optim.Adam(dist_model.parameters(), lr=0.01)
         optimizer = DistributedOptimizer(base_opt, dist_model)
 
@@ -598,7 +625,7 @@ class ShardedModelOptimizationTest(absltest.TestCase):
     def test_sgd_loss_decreases(self) -> None:
         """Test that SGD optimizer reduces loss over training steps."""
         torch.manual_seed(123)
-        dist_model = create_three_layer_dist_model(dp=2, pp=2)
+        dist_model = create_three_layer_dist_model(dp=1, pp=2)
         base_opt = torch.optim.SGD(dist_model.parameters(), lr=0.1, momentum=0.9)
         optimizer = DistributedOptimizer(base_opt, dist_model)
 
@@ -645,7 +672,7 @@ class ShardedModelOptimizationTest(absltest.TestCase):
             ("SGD", lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9), 0.1),
         ]:
             torch.manual_seed(42)  # Reset for fair comparison
-            dist_model = create_three_layer_dist_model(dp=2, pp=2)
+            dist_model = create_three_layer_dist_model(dp=1, pp=2)
             base_opt = (
                 opt_factory(dist_model.parameters())
                 if opt_name == "SGD"
@@ -691,7 +718,7 @@ class ShardedModelOptimizationTest(absltest.TestCase):
 
         for opt_name, opt_factory in optimizers_to_test:
             torch.manual_seed(42)
-            dist_model = create_three_layer_dist_model(dp=2, pp=2)
+            dist_model = create_three_layer_dist_model(dp=1, pp=2)
             base_opt = opt_factory(dist_model.parameters())
             optimizer = DistributedOptimizer(base_opt, dist_model, grad_clip=1.0)
 
@@ -722,7 +749,7 @@ class ShardedModelStateSaveLoadTest(absltest.TestCase):
     def test_checkpoint_roundtrip_sharded_model(self) -> None:
         """Test full checkpoint save/load with sharded model."""
         # Train first model
-        dist_model1 = create_three_layer_dist_model(dp=2, pp=2)
+        dist_model1 = create_three_layer_dist_model(dp=1, pp=2)
         base_opt1 = torch.optim.Adam(dist_model1.parameters(), lr=0.001)
         optimizer1 = DistributedOptimizer(
             base_opt1,
@@ -742,7 +769,7 @@ class ShardedModelStateSaveLoadTest(absltest.TestCase):
         opt_state = optimizer1.state_dict()
 
         # Create new model and optimizer
-        dist_model2 = create_three_layer_dist_model(dp=2, pp=2)
+        dist_model2 = create_three_layer_dist_model(dp=1, pp=2)
         base_opt2 = torch.optim.Adam(dist_model2.parameters(), lr=0.001)
         optimizer2 = DistributedOptimizer(base_opt2, dist_model2, grad_clip=1.0)
 
@@ -818,7 +845,7 @@ class ShardedModelAnalysisIntegrationTest(absltest.TestCase):
 
     def test_optimizer_with_model_analysis(self) -> None:
         """Test that optimizer works with analyzed model."""
-        dist_model = create_three_layer_dist_model(dp=2, pp=2)
+        dist_model = create_three_layer_dist_model(dp=1, pp=2)
 
         # Analyze model
         analysis = dist_model.analyze()
