@@ -23,17 +23,19 @@ class ParallelConfigTest(absltest.TestCase):
         self.assertEqual(config.allreduce_op, "ring")
 
     def test_custom_config(self) -> None:
+        # ``sequence_parallel`` omitted — SP > 1 is explicitly unsupported
+        # (see test_sequence_parallel_gt_one_not_implemented). This test
+        # just exercises the other three non-default degrees.
         config = ParallelConfig(
             data_parallel=8,
             tensor_parallel=2,
             pipeline_parallel=4,
-            sequence_parallel=2,
             allreduce_op="tree",
         )
         self.assertEqual(config.data_parallel, 8)
         self.assertEqual(config.tensor_parallel, 2)
         self.assertEqual(config.pipeline_parallel, 4)
-        self.assertEqual(config.sequence_parallel, 2)
+        self.assertEqual(config.sequence_parallel, 1)
         self.assertEqual(config.allreduce_op, "tree")
 
     def test_total_workers_calculation(self) -> None:
@@ -64,6 +66,22 @@ class ParallelConfigTest(absltest.TestCase):
             ParallelConfig(sequence_parallel=0)
         self.assertIn("sequence_parallel must be >= 1", str(cm.exception))
 
+    def test_sequence_parallel_gt_one_not_implemented(self) -> None:
+        """SP is declared in proto + config but not wired end-to-end.
+
+        The worker-side topology drops sp_rank, the sync layer has no SP
+        collectives, and no kernel partitions activations along the
+        sequence dim. Accepting ``sequence_parallel > 1`` silently would
+        ship misconfigured runs that still look like DP x TP x PP — the
+        silent-stub shape the 2026-04-17 audit was chasing. Fail loud
+        until SP lands.
+        """
+        with self.assertRaises(ConfigurationError) as cm:
+            ParallelConfig(sequence_parallel=2)
+        msg = str(cm.exception)
+        self.assertIn("sequence_parallel", msg)
+        self.assertIn("not yet implemented", msg)
+
     def test_allreduce_op_accepts_valid_string(self) -> None:
         # Strings are coerced to AllReduceOp enum at construction time
         config = ParallelConfig(allreduce_op="tree")
@@ -87,9 +105,11 @@ class ParallelConfigTest(absltest.TestCase):
             ParallelConfig(optimizer_strategy="invalid")
 
     def test_total_workers_excludes_sequence_parallel(self) -> None:
-        config = ParallelConfig(
-            data_parallel=2, tensor_parallel=2, pipeline_parallel=2, sequence_parallel=4
-        )
+        # ``sequence_parallel`` > 1 is not yet implemented end-to-end;
+        # the hub's TopologyRegistry iterates over sp_degree as a
+        # forward-compat hook. Keep the invariant documented: the
+        # worker-count ignores SP regardless.
+        config = ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
         self.assertEqual(config.total_workers, 8)
 
     def test_optimizer_strategy_enum(self) -> None:

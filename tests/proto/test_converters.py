@@ -37,11 +37,15 @@ class ParallelConfigConverterTest(absltest.TestCase):
         self.assertEqual(restored.allreduce_op, original.allreduce_op)
 
     def test_custom_config_roundtrip(self) -> None:
+        # ``sequence_parallel`` must stay at 1 — SP > 1 is rejected at
+        # ``ParallelConfig.__post_init__`` as not-yet-implemented, so we
+        # cannot construct a domain object with SP > 1 to round-trip.
+        # The proto wire format itself preserves SP > 1 for
+        # forward-compatibility; see tests/proto/test_roundtrip.py.
         original = ParallelConfig(
             data_parallel=8,
             tensor_parallel=2,
             pipeline_parallel=4,
-            sequence_parallel=2,
             allreduce_op="tree",
         )
         proto = parallel_config_to_proto(original)
@@ -50,7 +54,7 @@ class ParallelConfigConverterTest(absltest.TestCase):
         self.assertEqual(restored.data_parallel, 8)
         self.assertEqual(restored.tensor_parallel, 2)
         self.assertEqual(restored.pipeline_parallel, 4)
-        self.assertEqual(restored.sequence_parallel, 2)
+        self.assertEqual(restored.sequence_parallel, 1)
         self.assertEqual(restored.allreduce_op, "tree")
 
     def test_to_proto_field_values(self) -> None:

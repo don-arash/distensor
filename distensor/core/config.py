@@ -204,6 +204,26 @@ class ParallelConfig:
                 "sequence_parallel must be >= 1",
                 {"sequence_parallel": self.sequence_parallel},
             )
+        # Sequence parallelism is declared in the proto + config surface
+        # (the hub's TopologyRegistry even iterates over sp_degree) but
+        # the worker-side fabric does not implement it end-to-end:
+        # WorkerTopology drops sp_rank, there are no SP collectives in
+        # distensor.sync, and no kernel partitions activations along the
+        # sequence dimension. Silently accepting sequence_parallel > 1
+        # would ship a misconfigured training run that still looks like
+        # it's DP x TP x PP under the hood — the exact silent-stub shape
+        # the 2026-04-17 audit was chasing. Fail loud instead; when SP
+        # lands end-to-end this check is the single site to relax.
+        if self.sequence_parallel > 1:
+            raise ConfigurationError(
+                f"sequence_parallel={self.sequence_parallel} is not yet "
+                "implemented end-to-end. The config accepts the field for "
+                "forward-compatibility, but WorkerTopology, the sync layer, "
+                "and kernels do not yet partition activations along the "
+                "sequence dimension. Use sequence_parallel=1 until SP support "
+                "lands.",
+                {"sequence_parallel": self.sequence_parallel},
+            )
         # Coerce strings to enums for early validation + IDE discoverability.
         # StrEnum values compare equal to their string, so downstream code
         # that does `if config.allreduce_op == "ring"` still works.
