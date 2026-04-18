@@ -452,15 +452,13 @@ dataclass for resume state (step, epoch, LR, data loader state).
 `checkpoint_streaming_gap.md`). There is no automatic fault detection, no worker
 replacement, no "resume from last good checkpoint after a worker dies" logic.
 
-### 10. Weights module — REAL BUT LOCAL
+### 10. Weights module — REAL BUT LOCAL ✅ LANDED (2026-04-17)
 
-**Status:** `distensor/weights/` has `loader.py`, `manifest.py`, `sources.py`,
-`cache.py`, `credentials.py` — real code for loading weight shards from various
-sources with TP partitioning.
-
-**Gap:** Sources appear to be local/file-based. No object storage (S3/GCS/MinIO)
-integration despite the cloud stack including MinIO. Loading is synchronous and
-single-source; no parallel download from multiple sources.
+`distensor/weights/sources.py` now has `S3Source` (line 223, boto3 client —
+MinIO-compatible) and `GCSSource` (line 321) fully implemented alongside
+the existing `HuggingFaceSource` and `DisTensorSource`. Parallel
+multi-source download is still out of scope; single-source object storage
+works. Todo file removed.
 
 ---
 
