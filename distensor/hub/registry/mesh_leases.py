@@ -26,7 +26,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -49,6 +49,42 @@ class MeshLease:
     run_id: str
     node_id: str
     lease_expires_at: float
+
+
+class MeshLeaseStoreProtocol(Protocol):
+    """Structural interface for mesh allocation lease stores.
+
+    Implementations may be in-memory (``MeshLeaseStore``, the default,
+    suitable for standalone hubs), Redis-backed
+    (``RedisMeshLeaseStore`` in ``mesh_leases_redis.py``, suitable for
+    cloud hubs where leases must survive hub restart), or any other
+    store that provides these operations with the same semantics.
+    ``MeshServiceImpl`` accepts any implementation by structural typing
+    so the service stays agnostic to the durability layer.
+    """
+
+    def acquire(
+        self,
+        *,
+        run_id: str,
+        allocation_id: str,
+        node_id: str,
+        lease_expires_at: float,
+    ) -> MeshLease: ...
+
+    def release(self, allocation_id: str) -> str | None: ...
+
+    def release_run(self, run_id: str) -> list[str]: ...
+
+    def remove(self, allocation_id: str) -> None: ...
+
+    def expired(self, now: float | None = None) -> list[MeshLease]: ...
+
+    def get_by_run(self, run_id: str) -> list[MeshLease]: ...
+
+    def active_count(self) -> int: ...
+
+    def all_leases(self) -> Iterable[MeshLease]: ...
 
 
 class MeshLeaseStore:

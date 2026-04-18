@@ -29,7 +29,7 @@ from distensor.comm.messages import (
     is_distensor_version_compatible,
     make_version_header,
 )
-from distensor.hub.registry.mesh_leases import MeshLeaseStore
+from distensor.hub.registry.mesh_leases import MeshLeaseStore, MeshLeaseStoreProtocol
 from distensor.proto import (
     AllocatedWorker,
     Availability,
@@ -83,7 +83,7 @@ class MeshServiceImpl(MeshServiceServicer):
         connection_pool: NodeConnectionPool | None = None,
         config: HubConfig | None = None,
         redis: RedisClient | None = None,
-        lease_store: MeshLeaseStore | None = None,
+        lease_store: MeshLeaseStoreProtocol | None = None,
     ) -> None:
         """Initialize the mesh service.
 
@@ -93,10 +93,11 @@ class MeshServiceImpl(MeshServiceServicer):
             config: Hub configuration for version enforcement settings.
             redis: Optional Redis client for storing worker metrics and
                 publishing live worker events for the cloud console.
-            lease_store: Optional allocation-lease store. Default is a
-                fresh in-memory ``MeshLeaseStore`` (audit item #20). For
-                the cloud hub a Redis-backed implementation should be
-                injected when available so leases survive hub restart.
+            lease_store: Optional allocation-lease store implementing
+                ``MeshLeaseStoreProtocol``. Default is a fresh in-memory
+                ``MeshLeaseStore`` (audit item #20). The cloud hub should
+                inject a ``RedisMeshLeaseStore`` so leases survive hub
+                restart.
         """
         self._registry = registry
         self._connection_pool = connection_pool
