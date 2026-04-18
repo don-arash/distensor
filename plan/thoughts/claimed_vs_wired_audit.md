@@ -254,10 +254,15 @@ error buffer without overriding `reset_state`, the first test fails.
 - ✅ LANDED (Track A, `65cb94e`): `distensor/node/services/p2p.py:277`
   — misleading comment rewritten; transport is transport-only and ring
   reduction happens in `sync/ring_allreduce.py`.
-- **Pending:** `distensor/checkpoint/distributed.py:179, 201` —
-  `save_local()` loops `PP×TP` but writes `{}` for non-`(0,0)` shards.
-  Safe only when local mode = single stage; structure misleads the
-  reader. Structural cleanup, not a correctness bug.
+- ✅ LANDED: `distensor/checkpoint/distributed.py:179, 201` —
+  `save_local()` no longer writes a `PPxTP` grid of empty-dict shards
+  for non-`(0,0)` cells. Collapsed to exactly one model shard + one
+  optimizer shard at the canonical `(0, 0)` coordinates (local mode
+  is by definition single-process single-shard). Load-side
+  `_load_shards` uses `dict.update` so it works with any shard count;
+  the new regression test
+  `CheckpointFileStructureTest::test_save_local_produces_single_shard_not_a_grid`
+  pins the contract.
 
 ### Cross-cutting: why tests didn't catch any of this
 

@@ -258,6 +258,42 @@ class CheckpointFileStructureTest(absltest.TestCase):
             self.assertGreater(manifest.model_info.params_count, 0)
             self.assertGreater(len(manifest.shard_files), 0)
 
+    def test_save_local_produces_single_shard_not_a_grid(self) -> None:
+        """Regression: ``save_local`` must emit one shard file, not PPxTP.
+
+        The pre-fix implementation looped ``pipeline_parallel x tensor_parallel``
+        and wrote an empty ``{}`` state dict for every non-(0,0) cell —
+        misleading structure with no actual sharding. Now there is
+        exactly one model shard plus one optimizer shard regardless of
+        the configured degrees; a reintroduced grid would balloon this
+        count.
+        """
+        model, optimizer = create_test_model()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = str(Path(tmpdir) / "checkpoint")
+            manifest = save_checkpoint(model, optimizer, path)
+
+            self.assertEqual(
+                len(manifest.shard_files),
+                1,
+                f"save_local must emit exactly one model shard, got "
+                f"{[s.filename for s in manifest.shard_files]}",
+            )
+            self.assertEqual(
+                len(manifest.optimizer_state_files),
+                1,
+                f"save_local must emit exactly one optimizer shard, got "
+                f"{[s.filename for s in manifest.optimizer_state_files]}",
+            )
+
+            # And no empty-dict disk files hanging around.
+            checkpoint_dir = Path(path)
+            model_files = list((checkpoint_dir / "model").glob("*.pt"))
+            opt_files = list((checkpoint_dir / "optimizer").glob("*.pt"))
+            self.assertEqual(len(model_files), 1, f"unexpected model files: {model_files}")
+            self.assertEqual(len(opt_files), 1, f"unexpected optimizer files: {opt_files}")
+
 
 if __name__ == "__main__":
     absltest.main()
