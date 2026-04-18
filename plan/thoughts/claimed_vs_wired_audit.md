@@ -37,18 +37,19 @@ unless fixed:
 
 ### CRITICAL silent stubs (confirmed against source)
 
-#### 11. Hub `CheckpointService.SaveCheckpoint` returns fake response
+#### 11. Hub `CheckpointService.SaveCheckpoint` returns fake response ✅ LANDED
 
-`distensor/hub/services/checkpoint.py:146-159` hardcodes
+`distensor/hub/services/checkpoint.py:146-159` hardcoded
 `checksum="sha256:mock"`, `save_duration=Duration(seconds=1)`, and
-`size_bytes=0` (the registry is called with no `shard_locations`, so the
-aggregation sums an empty list). The handler is **dead code in the real
-training flow** — `DistributedCheckpointer.save_distributed()` calls the
-worker-side `ComputeService.SaveCheckpointShard` (`node/services/compute.py:985,
-1012`), which already computes real SHA-256 and measures real duration. Fix:
-delete the hub handler or replace its body with a `NotImplementedError` that
-points at the real path. Audit any `LoadCheckpoint` / manifest verifier that
-might be silently accepting `"sha256:mock"`.
+`size_bytes=0`. Handler was **dead code in the real training flow** —
+`DistributedCheckpointer.save_distributed()` calls worker-side
+`ComputeService.SaveCheckpointShard` which already computes real
+SHA-256. **Resolution (Track A, commit `65cb94e`):** all four hub
+CheckpointService RPCs (`SaveCheckpoint`, `LoadCheckpoint`,
+`ListCheckpoints`, `DeleteCheckpoint`) now raise `NotImplementedError`
+pointing at `DistributedCheckpointer`. Unused `CheckpointRegistry` /
+`CheckpointRecord` classes deleted. Contract tests in
+`tests/hub/services/test_checkpoint_service.py` lock the raise.
 
 #### 12. Hub `TrainingService.GetDiagnostics` returns hardcoded memory
 
@@ -62,17 +63,19 @@ hub. **Stubbed-loud in Track C** — the handler now raises
 still requires a new `ComputeService.GetDiagnostics` proto method and a hub
 fan-out that aggregates per-worker snapshots; open as a follow-up.
 
-#### 13. Hub `TrainingService.ForwardBackward` and `OptimizerStep` are stub rendezvous
+#### 13. Hub `TrainingService.ForwardBackward` and `OptimizerStep` are stub rendezvous ✅ LANDED
 
-`distensor/hub/services/training.py:207-270`. The `_pending_results` rendezvous
-pattern is **dead code**: `set_pending_result()` (lines 185-205) has zero
+`distensor/hub/services/training.py:207-270`. The `_pending_results`
+rendezvous pattern was **dead code**: `set_pending_result()` had zero
 callers in the repo. Real training flows through `PipelineScheduler` +
-worker-direct execution; the hub's `ForwardBackward` returns
-`LossResult(success=False)` with no `error` field on the no-pending path. The
-sibling `OptimizerStep` reads `state.grad_norms[-1] if state.grad_norms else
-0.0`, silently producing a zero-norm response. Fix: delete the rendezvous
-state, the unused setter, and either delete the handlers or replace bodies
-with `NotImplementedError` pointing at the real path.
+worker-direct execution; the hub's `ForwardBackward` returned
+`LossResult(success=False)` with no `error` field; sibling
+`OptimizerStep` silently produced a zero grad-norm when
+`state.grad_norms` was empty. **Resolution (Track A, commit `65cb94e`):**
+deleted `_pending_results`, the unused `set_pending_result()` setter,
+and the threading lock. Both RPC bodies replaced with
+`NotImplementedError` pointing at `PipelineScheduler`. Contract tests
+in `tests/hub/services/test_training_service.py`.
 
 #### 14. Three disagreeing rank-assignment formulas across cloud/hub/worker ✅ LANDED
 
@@ -106,29 +109,30 @@ test `test_meta_model_untraceable_raises` locks the contract.
 
 ### HIGH silent stubs
 
-#### 16. `DistributedOptimizer` silently disables DP gradient sync
+#### 16. `DistributedOptimizer` silently disables DP gradient sync ✅ LANDED
 
-`distensor/optim/distributed.py:285-298`. If a model has
-`parallel_config.data_parallel > 1` but the optimizer was constructed without
-a `dp_context`, `_get_dp_context` logs a single `info`-level line and returns
-`None`; `_sync_gradients` then short-circuits and every rank steps on its own
-gradients. No exception. Fix: raise `ConfigurationError` at
-`DistributedOptimizer.__init__` if `data_parallel > 1` and `dp_context is
-None`. Update the ~6 tests in `tests/optim/test_distributed.py` that currently
-construct `DP>1` without a context — most should set `data_parallel=1` for
-single-process testing.
+`distensor/optim/distributed.py:285-298`. DP>1 without a `dp_context`
+used to log a single `info` line and skip AllReduce forever — every
+rank stepped on its own gradients. **Resolution (Track B.1, commit
+`0056161`):** `DistributedOptimizer.__init__` raises
+`ConfigurationError` when `data_parallel > 1` and `dp_context is None`.
+`_get_dp_context` simplified to a precondition-asserted invariant;
+dead `_warned_dp_no_context` flag removed. ~9 existing tests updated
+(6 switched to `dp=1` where DP was incidental; 2 kept their DP
+assertions with a single-participant fake `CollectiveContext`; 1 new
+RED test locks the raise).
 
-#### 17. `CommBackend.dp_allgather` / `dp_reducescatter` are unimplemented public API
+#### 17. `CommBackend.dp_allgather` / `dp_reducescatter` are unimplemented public API ✅ LANDED
 
-`distensor/sync/comm_backend.py:546-549, 584-587` raise `NotImplementedError`
-with a redirect to `ring_allgather` / `ring_reducescatter`. Both methods have
-**zero callers** in the repo — ZeRO-3 (`optim/zero3.py:246-257, 287-305`)
-calls the ring functions directly with custom P2P callbacks. The ring API is
-callback-based and doesn't fit `CommBackend`'s internal-connection model.
-Fix: delete the stub methods and update the `CommBackend` docstring to
-document its actual coverage (TP/DP AllReduce only). Confirm the deletion
-doesn't break any external API contract — `sync/__init__.py` exports
-`CommBackend`.
+`distensor/sync/comm_backend.py:546-549, 584-587` raised
+`NotImplementedError` with a redirect to `ring_allgather` /
+`ring_reducescatter`. Both methods had **zero callers** — ZeRO-3 calls
+the ring functions directly with P2P callbacks, which doesn't fit
+`CommBackend`'s internal-connection model. **Resolution (Track A,
+commit `65cb94e`):** both stub methods deleted; class docstring
+unchanged (already correctly scoped to TP/DP AllReduce).
+`SyncEventType.DP_ALLGATHER` telemetry enum preserved (unrelated to
+the deleted methods).
 
 ### MEDIUM silent stubs (confirmed)
 
@@ -215,12 +219,17 @@ graceful shutdown. Deferred because the hub/server.py file is
 currently being edited by another agent (audit item #12); this is a
 one-line integration on top of their work once it merges.
 
-#### 21. ZeRO-3 optimizer step silently skips when uninitialized
+#### 21. ZeRO-3 optimizer step silently skips when uninitialized ✅ LANDED
 
-`distensor/optim/zero3.py:312-338`. `optimizer_step()` returns `0.0` if
-`self.optimizer is None or self.local_flat_params is None`. A user who
-forgets to call `create_optimizer()` gets a quiet no-op param update. Fix:
-raise `InvalidStateError` instead of returning `0.0`.
+`distensor/optim/zero3.py:312-338`. `optimizer_step()` returned `0.0`
+if `self.optimizer is None or self.local_flat_params is None` — a
+user forgetting `create_optimizer()` got a quiet no-op param update,
+step_count incrementing with no actual step. **Resolution (Track B.3,
+commit `aeadfb9`):** raises `InvalidStateError` with a message naming
+`create_optimizer` as the missing call. Production flow in
+`node/shard.py` always calls `create_optimizer` immediately after
+handle construction, so zero regression risk. Regression test
+`test_optimizer_step_without_create_optimizer_raises`.
 
 #### 22. `QuantizationCompressor.reset_state()` is `pass` ✅ LANDED
 
@@ -238,15 +247,17 @@ error buffer without overriding `reset_state`, the first test fails.
 
 ### LOW (cleanup, not correctness)
 
-- `distensor/sync/pp_transfer.py:486-487` — `_get_or_create_connection` always
-  returns `None`; dead code from the deprecated `p2p_manager`. Delete.
-- `distensor/node/services/p2p.py:277` — misleading comment in
-  `AllReduceStream` says "in real impl, would do reduction"; the transport is
-  correctly transport-only and reduction happens in `sync/ring_allreduce.py`.
-  Comment, not code.
-- `distensor/checkpoint/distributed.py:179, 201` — `save_local()` loops
-  `PP×TP` but writes `{}` for non-`(0,0)` shards. Safe only when local mode =
-  single stage; structure misleads the reader.
+- ✅ LANDED (Track A, `65cb94e`): `distensor/sync/pp_transfer.py:486-487`
+  — `_get_or_create_connection` (always returned `None`) and the
+  `_connections` dict it used deleted. Legacy `p2p_manager` field
+  retained because `SyncCoordinator` still passes it.
+- ✅ LANDED (Track A, `65cb94e`): `distensor/node/services/p2p.py:277`
+  — misleading comment rewritten; transport is transport-only and ring
+  reduction happens in `sync/ring_allreduce.py`.
+- **Pending:** `distensor/checkpoint/distributed.py:179, 201` —
+  `save_local()` loops `PP×TP` but writes `{}` for non-`(0,0)` shards.
+  Safe only when local mode = single stage; structure misleads the
+  reader. Structural cleanup, not a correctness bug.
 
 ### Cross-cutting: why tests didn't catch any of this
 
