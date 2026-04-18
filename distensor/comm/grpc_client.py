@@ -73,6 +73,8 @@ from distensor.proto import (
     TopologyResponse,
     UnregisterNodeRequest,
     UnregisterNodeResponse,
+    WorkerDiagnosticsRequest,
+    WorkerDiagnosticsResponse,
 )
 from distensor.proto.services_pb2 import (
     CancelJobRequest,
@@ -983,6 +985,35 @@ class WorkerClient:
             return self._stub.GetSyncEvents(
                 request,
                 timeout=self._manager.config.timeout_seconds,
+                metadata=self._manager._get_metadata(),
+            )
+
+        return retry_call(call, self._manager._retry_config())
+
+    def get_diagnostics(
+        self,
+        request: WorkerDiagnosticsRequest,
+        *,
+        timeout: float | None = None,
+    ) -> WorkerDiagnosticsResponse:
+        """Fetch a memory/compute diagnostics snapshot from this worker.
+
+        Args:
+            request: Diagnostics request (job_id, include_* flags).
+            timeout: Optional per-call timeout in seconds. Defaults to the
+                client's configured ``timeout_seconds``. The hub uses a
+                short timeout (~5s) when fanning out.
+
+        Returns:
+            WorkerDiagnosticsResponse with MemoryInfo and backend metadata.
+        """
+        request.version.CopyFrom(make_version_header())
+        effective_timeout = timeout if timeout is not None else self._manager.config.timeout_seconds
+
+        def call() -> WorkerDiagnosticsResponse:
+            return self._stub.GetDiagnostics(
+                request,
+                timeout=effective_timeout,
                 metadata=self._manager._get_metadata(),
             )
 

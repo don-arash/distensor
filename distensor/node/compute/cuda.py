@@ -132,6 +132,10 @@ class CUDABackend(ComputeBackend):
         """Get reserved memory in bytes."""
         return torch.cuda.memory_reserved(self._device)
 
+    def peak_memory_allocated(self) -> int:
+        """Peak allocated memory since program start or last reset."""
+        return torch.cuda.max_memory_allocated(self._device)
+
     def synchronize(self) -> None:
         """Synchronize CUDA device."""
         torch.cuda.synchronize(self._device)

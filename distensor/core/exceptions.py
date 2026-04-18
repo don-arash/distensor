@@ -36,6 +36,10 @@ class JobError(DisTensorError):
     """Job submission or execution failures."""
 
 
+class JobNotFoundError(JobError):
+    """Raised when an operation references a job_id that is not in the registry."""
+
+
 class CommunicationError(DisTensorError):
     """Network or transport failures."""
 

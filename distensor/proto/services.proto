@@ -233,6 +233,10 @@ service WorkerService {
   
   // Measure P2P link latency/bandwidth to other workers
   rpc MeasureP2PLinks(MeasureP2PLinksRequest) returns (MeasureP2PLinksResponse);
+
+  // Per-worker diagnostics snapshot. Hub fan-outs to participating
+  // workers and aggregates into TrainingService.GetDiagnostics.
+  rpc GetDiagnostics(WorkerDiagnosticsRequest) returns (WorkerDiagnosticsResponse);
 }
 
 // Service for sync topology and observability

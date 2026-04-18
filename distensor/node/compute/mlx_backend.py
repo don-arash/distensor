@@ -132,6 +132,12 @@ class MLXBackend(ComputeBackend):
         except (AttributeError, RuntimeError):
             return 0
 
+    def peak_memory_allocated(self) -> int | None:
+        try:
+            return int(self._mx.metal.get_peak_memory())
+        except (AttributeError, RuntimeError):
+            return None
+
     def synchronize(self) -> None:
         # synchronize() is a correctness primitive: callers rely on it to
         # guarantee that prior MLX work has finished before torch tensors
