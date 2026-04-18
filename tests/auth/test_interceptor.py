@@ -164,7 +164,7 @@ class HubAuthInterceptorTest(absltest.TestCase):
         ]
 
         continuation = mock.MagicMock()
-        continuation.return_value = _make_unary_handler(lambda req, ctx: "ok")
+        continuation.return_value = _make_unary_handler(lambda _req, _ctx: "ok")
 
         result = interceptor.intercept_service(continuation, handler_details)
 
@@ -243,7 +243,7 @@ class HubAuthInterceptorTest(absltest.TestCase):
         handler_details.invocation_metadata = [(AUTH_METADATA_KEY, "custom_secret")]
 
         continuation = mock.MagicMock()
-        continuation.return_value = _make_unary_handler(lambda req, ctx: "ok")
+        continuation.return_value = _make_unary_handler(lambda _req, _ctx: "ok")
 
         result = interceptor.intercept_service(continuation, handler_details)
 

@@ -23,7 +23,7 @@ class HubAuthContext:
     uniformly regardless of which interceptor populated it.
     """
 
-    __slots__ = ("user_id", "provider_id")
+    __slots__ = ("provider_id", "user_id")
 
     def __init__(self, user_id: str | None = None, provider_id: str | None = None) -> None:
         self.user_id = user_id
