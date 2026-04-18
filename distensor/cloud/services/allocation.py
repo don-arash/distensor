@@ -576,6 +576,13 @@ class AllocationService:
         Returns:
             AllocationInfo.
         """
+        # ``Allocation.status`` is declared as ``Mapped[int]`` backed by an
+        # ``Integer`` column, so SQLAlchemy hands us a plain ``int`` on
+        # read (even though writes accept the ``AllocationStatus`` IntEnum).
+        # Normalize to the enum so ``.name`` always works.
+        status = allocation.status
+        if not isinstance(status, AllocationStatus):
+            status = AllocationStatus(int(status))
         return AllocationInfo(
             id=str(allocation.id),
             run_id=str(allocation.run_id),
@@ -583,7 +590,7 @@ class AllocationService:
             node_id=worker.node_id,
             endpoint=worker.endpoint,
             p2p_endpoint=worker.p2p_endpoint,
-            status=allocation.status.name,
+            status=status.name,
             lease_expires_at=allocation.lease_expires_at.timestamp(),
             role=allocation.role,
             dp_rank=allocation.dp_rank,

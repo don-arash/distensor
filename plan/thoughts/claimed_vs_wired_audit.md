@@ -51,17 +51,18 @@ pointing at `DistributedCheckpointer`. Unused `CheckpointRegistry` /
 `CheckpointRecord` classes deleted. Contract tests in
 `tests/hub/services/test_checkpoint_service.py` lock the raise.
 
-#### 12. Hub `TrainingService.GetDiagnostics` returns hardcoded memory
+#### 12. Hub `TrainingService.GetDiagnostics` returns hardcoded memory ✅ LANDED
 
 `distensor/hub/services/training.py:289-299` previously returned constant 1
-GB allocated / 2 GB reserved / 1.5 GB peak with a constant `by_category` dict
-on every call, ignoring the real worker. `TrainingJobState` doesn't track
-memory at all (`training.py:52-106`); workers expose `memory_stats()` per
-backend (`node/compute/base.py:50-74`) but no RPC routes that data to the
-hub. **Stubbed-loud in Track C** — the handler now raises
-`NotImplementedError` so callers can't read fake numbers. The real fix
-still requires a new `ComputeService.GetDiagnostics` proto method and a hub
-fan-out that aggregates per-worker snapshots; open as a follow-up.
+GB / 2 GB / 1.5 GB. **Track C stubbed it loud** (raise
+`NotImplementedError`), then **commit `4d2f179`** landed the real fan-out:
+new `ComputeService.GetDiagnostics` proto RPC, worker-side handler wiring
+`ComputeBackend.memory_stats()`, hub-side parallel fan-out with aggregation
+(sum allocated/reserved, max peak), `JobNotFoundError` when no job state,
+fail-fast on any worker RPC failure. Contract test replaced with a
+behavior test in `tests/hub/services/test_training_service_diagnostics.py`.
+Follow-up tracked in `plan/todos/13-diagnostics-caching-and-lifecycle.md`
+(channel pool + TTL cache for 1 Hz dashboard polling).
 
 #### 13. Hub `TrainingService.ForwardBackward` and `OptimizerStep` are stub rendezvous ✅ LANDED
 
@@ -341,7 +342,7 @@ Requirements / Acceptance criteria / Files to touch / References).
 
 ## CRITICAL GAPS (claimed core features, not wired)
 
-### 1. Interleaved 1F1B pipeline schedule — NOT WIRED
+### 1. Interleaved 1F1B pipeline schedule — NOT WIRED 🔴 STILL OPEN (2026-04-17)
 
 **Claim:** CLAUDE.md lists "Interleaved" as a pipeline schedule. Algorithm
 registry in `training/algorithms/pipeline.py:300` registers `"interleaved"`.
@@ -354,7 +355,7 @@ registry in `training/algorithms/pipeline.py:300` registers `"interleaved"`.
 
 You can select it in config, but it will blow up at compile time.
 
-### 2. ZeRO-1 and ZeRO-2 — PLANNING ONLY, NO EXECUTION
+### 2. ZeRO-1 and ZeRO-2 — PLANNING ONLY, NO EXECUTION 🟡 PARTIAL (2026-04-17: planning layer still only; no `optim/zero1.py` or `zero2.py`)
 
 **Claim:** CLAUDE.md lists "ZeRO 1/2/3" in `optim`. Algorithm registry
 registers `"zero1"` and `"zero2"` in `training/algorithms/optimizer.py:187-188`.
@@ -367,7 +368,7 @@ but nothing in the worker or trainer consumes ZeRO-1/2 plans. Only ZeRO-3 has an
 end-to-end implementation (`optim/zero3.py`, worker integration in
 `node/shard.py`).
 
-### 3. Tree AllReduce (and other non-ring collectives) — SIMULATION ONLY
+### 3. Tree AllReduce (and other non-ring collectives) — SIMULATION ONLY 🔴 STILL OPEN (2026-04-17)
 
 **Claim:** CLAUDE.md mentions "Ring, Tree" comm algorithms.
 `primitives/allreduce.py:102` defines `TreeAllReduce`, and
@@ -385,16 +386,15 @@ But `distensor/sync/` only implements **ring** variants (`ring_allreduce.py`,
 `ring_allgather.py`, `ring_reducescatter.py`). There is no tree-based P2P
 implementation. Tree works for cost estimation and in-process tests only.
 
-### 4. OpenTelemetry tracing — NOT IMPLEMENTED
+### 4. OpenTelemetry tracing ✅ LANDED (2026-04-17)
 
-**Claim:** CLAUDE.md lists "OpenTelemetry" in the observability stack.
+`distensor/cloud/observability/tracing.py` now implements `init_telemetry()`
+with an OTLP exporter, `shutdown_telemetry()`, and auto-instrumentation
+hooks for FastAPI (`instrument_fastapi(app)`) and gRPC
+(`instrument_grpc_server(server)`). CLAUDE.md's tech-stack claim is now
+accurate. Todo file removed.
 
-**Reality:** `distensor/cloud/observability/` contains `logging.py`, `metrics.py`
-(Prometheus), and `operations.py`. There is **no tracing module**. Zero imports of
-`opentelemetry` anywhere in the observability package. OTel is listed as a
-dependency in CLAUDE.md's tech stack but has no code.
-
-### 5. Gradient compression — NOT IMPLEMENTED
+### 5. Gradient compression — NOT IMPLEMENTED 🔴 STILL OPEN (2026-04-17)
 
 **Claim:** CLAUDE.md says `GradientSynchronizer` supports "bucketing and
 compression".
@@ -409,7 +409,7 @@ does not exist. No quantization, sparsification, or compression code anywhere in
 
 ## PARTIAL (works for toy cases, incomplete for production)
 
-### 6. P2P NAT traversal (STUN/TURN) — IMPLEMENTED BUT NOT INTEGRATED
+### 6. P2P NAT traversal (STUN/TURN) — IMPLEMENTED BUT NOT INTEGRATED 🟡 PARTIAL (2026-04-17: public-endpoint plumbing landed; sync data plane still uses direct topology endpoints)
 
 **Status:** `comm/p2p.py` has real STUN client code (`query_stun()`,
 `_parse_stun_response()`, `STUNResponse`, `connect_with_nat_traversal()`,
@@ -420,7 +420,7 @@ direct gRPC P2P endpoints from topology assignment, not the `P2PConnectionManage
 NAT traversal path. NAT traversal exists as standalone plumbing but is not wired
 into the training-time P2P flows that would need it on real heterogeneous networks.
 
-### 7. 1F1B pipeline schedule — SIMPLIFIED
+### 7. 1F1B pipeline schedule — SIMPLIFIED 🔴 STILL OPEN (2026-04-17: still forward-all-then-backward-all, not interleaved steady-state)
 
 **Status:** `OneFOneBCompiler` in `training/algorithms/pipeline.py` emits a
 schedule, and it runs in the sandbox.
@@ -431,7 +431,7 @@ interleaved steady-state with per-stage concurrency and dependency tracking.
 Works, but does not achieve the pipeline bubble reduction that 1F1B is supposed
 to provide.
 
-### 8. MLX backend — FORWARD ONLY
+### 8. MLX backend — FORWARD ONLY 🔴 STILL OPEN (2026-04-17)
 
 **Status:** `node/compute/mlx_backend.py` exists and is real code. It does
 capability advertising (BF16 support, memory tracking), and has a forward
@@ -441,7 +441,7 @@ execution path that bridges PyTorch tensors to MLX arrays.
 need `mlx.core.grad` (a different API from PyTorch autograd) and are not
 implemented." So MLX workers cannot participate in training — only inference.
 
-### 9. Checkpoint resume / fault recovery — LOCAL ONLY
+### 9. Checkpoint resume / fault recovery — LOCAL ONLY 🟡 PARTIAL (2026-04-17: hub stubs raise loud, trainer-side DistributedCheckpointer saves distributed; fault detection + auto-recovery still open)
 
 **Status:** `checkpoint/manager.py` has real `save_checkpoint()` and
 `load_checkpoint()` functions. `checkpoint/manifest.py` has a `TrainingState`
