@@ -31,6 +31,7 @@ from distensor.comm.messages import (
     make_version_header,
 )
 from distensor.hub.registry.mesh_leases import MeshLeaseStore, MeshLeaseStoreProtocol
+from distensor.hub.registry.mesh_leases_redis import RedisMeshLeaseStore
 from distensor.proto import (
     AllocatedWorker,
     Availability,
@@ -95,16 +96,29 @@ class MeshServiceImpl(MeshServiceServicer):
             redis: Optional Redis client for storing worker metrics and
                 publishing live worker events for the cloud console.
             lease_store: Optional allocation-lease store implementing
-                ``MeshLeaseStoreProtocol``. Default is a fresh in-memory
-                ``MeshLeaseStore`` (audit item #20). The cloud hub should
-                inject a ``RedisMeshLeaseStore`` so leases survive hub
-                restart.
+                ``MeshLeaseStoreProtocol``. When ``None``, auto-selects:
+                ``RedisMeshLeaseStore(redis)`` if a ``redis`` client was
+                provided (cloud hub — leases survive restart), otherwise
+                ``MeshLeaseStore`` (standalone hub — in-memory only).
+                Pass an explicit store to override the auto-selection.
         """
         self._registry = registry
         self._connection_pool = connection_pool
         self._config = config
         self._redis = redis
-        self._lease_store = lease_store if lease_store is not None else MeshLeaseStore()
+        if lease_store is not None:
+            self._lease_store: MeshLeaseStoreProtocol = lease_store
+        elif redis is not None:
+            # Cloud hub: Redis is the source of truth so leases survive
+            # hub restart. Reaper on the new hub flips orphaned busy
+            # workers back to idle based on lease_expires_at stored in
+            # each lease's value.
+            self._lease_store = RedisMeshLeaseStore(redis)
+        else:
+            # Standalone hub: no durable store available; fall back to
+            # in-memory. Leases are lost on hub restart (acceptable
+            # because standalone workers are also lost on restart).
+            self._lease_store = MeshLeaseStore()
         # Background lease reaper — initialized lazily via
         # ``start_lease_reaper()`` so tests that construct MeshServiceImpl
         # don't inherit an unstoppable thread.

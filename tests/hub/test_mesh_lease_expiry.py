@@ -11,11 +11,13 @@ never sent ReleaseAllocation.
 from __future__ import annotations
 
 import time
+from unittest.mock import MagicMock
 
 from absl.testing import absltest
 
 from distensor.hub.config import NodeInfo
 from distensor.hub.registry.mesh_leases import MeshLeaseStore
+from distensor.hub.registry.mesh_leases_redis import RedisMeshLeaseStore
 from distensor.hub.registry.nodes import NodeRegistry
 from distensor.hub.services.mesh import MeshServiceImpl
 
@@ -97,6 +99,42 @@ class MeshLeaseExpiryTest(absltest.TestCase):
         self.assertEqual(mesh.expire_stale_leases(now=600.0), 1)
         self.assertEqual(store.active_count(), 0)
         self.assertEqual(registry.get(node_id).status, "idle")
+
+
+class MeshLeaseStoreAutoSelectionTest(absltest.TestCase):
+    """Lock the constructor's lease-store auto-selection policy.
+
+    When no explicit ``lease_store`` is passed, ``MeshServiceImpl``
+    must pick Redis if a ``redis`` client is available (cloud hub
+    durability) and in-memory only as a last-resort standalone
+    fallback. Regression net: a well-meaning refactor that reverts
+    to unconditional in-memory would break cross-restart lease
+    durability silently — this test catches it.
+    """
+
+    def test_redis_client_auto_selects_redis_store(self) -> None:
+        registry = _make_registry_with_worker("any", status="idle")
+        fake_redis = MagicMock()
+        fake_redis.client = MagicMock()  # RedisMeshLeaseStore reaches in via .client
+
+        mesh = MeshServiceImpl(registry=registry, redis=fake_redis)
+
+        self.assertIsInstance(mesh._lease_store, RedisMeshLeaseStore)
+
+    def test_no_redis_falls_back_to_in_memory(self) -> None:
+        registry = _make_registry_with_worker("any", status="idle")
+        mesh = MeshServiceImpl(registry=registry, redis=None)
+        self.assertIsInstance(mesh._lease_store, MeshLeaseStore)
+
+    def test_explicit_lease_store_wins_over_redis(self) -> None:
+        registry = _make_registry_with_worker("any", status="idle")
+        fake_redis = MagicMock()
+        fake_redis.client = MagicMock()
+        explicit = MeshLeaseStore()
+
+        mesh = MeshServiceImpl(registry=registry, redis=fake_redis, lease_store=explicit)
+
+        self.assertIs(mesh._lease_store, explicit)
 
 
 class MeshLeaseReaperTest(absltest.TestCase):
