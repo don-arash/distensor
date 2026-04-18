@@ -117,10 +117,14 @@ def configure_logging(
     if json_format:
         handler.setFormatter(StructuredFormatter())
     else:
+        from distensor.core.logging import ColorFormatter, supports_color
+
         format_str = "%(levelname)s - %(name)s - %(message)s"
         if include_timestamps:
             format_str = "%(asctime)s - " + format_str
-        handler.setFormatter(logging.Formatter(format_str))
+        handler.setFormatter(
+            ColorFormatter(fmt=format_str, use_color=supports_color(sys.stdout))
+        )
 
     root_logger.addHandler(handler)
 

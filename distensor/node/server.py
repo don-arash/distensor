@@ -751,10 +751,9 @@ def main() -> None:
     import argparse
     import os
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    from distensor.core.logging import configure_logging
+
+    configure_logging()
 
     parser = argparse.ArgumentParser(description="disTensor Node - Compute Node")
     parser.add_argument(

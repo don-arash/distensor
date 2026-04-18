@@ -27,10 +27,9 @@ from sandbox.scenarios import (
     zero3_dp,
 )
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+from distensor.core.logging import configure_logging
+
+configure_logging()
 logger = logging.getLogger(__name__)
 
 
