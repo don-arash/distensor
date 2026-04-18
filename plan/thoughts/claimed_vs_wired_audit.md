@@ -132,14 +132,21 @@ doesn't break any external API contract — `sync/__init__.py` exports
 
 ### MEDIUM silent stubs (confirmed)
 
-#### 18. `HybridNodeRegistry` Postgres-write fallback is silent
+#### 18. `HybridNodeRegistry` Postgres-write fallback is silent ✅ LANDED
 
-`distensor/cloud/registry/hybrid.py:174-176`. Worker registration writes to
-Redis (hot path), then attempts Postgres; on `SQLAlchemyError` the failure is
-logged at `warning` and registration "completes". After a Redis restart,
-workers exist in Postgres but not in Redis (or vice versa). `AllocationService`
-queries Postgres and sees no workers. Fix: writes to both stores must be a
-single transactional unit, or registration must fail if either store fails.
+`distensor/cloud/registry/hybrid.py:174-176`. Worker registration wrote to
+Redis first, attempted Postgres, and on `SQLAlchemyError` logged a
+`warning` and returned — leaving Redis with the record and Postgres
+without. `AllocationService` queries Postgres and therefore saw no
+workers. **Resolution:** on any `SQLAlchemyError` from the Postgres
+write, the Redis entry is now best-effort deleted (rolling back the hot
+path) and the exception propagates. Registration now either succeeds on
+both stores or raises; callers can retry or alert. Contract tests in
+`tests/cloud/registry/test_hybrid.py` lock both the rollback path and
+the happy path (no spurious rollback on success). Related best-effort
+paths (`unregister`, `update_status`) left as-is — `update_status` has
+an explicit "do not fail heartbeat path" operational trade-off that is
+a separate decision.
 
 #### 19. `MeteringInterceptor` records nothing ✅ STUBBED LOUD
 
