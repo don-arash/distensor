@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# disTensor compute provider installer for Linux.
+#
+# Quick install (curl-pipe):
+#   DISTENSOR_API_KEY=dt_p_... curl -fsSL {{BASE_URL}}/install/linux.sh | bash
+#
+# Or run locally:
+#   bash distributions/linux/install.sh.tmpl
+#
+# Environment variables:
+#   DISTENSOR_API_KEY        Provider API key (prompted if missing)
+#   DISTENSOR_HUB_ENDPOINT   Hub gRPC endpoint (default: {{HUB_ENDPOINT}})
+#   DISTENSOR_VERSION        Version spec (default: latest)
+#   DISTENSOR_NO_LINGER      Set to 1 to skip `loginctl enable-linger` (service
+#                            will only run while you're logged in).
+
+set -euo pipefail
+
+BASE_URL="${DISTENSOR_BASE_URL:-{{BASE_URL}}}"
+DISTENSOR_VERSION="${DISTENSOR_VERSION:-}"
+HUB_ENDPOINT="${DISTENSOR_HUB_ENDPOINT:-{{HUB_ENDPOINT}}}"
+API_KEY="${DISTENSOR_API_KEY:-}"
+INSTALL_DIR="$HOME/.distensor"
+VENVS_DIR="$INSTALL_DIR/venvs"
+VENV_DIR="$INSTALL_DIR/venv"        # symlink → venvs/<version>
+CONFIG_FILE="$INSTALL_DIR/config.toml"
+LOG_FILE="$INSTALL_DIR/distensor-server.log"
+UNIT_NAME="distensor-server.service"
+UPDATE_SERVICE="distensor-server-update.service"
+UPDATE_TIMER="distensor-server-update.timer"
+UNIT_DIR="$HOME/.config/systemd/user"
+UNIT_DST="$UNIT_DIR/$UNIT_NAME"
+UPDATE_SERVICE_DST="$UNIT_DIR/$UPDATE_SERVICE"
+UPDATE_TIMER_DST="$UNIT_DIR/$UPDATE_TIMER"
+
+# ------------------------------------------------------------------------
+# 1. Sanity checks
+# ------------------------------------------------------------------------
+echo "→ disTensor node installer (Linux)"
+
+os="$(uname -s)"
+if [ "$os" != "Linux" ]; then
+    echo "ERROR: This installer is Linux-only. Got: $os" >&2
+    echo "       For macOS use $BASE_URL/install/macos.sh" >&2
+    exit 1
+fi
+
+arch="$(uname -m)"
+case "$arch" in
+    x86_64|aarch64|arm64) ;;
+    *)
+        echo "ERROR: Unsupported architecture: $arch (need x86_64 or aarch64)" >&2
+        exit 1
+        ;;
+esac
+
+if ! command -v systemctl >/dev/null 2>&1; then
+    echo "ERROR: systemctl not found. This installer requires systemd." >&2
+    exit 1
+fi
+
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+    echo "ERROR: systemd --user is not available in this session." >&2
+    echo "       Log in over SSH with 'loginctl enable-linger' set, or" >&2
+    echo "       install from a desktop login shell." >&2
+    exit 1
+fi
+
+# ------------------------------------------------------------------------
+# 2. Install uv if missing
+# ------------------------------------------------------------------------
+if ! command -v uv >/dev/null 2>&1; then
+    echo "→ Installing uv (Python package manager)..."
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+fi
+
+if ! command -v uv >/dev/null 2>&1; then
+    echo "ERROR: uv installation failed; ensure ~/.local/bin is in PATH" >&2
+    exit 1
+fi
+
+# ------------------------------------------------------------------------
+# 3. Create install dir + migrate legacy venv layout if present
+# ------------------------------------------------------------------------
+mkdir -p "$INSTALL_DIR" "$VENVS_DIR"
+
+if [ -d "$VENV_DIR" ] && [ ! -L "$VENV_DIR" ]; then
+    echo "→ Migrating legacy venv layout"
+    mv "$VENV_DIR" "$VENVS_DIR/legacy"
+    ln -s "venvs/legacy" "$VENV_DIR"
+fi
+
+# ------------------------------------------------------------------------
+# 4. Install distensor-server and distensor-tui into a versioned venv
+# ------------------------------------------------------------------------
+PENDING_VENV="$VENVS_DIR/_pending"
+rm -rf "$PENDING_VENV"
+uv venv "$PENDING_VENV" --python 3.11
+
+SERVER_SPEC="distensor-server"
+TUI_SPEC="distensor-tui"
+if [ -n "$DISTENSOR_VERSION" ]; then
+    SERVER_SPEC="distensor-server==${DISTENSOR_VERSION}"
+    TUI_SPEC="distensor-tui==${DISTENSOR_VERSION}"
+fi
+
+echo "→ Installing $SERVER_SPEC and $TUI_SPEC"
+VIRTUAL_ENV="$PENDING_VENV" uv pip install "$SERVER_SPEC" "$TUI_SPEC"
+
+INSTALLED_VERSION=$(
+    "$PENDING_VENV/bin/python" -c "from importlib.metadata import version; print(version('distensor-server'))"
+)
+FINAL_VENV="$VENVS_DIR/$INSTALLED_VERSION"
+rm -rf "$FINAL_VENV"
+mv "$PENDING_VENV" "$FINAL_VENV"
+
+ln -sfn "venvs/$INSTALLED_VERSION" "$VENV_DIR"
+echo "→ Active venv: $VENV_DIR → venvs/$INSTALLED_VERSION"
+
+# ------------------------------------------------------------------------
+# 5. Prompt for API key if missing
+# ------------------------------------------------------------------------
+if [ -z "$API_KEY" ]; then
+    echo ""
+    echo "Enter your disTensor provider API key (starts with dt_p_):"
+    read -r -s API_KEY
+    echo ""
+fi
+
+if [ -z "$API_KEY" ]; then
+    echo "ERROR: No API key provided. Aborting." >&2
+    exit 1
+fi
+
+echo "$API_KEY" | "$VENV_DIR/bin/distensor-server" setup --api-key STDIN --hub "$HUB_ENDPOINT"
+
+# ------------------------------------------------------------------------
+# 6. Write config file
+# ------------------------------------------------------------------------
+echo "→ Writing config to $CONFIG_FILE"
+cat >"$CONFIG_FILE" <<CONF
+[server]
+hub_endpoint = "$HUB_ENDPOINT"
+device = "auto"
+status_port = 50054
+log_file = "$LOG_FILE"
+cloud_api_endpoint = "$BASE_URL"
+CONF
+
+# ------------------------------------------------------------------------
+# 7. Render and install systemd user unit
+# ------------------------------------------------------------------------
+BIN_PATH="$VENV_DIR/bin/distensor-server"
+
+mkdir -p "$UNIT_DIR"
+echo "→ Writing systemd unit to $UNIT_DST"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd 2>/dev/null || echo "")"
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/distensor-server.service" ]; then
+    UNIT_TEMPLATE="$SCRIPT_DIR/distensor-server.service"
+else
+    UNIT_TEMPLATE="$INSTALL_DIR/distensor-server.service.template"
+    curl -fsSL "$BASE_URL/install/service" -o "$UNIT_TEMPLATE"
+fi
+
+sed \
+    -e "s|__BIN__|${BIN_PATH}|g" \
+    -e "s|__CONFIG__|${CONFIG_FILE}|g" \
+    -e "s|__INSTALL_DIR__|${INSTALL_DIR}|g" \
+    -e "s|__VENV_DIR__|${VENV_DIR}|g" \
+    "$UNIT_TEMPLATE" > "$UNIT_DST"
+
+# ------------------------------------------------------------------------
+# 8. Enable linger so the service runs without an active login session
+# ------------------------------------------------------------------------
+if [ "${DISTENSOR_NO_LINGER:-0}" != "1" ]; then
+    if loginctl show-user "$USER" 2>/dev/null | grep -q '^Linger=yes'; then
+        echo "→ User linger already enabled"
+    elif command -v loginctl >/dev/null 2>&1; then
+        echo "→ Enabling user linger (sudo required) so the node survives logout"
+        if sudo -n true 2>/dev/null; then
+            sudo loginctl enable-linger "$USER" || true
+        else
+            echo "  (not enabling linger — no passwordless sudo. Run manually:"
+            echo "     sudo loginctl enable-linger $USER)"
+        fi
+    fi
+fi
+
+# ------------------------------------------------------------------------
+# 9. Install the updater timer + service
+# ------------------------------------------------------------------------
+echo "→ Installing updater timer"
+for asset in "$UPDATE_SERVICE" "$UPDATE_TIMER"; do
+    dst="$UNIT_DIR/$asset"
+    if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/$asset" ]; then
+        src="$SCRIPT_DIR/$asset"
+    else
+        src="$INSTALL_DIR/$asset.template"
+        curl -fsSL "$BASE_URL/install/$asset" -o "$src"
+    fi
+    sed \
+        -e "s|__BIN__|${BIN_PATH}|g" \
+        -e "s|__VENV_DIR__|${VENV_DIR}|g" \
+        -e "s|__INSTALL_DIR__|${INSTALL_DIR}|g" \
+        "$src" > "$dst"
+done
+
+# ------------------------------------------------------------------------
+# 10. Enable and start the service + updater timer
+# ------------------------------------------------------------------------
+echo "→ Enabling and starting $UNIT_NAME"
+systemctl --user daemon-reload
+systemctl --user enable "$UNIT_NAME"
+systemctl --user restart "$UNIT_NAME"
+
+echo "→ Enabling $UPDATE_TIMER (daily auto-update)"
+systemctl --user enable --now "$UPDATE_TIMER"
+
+# ------------------------------------------------------------------------
+# 11. Done
+# ------------------------------------------------------------------------
+cat <<DONE
+
+✓ disTensor node installed and started.
+
+  Version:    $INSTALLED_VERSION
+  Dashboard:  distensor
+  Logs:       journalctl --user -u $UNIT_NAME -f
+              distensor-server logs --tail 50
+  Status:     systemctl --user status $UNIT_NAME
+              distensor-server status
+  Updates:    auto-update runs daily (disable: distensor-server config set auto-update off)
+  Uninstall:  curl -fsSL $BASE_URL/install/linux-uninstall.sh | bash
+
+Run \`distensor\` to open your dashboard.
+DONE

@@ -2,7 +2,7 @@
 .PHONY: proto test lint format clean dev
 .PHONY: install install-dev install-sandbox install-trainer install-worker install-cloud
 .PHONY: cloud-up cloud-down cloud-logs cloud-db-migrate cloud-db-upgrade cloud-db-downgrade cloud-api cloud-hub
-.PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx install-worker-cuda
+.PHONY: ui-install ui-dev ui-build console-install console-dev console-build package-macos install-worker-mlx install-worker-cuda sync-install-assets sync-install-assets-check
 .PHONY: install-node-app node-server node-tui
 .PHONY: docs-build docs-serve docs-ui
 .PHONY: sandbox-up sandbox-down sandbox-logs sandbox-scenario
@@ -202,6 +202,34 @@ node-tui:
 
 package-macos:
 	bash distributions/macos/build-pkg.sh
+
+# Copy installer scripts from distributions/ (source of truth) into the
+# cloud API's served-assets dir. Run this after editing any installer
+# script, plist, or systemd unit. CI can verify no drift via --check.
+INSTALL_ASSETS_DST := distensor/cloud/api/assets
+sync-install-assets:
+	@cp distributions/macos/install.sh.tmpl              $(INSTALL_ASSETS_DST)/install.sh.tmpl
+	@cp distributions/macos/com.distensor.server.plist   $(INSTALL_ASSETS_DST)/com.distensor.server.plist
+	@cp distributions/macos/com.distensor.updater.plist  $(INSTALL_ASSETS_DST)/com.distensor.updater.plist
+	@cp distributions/macos/uninstall.sh                 $(INSTALL_ASSETS_DST)/uninstall.sh
+	@cp distributions/linux/install.sh.tmpl              $(INSTALL_ASSETS_DST)/linux-install.sh.tmpl
+	@cp distributions/linux/distensor-server.service     $(INSTALL_ASSETS_DST)/distensor-server.service
+	@cp distributions/linux/distensor-server-update.service $(INSTALL_ASSETS_DST)/distensor-server-update.service
+	@cp distributions/linux/distensor-server-update.timer   $(INSTALL_ASSETS_DST)/distensor-server-update.timer
+	@cp distributions/linux/uninstall.sh                 $(INSTALL_ASSETS_DST)/linux-uninstall.sh
+	@echo "✓ Installer assets synced to $(INSTALL_ASSETS_DST)/"
+
+sync-install-assets-check:
+	@diff -q distributions/macos/install.sh.tmpl              $(INSTALL_ASSETS_DST)/install.sh.tmpl
+	@diff -q distributions/macos/com.distensor.server.plist   $(INSTALL_ASSETS_DST)/com.distensor.server.plist
+	@diff -q distributions/macos/com.distensor.updater.plist  $(INSTALL_ASSETS_DST)/com.distensor.updater.plist
+	@diff -q distributions/macos/uninstall.sh                 $(INSTALL_ASSETS_DST)/uninstall.sh
+	@diff -q distributions/linux/install.sh.tmpl              $(INSTALL_ASSETS_DST)/linux-install.sh.tmpl
+	@diff -q distributions/linux/distensor-server.service     $(INSTALL_ASSETS_DST)/distensor-server.service
+	@diff -q distributions/linux/distensor-server-update.service $(INSTALL_ASSETS_DST)/distensor-server-update.service
+	@diff -q distributions/linux/distensor-server-update.timer   $(INSTALL_ASSETS_DST)/distensor-server-update.timer
+	@diff -q distributions/linux/uninstall.sh                 $(INSTALL_ASSETS_DST)/linux-uninstall.sh
+	@echo "✓ Installer assets are in sync"
 
 install-cloud:
 	uv pip install -e ".[cloud]"
