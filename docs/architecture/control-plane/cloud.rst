@@ -152,8 +152,11 @@ Admin:
 
 Install:
 
-- ``GET /install/install.sh`` - rendered installer for the provider node app
-- ``GET /install/simple/`` - PEP 503 package index for distensor wheels
+- ``GET /install/macos.sh`` - rendered installer for the provider node app
+- ``GET /install/hub-ca.pem`` - hub TLS CA (when bundled)
+
+Python packages (``distensor``, ``distensor-server``, ``distensor-tui``)
+are published directly to PyPI.
 
 API Reference
 -------------

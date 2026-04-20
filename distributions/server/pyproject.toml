@@ -9,6 +9,26 @@ description = "disTensor node supervisor with status endpoint and lifecycle mana
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
+authors = [
+    { name = "disTensor Team" },
+]
+keywords = [
+    "distensor",
+    "distributed",
+    "training",
+    "compute-provider",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
 dependencies = [
     "distensor[worker-mlx]>=0.1.0",
     "keyring>=24.0",
@@ -16,6 +36,11 @@ dependencies = [
 
 [project.scripts]
 distensor-server = "distensor_server.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/distensor/distensor"
+Repository = "https://github.com/distensor/distensor"
+Issues = "https://github.com/distensor/distensor/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["distensor_server"]

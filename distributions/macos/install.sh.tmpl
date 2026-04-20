@@ -24,7 +24,6 @@ CONFIG_FILE="$INSTALL_DIR/config.toml"
 LOG_FILE="$INSTALL_DIR/distensor-server.log"
 PLIST_LABEL="com.distensor.server"
 PLIST_DST="$HOME/Library/LaunchAgents/${PLIST_LABEL}.plist"
-INDEX_URL="${BASE_URL}/install/simple"
 
 # ------------------------------------------------------------------------
 # 1. Sanity checks
@@ -85,9 +84,7 @@ if [ -n "$DISTENSOR_VERSION" ]; then
 fi
 
 echo "→ Installing $SERVER_SPEC and $TUI_SPEC"
-VIRTUAL_ENV="$VENV_DIR" uv pip install --upgrade \
-    --extra-index-url "$INDEX_URL" \
-    "$SERVER_SPEC" "$TUI_SPEC"
+VIRTUAL_ENV="$VENV_DIR" uv pip install --upgrade "$SERVER_SPEC" "$TUI_SPEC"
 
 # ------------------------------------------------------------------------
 # 5. Unload any pre-v1 LaunchAgent

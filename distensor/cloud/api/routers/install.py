@@ -1,25 +1,25 @@
-"""Install router — serves the bash installer and PEP 503 package index.
+"""Install router — serves the bash installer and provider-install pages.
 
 The API server renders the installer with its own address baked in,
 so every deployment (production, sandbox, local dev) serves an
-installer that points providers at the correct hub and package index.
+installer that points providers at the correct hub.
+
+Python packages are published to PyPI directly
+(``pip install distensor[-server|-tui]``); this router no longer
+serves a PEP 503 index.
 
 Endpoints:
-    GET /install/            — provider node install page
-    GET /install/sdk         — trainer SDK install page
-    GET /install/macos.sh    — rendered bash installer for macOS
-    GET /install/uninstall.sh — macOS uninstall script
-    GET /install/plist       — LaunchAgent plist template
-    GET /install/simple/     — PEP 503 root index
-    GET /install/simple/{package}/  — per-package index page
-    GET /install/wheels/{filename}  — wheel file download
+    GET /install/              — provider node install page
+    GET /install/sdk           — trainer SDK install page
+    GET /install/macos.sh      — rendered bash installer for macOS
+    GET /install/uninstall.sh  — macOS uninstall script
+    GET /install/plist         — LaunchAgent plist template
+    GET /install/hub-ca.pem    — hub TLS CA (when bundled)
 """
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -38,17 +38,6 @@ UNINSTALL_PATH = _ASSETS / "uninstall.sh"
 INSTALL_PAGE_PATH = _ASSETS / "install.html"
 INSTALL_SDK_PATH = _ASSETS / "install-sdk.html"
 HUB_CA_PATH = _ASSETS / "hub-ca.pem"
-
-WHEELS_DIR = _ASSETS / "wheels"
-PACKAGES = ["distensor", "distensor-server", "distensor-tui"]
-
-# Wheel filename spec: {name}-{ver}(-{build})?-{pytag}-{abitag}-{platform}.whl
-_WHEEL_RE = re.compile(r"^(?P<name>[A-Za-z0-9]([A-Za-z0-9._]*[A-Za-z0-9])?)-(?P<ver>.+?)-.+\.whl$")
-
-
-def _normalize(name: str) -> str:
-    """PEP 503 normalize: lowercase, runs of [-_.] become '-'."""
-    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def _base_url(request: Request) -> str:
@@ -80,7 +69,7 @@ async def macos_installer(request: Request) -> Response:
     """Serve the rendered macOS installer script.
 
     Replaces template placeholders with the calling server's own
-    addresses so the installer targets the correct hub and index.
+    address so the installer targets the correct hub.
     """
     base_url = _base_url(request)
     hub_endpoint = _derive_hub_endpoint(request)
@@ -153,62 +142,6 @@ async def uninstall_script() -> Response:
         media_type="text/plain",
         status_code=500,
     )
-
-
-@router.get("/simple/")
-async def simple_index() -> Response:
-    """PEP 503 root index listing all packages."""
-    links = "\n".join(f'<a href="{pkg}/">{pkg}</a>' for pkg in PACKAGES)
-    html = f"""<!DOCTYPE html>
-<html><head><title>disTensor Package Index</title></head>
-<body><h1>disTensor Package Index</h1>
-{links}
-</body></html>"""
-    return Response(content=html, media_type="text/html")
-
-
-@router.get("/simple/{package}/")
-async def package_index(package: str) -> Response:
-    """PEP 503 per-package index page.
-
-    Scans the wheels directory for matching .whl files and returns
-    download links with sha256 hashes per PEP 503.
-    """
-    normalized = _normalize(package)
-    if normalized not in [_normalize(p) for p in PACKAGES]:
-        return Response(content="Package not found", status_code=404)
-
-    links: list[str] = []
-    if WHEELS_DIR.is_dir():
-        for whl in sorted(WHEELS_DIR.glob("*.whl")):
-            m = _WHEEL_RE.match(whl.name)
-            if not m:
-                continue
-            if _normalize(m.group("name")) != normalized:
-                continue
-            sha = hashlib.sha256(whl.read_bytes()).hexdigest()
-            href = f"../../wheels/{whl.name}#sha256={sha}"
-            links.append(f'<a href="{href}">{whl.name}</a>')
-
-    link_html = "\n".join(links) if links else "<!-- No wheels published yet -->"
-    html = f"""<!DOCTYPE html>
-<html><head><title>Links for {package}</title></head>
-<body><h1>Links for {package}</h1>
-{link_html}
-</body></html>"""
-    return Response(content=html, media_type="text/html")
-
-
-@router.get("/wheels/{filename}")
-async def download_wheel(filename: str) -> Response:
-    """Serve a wheel file from the wheels directory."""
-    path = WHEELS_DIR / filename
-    if not path.is_file() or not filename.endswith(".whl"):
-        return Response(content="Not found", status_code=404)
-    # Prevent path traversal
-    if path.resolve().parent != WHEELS_DIR.resolve():
-        return Response(content="Not found", status_code=404)
-    return FileResponse(path, media_type="application/zip", filename=filename)
 
 
 @router.get("/hub-ca.pem")

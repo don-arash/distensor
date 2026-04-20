@@ -1,8 +1,8 @@
 Cloud Install Test Plan
 =======================
 
-End-to-end validation that the disTensor packages install from the cloud
-PEP 503 index and that a trainer can connect to a provider through the hub.
+End-to-end validation that the disTensor packages install from PyPI and
+that a trainer can connect to a provider through the hub.
 
 Prerequisites
 -------------
@@ -24,15 +24,13 @@ Set the cloud API base URL for the rest of this guide:
 Step 1 — Install the trainer SDK
 ---------------------------------
 
-Create a fresh virtual environment and install ``distensor`` from the cloud
-package index.  No PyPI account or token is needed — the wheel is served
-directly from the cloud API.
+Create a fresh virtual environment and install ``distensor`` from PyPI.
 
 .. code-block:: bash
 
    mkdir -p /tmp/distensor-trainer-test && cd /tmp/distensor-trainer-test
    python3 -m venv .venv && source .venv/bin/activate
-   pip install distensor --extra-index-url $CLOUD/install/simple/
+   pip install distensor
 
 Verify:
 
@@ -54,7 +52,7 @@ trainer SDK as a dependency.
 
    mkdir -p /tmp/distensor-provider-test && cd /tmp/distensor-provider-test
    python3 -m venv .venv && source .venv/bin/activate
-   pip install distensor-server --extra-index-url $CLOUD/install/simple/
+   pip install distensor-server
 
 Verify:
 
@@ -178,7 +176,7 @@ Step 5 — Install the TUI (optional)
 
 .. code-block:: bash
 
-   pip install distensor-tui --extra-index-url $CLOUD/install/simple/
+   pip install distensor-tui
    distensor   # launches the terminal dashboard
 
 The TUI reads from the provider status endpoint (``localhost:50054`` by
@@ -199,16 +197,6 @@ Cleanup
 
 Troubleshooting
 ---------------
-
-**pip hash mismatch / 756-byte download**
-   The wheel URL resolved to an HTML page instead of the binary.  Ensure
-   the ``--extra-index-url`` ends with ``/install/simple/`` (trailing slash
-   required) and that you are using ``https://`` for Railway.
-
-**``ModuleNotFoundError: distensor.proto.auth_pb2``**
-   The wheel was built without proto stubs.  Rebuild with ``make proto``
-   before ``uv build --wheel``, and ensure ``pyproject.toml`` has
-   ``ignore-vcs = true`` under ``[tool.hatch.build]``.
 
 **Provider says "No API key configured"**
    Pass ``DISTENSOR_API_KEY=dt_p_...`` as an environment variable or run

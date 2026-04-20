@@ -14,11 +14,9 @@ The system uses a driver-mediated architecture: your process owns the training l
 
 ## Installation
 
-The package is served from the disTensor cloud API, not PyPI.
-
 ```bash
 # Trainer SDK
-pip install distensor --extra-index-url https://api.distensor.com/install/simple/
+pip install distensor
 
 # Compute provider — macOS Apple Silicon
 DISTENSOR_API_KEY=dt_p_... curl -fsSL https://api.distensor.com/install/macos.sh | bash

@@ -414,27 +414,15 @@ tui-providers-train:
 
 # ============================================================================
 # Provider docker image — production-aligned container that installs
-# from the cloud PEP 503 index instead of local wheels. Counterpart to
-# the sandbox/tui_providers/ dev image above.
-#
-# The default DISTENSOR_INDEX_URL points at the Railway development
-# cloud API; override it to test against a locally-running cloud API:
-#   DISTENSOR_INDEX_URL=http://host.docker.internal:8000/install/simple/ \
-#     make docker-provider-build
+# from PyPI. Counterpart to the sandbox/tui_providers/ dev image above.
 # ============================================================================
 
 DISTENSOR_VERSION ?= 0.1.0
-DISTENSOR_INDEX_URL ?= https://api-development-205c.up.railway.app/install/simple/
-# pip rejects plain-HTTP indexes by default; set TRUSTED_HOST when
-# DISTENSOR_INDEX_URL targets a local cloud API over http://.
-DISTENSOR_PIP_TRUSTED_HOST ?=
 DOCKER_PROVIDER_IMAGE ?= distensor-provider:local
 
 docker-provider-build:
 	docker build \
 		--build-arg DISTENSOR_VERSION=$(DISTENSOR_VERSION) \
-		--build-arg DISTENSOR_INDEX_URL=$(DISTENSOR_INDEX_URL) \
-		--build-arg DISTENSOR_PIP_TRUSTED_HOST=$(DISTENSOR_PIP_TRUSTED_HOST) \
 		-t $(DOCKER_PROVIDER_IMAGE) \
 		distributions/docker/
 

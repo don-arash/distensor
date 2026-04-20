@@ -6,18 +6,13 @@ Get up and running with disTensor in minutes.
 Installation
 ------------
 
-The package is served from the disTensor cloud API (not PyPI).
-
 .. code-block:: bash
 
-   # Set your cloud API base URL
-   CLOUD=https://<your-api-server>
-
-   # Trainer SDK
-   pip install distensor --extra-index-url $CLOUD/install/simple/
+   # Trainer SDK (from PyPI)
+   pip install distensor
 
    # Or with uv
-   uv pip install distensor --extra-index-url $CLOUD/install/simple/
+   uv pip install distensor
 
 For compute providers, see :doc:`../providers/install-macos`.
 

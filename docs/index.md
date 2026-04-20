@@ -48,12 +48,10 @@ loop — without hiding the distribution behind magic.
 (install)=
 ## Install
 
-The package is served from the disTensor cloud API (not PyPI).
-
 **Trainer SDK** — submit and monitor distributed training jobs:
 
 ```bash
-pip install distensor --extra-index-url https://<your-api-server>/install/simple/
+pip install distensor
 ```
 
 **Compute provider** — contribute a Mac to the mesh:
