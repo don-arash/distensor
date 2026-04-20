@@ -141,10 +141,9 @@ def main(argv: list[str] | None = None) -> None:
 
 def _cmd_run(args: argparse.Namespace) -> None:
     """Run the supervisor in the foreground."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    from distensor.core.logging import configure_logging
+
+    configure_logging()
 
     from pathlib import Path
 

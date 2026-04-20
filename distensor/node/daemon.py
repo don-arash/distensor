@@ -111,10 +111,9 @@ def main() -> None:
     import argparse
     import signal
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    from distensor.core.logging import configure_logging
+
+    configure_logging()
 
     parser = argparse.ArgumentParser(
         description="disTensor Node Daemon - Long-running compute node with auto-reconnect"
