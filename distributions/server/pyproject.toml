@@ -38,9 +38,10 @@ dependencies = [
 distensor-server = "distensor_server.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/distensor/distensor"
-Repository = "https://github.com/distensor/distensor"
-Issues = "https://github.com/distensor/distensor/issues"
+Homepage = "https://distensor.com"
+Documentation = "https://docs.distensor.com"
+Repository = "https://github.com/don-arash/distensor"
+Issues = "https://github.com/don-arash/distensor/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["distensor_server"]

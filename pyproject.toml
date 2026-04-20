@@ -114,10 +114,10 @@ distensor-node = "distensor.node:main"
 distensor-node-daemon = "distensor.node.daemon:main"
 
 [project.urls]
-Homepage = "https://github.com/distensor/distensor"
-Documentation = "https://distensor.dev/docs"
-Repository = "https://github.com/distensor/distensor"
-Issues = "https://github.com/distensor/distensor/issues"
+Homepage = "https://distensor.com"
+Documentation = "https://docs.distensor.com"
+Repository = "https://github.com/don-arash/distensor"
+Issues = "https://github.com/don-arash/distensor/issues"
 
 [tool.hatch.build]
 # Override .gitignore so generated proto stubs are included in the wheel.

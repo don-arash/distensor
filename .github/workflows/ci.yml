@@ -184,6 +184,9 @@ jobs:
         with:
           packages-dir: dist
           skip-existing: true
+          # Sigstore attestations (PEP 740). Providers / trainers can verify a
+          # wheel's provenance back to this workflow + commit via `pypi-attestation`.
+          attestations: true
 
   # ============================================================================
   # Build & Push Docker Images (on tags)
