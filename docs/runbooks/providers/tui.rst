@@ -50,10 +50,19 @@ Dashboard (default)
 
 Landing panel. Composed of:
 
+- **Header** — uptime and the resolved accelerator, e.g.
+  ``uptime 0h04m · Apple M4 Pro (MPS) · heartbeat 1.2s ago``. The
+  accelerator string reads ``gpu_type`` and ``backend`` from
+  ``/status``; on NVIDIA workers it shows e.g. ``NVIDIA A100 (CUDA)``.
+  MLX is never shown here — see
+  :doc:`ADR-0008 </architecture/decisions/0008-mlx-deferred-mps-primary>`.
 - **Metric cards** — GPU memory, CPU utilization, shard count.
 - **Active Work table** — loaded shards per job (pipeline stage,
   DP/TP rank, layer count). Empty when no work is assigned.
 - **Health strip** — compact summary of the latest ``/health`` checks.
+
+The sidebar connection line also shows ``node_id · Apple M4 Pro (mps) ·
+36 GB`` so the active accelerator stays visible from every panel.
 
 Values come from ``/status``, ``/metrics``, and ``/health``, polled
 every 0.5 seconds. Nothing is synthetic or mocked.
@@ -66,8 +75,9 @@ Environment sanity checks from the ``/health`` endpoint:
 - Platform + architecture (Apple Silicon detected)
 - Python version
 - disTensor library version
-- torch MPS availability
-- MLX import check
+- torch MPS availability (the active backend on Apple Silicon)
+- MLX import check (availability only; MLX is not auto-selected —
+  see :doc:`ADR-0008 </architecture/decisions/0008-mlx-deferred-mps-primary>`)
 - Hub reachability
 - Keychain backend present and writable
 

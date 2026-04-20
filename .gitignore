@@ -212,3 +212,4 @@ packages/api-client/src/generated/
 .worktrees/
 
 .superpowers/
+.claude/

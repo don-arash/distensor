@@ -73,44 +73,118 @@
   .links a:hover { color: var(--accent); }
   .req { color: var(--muted); font-size: .8rem; margin-bottom: 2rem; }
   .req span { color: var(--text); }
+  .tabs {
+    display: flex; gap: .25rem; margin-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    background: transparent; border: none; color: var(--muted);
+    padding: .5rem .9rem; font: inherit; font-size: .85rem;
+    cursor: pointer; border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab:hover { color: var(--text); }
+  .pane { display: none; }
+  .pane.active { display: block; }
 </style>
 </head>
 <body>
 <div class="container">
   <h1>Install disTensor</h1>
-  <p class="subtitle">Set up a provider node on macOS in one command.</p>
+  <p class="subtitle">Set up a provider node in one command.</p>
 
-  <p class="req">
-    Requires <span>Apple Silicon</span> and <span>macOS 13+</span>
-  </p>
-
-  <div class="step">
-    <div class="step-label">Run this in Terminal</div>
-    <div class="cmd-box" id="cmd">
-      <code>DISTENSOR_API_KEY=<span class="placeholder">YOUR_KEY</span> \
-  curl -fsSL {{BASE_URL}}/install/macos.sh | bash</code>
-      <button class="copy-btn" onclick="copyCmd()">copy</button>
-    </div>
-    <p style="margin-top:.5rem">
-      Replace <code style="color:var(--accent);background:var(--code-bg);
-      padding:2px 5px;border-radius:3px;font-size:.85rem">YOUR_KEY</code>
-      with your provider API key.
-    </p>
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-os="macos" onclick="selectOS('macos')">macOS</button>
+    <button class="tab" data-os="linux" onclick="selectOS('linux')">Linux</button>
   </div>
 
-  <div class="what-happens">
-    <h3>What this does</h3>
-    <ul>
-      <li>Installs a Python venv at <code>~/.distensor/</code></li>
-      <li>Installs <code>distensor-server</code> and <code>distensor-tui</code></li>
-      <li>Connects to the hub at <code>{{HUB_ENDPOINT}}</code></li>
-      <li>Registers a LaunchAgent so the node starts on login</li>
-      <li>Starts the node immediately</li>
-    </ul>
+  <!-- macOS -->
+  <div class="pane active" data-pane="macos">
+    <p class="req">
+      Requires <span>Apple Silicon</span> and <span>macOS 13+</span>
+    </p>
+
+    <div class="step">
+      <div class="step-label">Run this in Terminal</div>
+      <div class="cmd-box" id="cmd-macos">
+        <code>DISTENSOR_API_KEY=<span class="placeholder">YOUR_KEY</span> \
+  curl -fsSL {{BASE_URL}}/install/macos.sh | bash</code>
+        <button class="copy-btn" onclick="copyCmd('macos')">copy</button>
+      </div>
+      <p style="margin-top:.5rem">
+        Replace <code style="color:var(--accent);background:var(--code-bg);
+        padding:2px 5px;border-radius:3px;font-size:.85rem">YOUR_KEY</code>
+        with your provider API key.
+      </p>
+    </div>
+
+    <div class="what-happens">
+      <h3>What this does</h3>
+      <ul>
+        <li>Installs a Python venv at <code>~/.distensor/</code></li>
+        <li>Installs <code>distensor-server</code> and <code>distensor-tui</code></li>
+        <li>Connects to the hub at <code>{{HUB_ENDPOINT}}</code></li>
+        <li>Registers a LaunchAgent so the node starts on login</li>
+        <li>Starts the node immediately</li>
+      </ul>
+    </div>
+
+    <div class="step" style="margin-top:2rem">
+      <div class="step-label">Uninstall</div>
+      <div class="cmd-box">
+        <code>curl -fsSL {{BASE_URL}}/install/uninstall.sh | bash</code>
+        <button class="copy-btn"
+          onclick="copyText('curl -fsSL {{BASE_URL}}/install/uninstall.sh | bash',this)">copy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Linux -->
+  <div class="pane" data-pane="linux">
+    <p class="req">
+      Requires <span>systemd</span>, <span>x86_64 or aarch64</span>, <span>Python 3.10+</span>
+    </p>
+
+    <div class="step">
+      <div class="step-label">Run this in a shell</div>
+      <div class="cmd-box" id="cmd-linux">
+        <code>DISTENSOR_API_KEY=<span class="placeholder">YOUR_KEY</span> \
+  curl -fsSL {{BASE_URL}}/install/linux.sh | bash</code>
+        <button class="copy-btn" onclick="copyCmd('linux')">copy</button>
+      </div>
+      <p style="margin-top:.5rem">
+        Replace <code style="color:var(--accent);background:var(--code-bg);
+        padding:2px 5px;border-radius:3px;font-size:.85rem">YOUR_KEY</code>
+        with your provider API key. The installer will prompt for
+        <code style="font-size:.85rem">sudo</code> once to enable user linger
+        so the node survives logout.
+      </p>
+    </div>
+
+    <div class="what-happens">
+      <h3>What this does</h3>
+      <ul>
+        <li>Installs a Python venv at <code>~/.distensor/</code></li>
+        <li>Installs <code>distensor-server</code> and <code>distensor-tui</code></li>
+        <li>Connects to the hub at <code>{{HUB_ENDPOINT}}</code></li>
+        <li>Writes a systemd user unit and enables it on boot</li>
+        <li>Starts the node immediately</li>
+      </ul>
+    </div>
+
+    <div class="step" style="margin-top:2rem">
+      <div class="step-label">Uninstall</div>
+      <div class="cmd-box">
+        <code>curl -fsSL {{BASE_URL}}/install/linux-uninstall.sh | bash</code>
+        <button class="copy-btn"
+          onclick="copyText('curl -fsSL {{BASE_URL}}/install/linux-uninstall.sh | bash',this)">copy</button>
+      </div>
+    </div>
   </div>
 
   <div class="step" style="margin-top:2rem">
-    <div class="step-label">After install</div>
+    <div class="step-label">After install (both platforms)</div>
     <div class="cmd-box">
       <code>distensor</code>
       <button class="copy-btn" onclick="copyText('distensor',this)">copy</button>
@@ -118,25 +192,28 @@
     <p style="margin-top:.5rem">Opens the provider dashboard.</p>
   </div>
 
-  <div class="step">
-    <div class="step-label">Uninstall</div>
-    <div class="cmd-box">
-      <code>curl -fsSL {{BASE_URL}}/install/uninstall.sh | bash</code>
-      <button class="copy-btn"
-        onclick="copyText('curl -fsSL {{BASE_URL}}/install/uninstall.sh | bash',this)">copy</button>
-    </div>
-  </div>
-
   <div class="links">
-    <a href="{{BASE_URL}}/install/macos.sh">View installer script</a>
-    <a href="{{BASE_URL}}/install/simple/">Package index</a>
+    <a href="{{BASE_URL}}/install/macos.sh">macOS installer</a>
+    <a href="{{BASE_URL}}/install/linux.sh">Linux installer</a>
+    <a href="https://pypi.org/project/distensor-server/">distensor-server on PyPI</a>
   </div>
 </div>
 <script>
-function copyCmd() {
-  const t = 'DISTENSOR_API_KEY=YOUR_KEY curl -fsSL {{BASE_URL}}/install/macos.sh | bash';
-  navigator.clipboard.writeText(t);
-  const b = document.querySelector('#cmd .copy-btn');
+const INSTALL_CMDS = {
+  macos: 'DISTENSOR_API_KEY=YOUR_KEY curl -fsSL {{BASE_URL}}/install/macos.sh | bash',
+  linux: 'DISTENSOR_API_KEY=YOUR_KEY curl -fsSL {{BASE_URL}}/install/linux.sh | bash',
+};
+function selectOS(os) {
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.os === os);
+  });
+  document.querySelectorAll('.pane').forEach(p => {
+    p.classList.toggle('active', p.dataset.pane === os);
+  });
+}
+function copyCmd(os) {
+  navigator.clipboard.writeText(INSTALL_CMDS[os]);
+  const b = document.querySelector('#cmd-' + os + ' .copy-btn');
   b.textContent = 'copied'; b.classList.add('copied');
   setTimeout(() => { b.textContent = 'copy'; b.classList.remove('copied'); }, 1500);
 }
@@ -144,6 +221,10 @@ function copyText(t, btn) {
   navigator.clipboard.writeText(t);
   btn.textContent = 'copied'; btn.classList.add('copied');
   setTimeout(() => { btn.textContent = 'copy'; btn.classList.remove('copied'); }, 1500);
+}
+// Auto-select Linux if UA indicates it
+if (/Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)) {
+  selectOS('linux');
 }
 </script>
 </body>

@@ -197,6 +197,7 @@ class ProviderApp(App):
                 connected=node.get("connected", False),
                 node_id=node.get("node_id") or "—",
                 backend=node.get("backend", "—"),
+                gpu_type=node.get("gpu_type", ""),
                 memory=mem,
             )
         else:

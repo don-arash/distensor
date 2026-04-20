@@ -132,16 +132,33 @@ jobs:
           retention-days: 7
 
   # ============================================================================
-  # Publish to PyPI (on tags)
+  # Publish to PyPI (on tags) — distensor + distensor-server + distensor-tui.
+  # Uses PyPI Trusted Publishing (OIDC); no API token required.
+  #
+  # Each package publishes in its own matrix job so a failure (or a pending
+  # publisher misconfiguration) for one package does not block the others.
+  # `skip-existing: true` makes reruns safe — already-uploaded versions are
+  # skipped instead of failing the job.
   # ============================================================================
   publish:
-    name: Publish to PyPI
-    needs: [build, ui]
+    name: Publish ${{ matrix.package.name }}
+    needs: [checks, test, ui, build]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
+    environment: pypi
     permissions:
       contents: read
-      id-token: write  # For trusted publishing
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - name: distensor
+            directory: .
+          - name: distensor-server
+            directory: distributions/server
+          - name: distensor-tui
+            directory: distributions/tui
     steps:
       - uses: actions/checkout@v4
 
@@ -156,62 +173,18 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-extras
 
-      - name: Build package
-        run: make -f Makefile.ci build
+      - name: Generate protos
+        run: make proto
 
-      - name: Publish to PyPI
-        run: uv publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+      - name: Build ${{ matrix.package.name }}
+        run: uv build --directory ${{ matrix.package.directory }} --out-dir ${{ github.workspace }}/dist
 
-  # ============================================================================
-  # Build & Push Docker Images (on tags)
-  # ============================================================================
-  docker:
-    name: Docker Build & Push
-    needs: [checks, test]
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - name: Publish ${{ matrix.package.name }}
+        uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          packages-dir: dist
+          skip-existing: true
+          # Sigstore attestations (PEP 740). Providers / trainers can verify a
+          # wheel's provenance back to this workflow + commit via `pypi-attestation`.
+          attestations: true
 
-      - name: Extract version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push API image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: docker/Dockerfile.api
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/api:${{ steps.version.outputs.VERSION }}
-            ghcr.io/${{ github.repository }}/api:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push Hub image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: docker/Dockerfile.hub
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/hub:${{ steps.version.outputs.VERSION }}
-            ghcr.io/${{ github.repository }}/hub:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

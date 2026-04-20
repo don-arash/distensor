@@ -8,6 +8,8 @@ Subcommands:
     start   — Load LaunchAgent (M1c)
     stop    — Unload LaunchAgent (M1c)
     restart — Stop then start (M1c)
+    update  — Check PyPI and apply a rollback-safe update
+    config  — Get/set a config value (e.g. `config set auto-update off`)
 """
 
 from __future__ import annotations
@@ -21,7 +23,6 @@ from pathlib import Path
 
 from distensor_server.config import (
     DEFAULT_PORT_FILE,
-    DEFAULT_STATUS_PORT,
     load_config,
 )
 
@@ -99,6 +100,20 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("stop", help="Stop via LaunchAgent")
     sub.add_parser("restart", help="Restart via LaunchAgent")
 
+    # --- update ---
+    update_p = sub.add_parser("update", help="Check PyPI and apply an update")
+    update_p.add_argument("--dry-run", action="store_true", help="Print plan without acting")
+    update_p.add_argument("--force", action="store_true", help="Reinstall even if current")
+
+    # --- config ---
+    config_p = sub.add_parser("config", help="Read or modify a config value")
+    config_sub = config_p.add_subparsers(dest="config_action")
+    get_p = config_sub.add_parser("get", help="Print a config value")
+    get_p.add_argument("key")
+    set_p = config_sub.add_parser("set", help="Set a config value")
+    set_p.add_argument("key")
+    set_p.add_argument("value")
+
     args = parser.parse_args(argv)
 
     if args.command is None:
@@ -113,6 +128,8 @@ def main(argv: list[str] | None = None) -> None:
         "start": lambda: _cmd_launchctl("start"),
         "stop": lambda: _cmd_launchctl("stop"),
         "restart": lambda: _cmd_launchctl("restart"),
+        "update": lambda: _cmd_update(args),
+        "config": lambda: _cmd_config(args, config_p),
     }
     handler = handlers.get(args.command)
     if handler:
@@ -133,11 +150,16 @@ def _cmd_run(args: argparse.Namespace) -> None:
 
     from distensor.comm import TLSConfig
     from distensor.node.config import NodeConfig
-
-    from distensor_server.config import ServerConfig
     from distensor_server.credentials import load_credentials
+    from distensor_server.hub_ca import HubCAFetchError, fetch_hub_ca_if_configured
     from distensor_server.log_capture import LogCapture
     from distensor_server.supervisor import Supervisor
+
+    try:
+        fetch_hub_ca_if_configured()
+    except HubCAFetchError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
 
     config = load_config(
         hub=args.hub,
@@ -283,6 +305,68 @@ def _cmd_launchctl(action: str) -> None:
             sys.exit(1)
         subprocess.run(["launchctl", "load", str(plist)], check=True)
         print("LaunchAgent loaded.")
+
+
+def _cmd_update(args: argparse.Namespace) -> None:
+    """Run an update cycle."""
+    from distensor_server.updater import run_update
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] updater: %(message)s",
+    )
+    result = run_update(dry_run=args.dry_run, force=args.force)
+    print(
+        f"current={result.current_version} latest={result.latest_version} "
+        f"updated={result.updated} rolled_back={result.rolled_back} — {result.reason}"
+    )
+    sys.exit(1 if result.rolled_back else 0)
+
+
+_CONFIG_KEY_ALIASES = {"auto-update": "auto_update"}
+_CONFIG_BOOL_VALUES = {
+    "on": True,
+    "off": False,
+    "true": True,
+    "false": False,
+    "1": True,
+    "0": False,
+    "yes": True,
+    "no": False,
+}
+
+
+def _cmd_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Read or write a single config value."""
+    from distensor_server.config import load_config, set_config_value
+
+    if args.config_action is None:
+        parser.print_help()
+        sys.exit(1)
+
+    key = _CONFIG_KEY_ALIASES.get(args.key, args.key)
+    if args.config_action == "get":
+        cfg = load_config()
+        if not hasattr(cfg, key):
+            print(f"Unknown config key: {args.key}", file=sys.stderr)
+            sys.exit(1)
+        print(getattr(cfg, key))
+        return
+
+    # set
+    raw = args.value.strip().lower()
+    if key == "auto_update":
+        if raw not in _CONFIG_BOOL_VALUES:
+            print(
+                f"Invalid value for auto-update: {args.value!r} "
+                f"(expected on/off, true/false, yes/no)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        set_config_value(key, _CONFIG_BOOL_VALUES[raw])
+    else:
+        set_config_value(key, args.value)
+    print(f"{args.key} = {args.value}")
 
 
 # --- helpers ---

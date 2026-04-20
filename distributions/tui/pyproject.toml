@@ -4,11 +4,32 @@ build-backend = "hatchling.build"
 
 [project]
 name = "distensor-tui"
-version = "0.1.0"
+version = "0.1.4"
 description = "disTensor provider terminal UI — live dashboard for your compute node"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
+authors = [
+    { name = "disTensor Team" },
+]
+keywords = [
+    "distensor",
+    "tui",
+    "terminal",
+    "dashboard",
+    "compute-provider",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
 dependencies = [
     "textual>=0.50",
     "httpx>=0.27",
@@ -16,6 +37,12 @@ dependencies = [
 
 [project.scripts]
 distensor = "distensor_tui.__main__:main"
+
+[project.urls]
+Homepage = "https://distensor.com"
+Documentation = "https://distensor.com/docs"
+Repository = "https://github.com/don-arash/distensor"
+Issues = "https://github.com/don-arash/distensor/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["distensor_tui"]

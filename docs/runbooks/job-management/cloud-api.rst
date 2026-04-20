@@ -261,8 +261,9 @@ WebSocket and Install
 ---------------------
 
 - ``/ws`` exposes real-time channels used by the console.
-- ``/install/install.sh`` serves the rendered bash installer for the node
-  app; ``/install/simple/`` hosts a PEP 503 package index for wheels.
+- ``/install/macos.sh`` serves the rendered bash installer for the node
+  app. Python packages (``distensor``, ``distensor-server``,
+  ``distensor-tui``) are published directly to PyPI.
 
 Python SDK Context
 ------------------

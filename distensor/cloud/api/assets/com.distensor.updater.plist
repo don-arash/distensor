@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.distensor.updater</string>
+
+    <!-- Resolved through the active-venv symlink at each launch, so we
+         always run the currently-installed distensor-server binary. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>__BIN__</string>
+        <string>update</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>__VENV_DIR__/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+
+    <!-- Run once a day at 03:17 local. launchd will catch up if the
+         machine was asleep (unlike a bare cron). -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>17</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>__INSTALL_DIR__/distensor-updater.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>__INSTALL_DIR__/distensor-updater.log</string>
+
+    <key>WorkingDirectory</key>
+    <string>__INSTALL_DIR__</string>
+</dict>
+</plist>

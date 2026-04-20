@@ -52,6 +52,21 @@ class TestSidebar(IsolatedAsyncioTestCase):
             text = conn.render().plain
             self.assertIn("node-abc", text)
 
+    async def test_sidebar_shows_gpu_type(self) -> None:
+        app = SidebarTestApp()
+        async with app.run_test():
+            sidebar = app.query_one(Sidebar)
+            sidebar.update_connection(
+                connected=True,
+                node_id="node-abc",
+                backend="mps",
+                gpu_type="Apple M4 Pro",
+                memory="36 GB",
+            )
+            text = app.query_one("#conn-status").render().plain
+            self.assertIn("Apple M4 Pro", text)
+            self.assertIn("mps", text)
+
 
 class MetricCardTestApp(App):
     def compose(self) -> ComposeResult:

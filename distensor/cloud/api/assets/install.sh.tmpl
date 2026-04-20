@@ -19,12 +19,14 @@ DISTENSOR_VERSION="${DISTENSOR_VERSION:-}"
 HUB_ENDPOINT="${DISTENSOR_HUB_ENDPOINT:-{{HUB_ENDPOINT}}}"
 API_KEY="${DISTENSOR_API_KEY:-}"
 INSTALL_DIR="$HOME/.distensor"
-VENV_DIR="$INSTALL_DIR/venv"
+VENVS_DIR="$INSTALL_DIR/venvs"
+VENV_DIR="$INSTALL_DIR/venv"       # symlink → venvs/<version>
 CONFIG_FILE="$INSTALL_DIR/config.toml"
 LOG_FILE="$INSTALL_DIR/distensor-server.log"
 PLIST_LABEL="com.distensor.server"
 PLIST_DST="$HOME/Library/LaunchAgents/${PLIST_LABEL}.plist"
-INDEX_URL="${BASE_URL}/install/simple"
+UPDATER_LABEL="com.distensor.updater"
+UPDATER_PLIST_DST="$HOME/Library/LaunchAgents/${UPDATER_LABEL}.plist"
 
 # ------------------------------------------------------------------------
 # 1. Sanity checks
@@ -65,18 +67,26 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 # ------------------------------------------------------------------------
-# 3. Create install dir + venv
+# 3. Create install dir + migrate legacy venv layout if present
 # ------------------------------------------------------------------------
-mkdir -p "$INSTALL_DIR"
+mkdir -p "$INSTALL_DIR" "$VENVS_DIR"
 
-if [ ! -d "$VENV_DIR" ]; then
-    echo "→ Creating Python venv at $VENV_DIR"
-    uv venv "$VENV_DIR" --python 3.11
+# Pre-v0.2 layout: $INSTALL_DIR/venv was a real directory.
+# New layout: $INSTALL_DIR/venv is a symlink → venvs/<version>.
+# Move a legacy directory aside so the updater can manage versions cleanly.
+if [ -d "$VENV_DIR" ] && [ ! -L "$VENV_DIR" ]; then
+    echo "→ Migrating legacy venv layout"
+    mv "$VENV_DIR" "$VENVS_DIR/legacy"
+    ln -s "venvs/legacy" "$VENV_DIR"
 fi
 
 # ------------------------------------------------------------------------
-# 4. Install distensor-server and distensor-tui
+# 4. Install distensor-server and distensor-tui into a versioned venv
 # ------------------------------------------------------------------------
+PENDING_VENV="$VENVS_DIR/_pending"
+rm -rf "$PENDING_VENV"
+uv venv "$PENDING_VENV" --python 3.11
+
 SERVER_SPEC="distensor-server"
 TUI_SPEC="distensor-tui"
 if [ -n "$DISTENSOR_VERSION" ]; then
@@ -85,9 +95,18 @@ if [ -n "$DISTENSOR_VERSION" ]; then
 fi
 
 echo "→ Installing $SERVER_SPEC and $TUI_SPEC"
-VIRTUAL_ENV="$VENV_DIR" uv pip install --upgrade \
-    --extra-index-url "$INDEX_URL" \
-    "$SERVER_SPEC" "$TUI_SPEC"
+VIRTUAL_ENV="$PENDING_VENV" uv pip install "$SERVER_SPEC" "$TUI_SPEC"
+
+INSTALLED_VERSION=$(
+    "$PENDING_VENV/bin/python" -c "from importlib.metadata import version; print(version('distensor-server'))"
+)
+FINAL_VENV="$VENVS_DIR/$INSTALLED_VERSION"
+rm -rf "$FINAL_VENV"
+mv "$PENDING_VENV" "$FINAL_VENV"
+
+# Atomically repoint the active-venv symlink
+ln -sfn "venvs/$INSTALLED_VERSION" "$VENV_DIR"
+echo "→ Active venv: $VENV_DIR → venvs/$INSTALLED_VERSION"
 
 # ------------------------------------------------------------------------
 # 5. Unload any pre-v1 LaunchAgent
@@ -161,15 +180,37 @@ launchctl unload "$PLIST_DST" 2>/dev/null || true
 launchctl load "$PLIST_DST"
 
 # ------------------------------------------------------------------------
-# 9. Done
+# 9. Install the updater LaunchAgent (auto-update daily)
+# ------------------------------------------------------------------------
+echo "→ Installing updater LaunchAgent"
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/com.distensor.updater.plist" ]; then
+    UPDATER_TEMPLATE="$SCRIPT_DIR/com.distensor.updater.plist"
+else
+    UPDATER_TEMPLATE="$INSTALL_DIR/com.distensor.updater.plist.template"
+    curl -fsSL "$BASE_URL/install/updater-plist" -o "$UPDATER_TEMPLATE"
+fi
+
+sed \
+    -e "s|__BIN__|${BIN_PATH}|g" \
+    -e "s|__INSTALL_DIR__|${INSTALL_DIR}|g" \
+    -e "s|__VENV_DIR__|${VENV_DIR}|g" \
+    "$UPDATER_TEMPLATE" > "$UPDATER_PLIST_DST"
+
+launchctl unload "$UPDATER_PLIST_DST" 2>/dev/null || true
+launchctl load "$UPDATER_PLIST_DST"
+
+# ------------------------------------------------------------------------
+# 10. Done
 # ------------------------------------------------------------------------
 cat <<DONE
 
 ✓ disTensor node installed and started.
 
+  Version:    $INSTALLED_VERSION
   Dashboard:  distensor
   Logs:       distensor-server logs --tail 50
   Status:     distensor-server status
+  Updates:    auto-update runs daily (disable: distensor-server config set auto-update off)
   Uninstall:  curl -fsSL $BASE_URL/install/uninstall.sh | bash
 
 Run \`distensor\` to open your dashboard.

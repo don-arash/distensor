@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from rich.text import Text
 from textual.containers import Vertical
+from textual.css.query import NoMatches
 from textual.message import Message
 from textual.reactive import reactive
 from textual.widget import Widget
@@ -93,15 +94,23 @@ class Sidebar(Widget):
         connected: bool,
         node_id: str = "—",
         backend: str = "—",
+        gpu_type: str = "",
         memory: str = "",
     ) -> None:
         """Update the connection status display."""
         dot = "[#4ade80]●[/]" if connected else "[#f87171]●[/]"
         label = "connected" if connected else "disconnected"
         detail = node_id
-        if backend != "—":
+        if gpu_type and backend != "—":
+            detail += f" · {gpu_type} ({backend})"
+        elif backend != "—":
             detail += f" · {backend}"
         if memory:
             detail += f" · {memory}"
-        conn = self.query_one("#conn-status", Static)
+        try:
+            conn = self.query_one("#conn-status", Static)
+        except NoMatches:
+            # Background poll fired before compose() finished — skip;
+            # the next tick will repaint with fresh data.
+            return
         conn.update(f" {dot} {label}\n [#555555]{detail}[/]")
