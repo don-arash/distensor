@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import * as THREE from "three";
+import AsciiLogo from "../components/AsciiLogo";
 
 /* ── Heterogeneous device list (Act 1/2 + mobile SVG) ── */
 interface DeviceSpec {
@@ -1132,6 +1133,9 @@ export default function LandingRoute() {
 
       {/* Act 4 */}
       <section className="act act-4">
+        <div className="ascii-logo-row">
+          <AsciiLogo tagline={false} />
+        </div>
         <div className="install-row">
           <InstallBlock />
         </div>
@@ -1172,14 +1176,6 @@ export default function LandingRoute() {
         </div>
       </section>
 
-      <footer className="landing-footer">
-        <Logo className="footer-brand" />
-        <div className="footer-links">
-          <a href="https://github.com/distensor/distensor">GitHub</a>
-          <a href="/docs/">Docs</a>
-        </div>
-        <span className="footer-copy">MIT License</span>
-      </footer>
     </div>
   );
 }

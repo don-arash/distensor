@@ -2177,3 +2177,50 @@ td a {
   .mesh-hero { height: 50vh; }
   .run-chips { max-width: 100%; }
 }
+
+/* ASCII brand logo (Act 4 banner) */
+.ascii-logo-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 28px;
+  padding: 0 16px;
+  overflow-x: auto;
+}
+.ascii-logo {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1.15;
+  font-weight: 600;
+  margin: 0;
+  text-align: left;
+  white-space: pre;
+  letter-spacing: 0;
+  color: var(--accent);
+  animation: ascii-logo-fade 1.1s ease-out both;
+}
+.ascii-logo code {
+  display: block;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  background: transparent;
+}
+.ascii-logo-tagline {
+  display: block;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--text-faint);
+  text-transform: lowercase;
+  text-shadow: none;
+}
+@keyframes ascii-logo-fade {
+  0% { opacity: 0; transform: translateY(6px); filter: blur(2px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+@media (max-width: 720px) {
+  .ascii-logo { font-size: 10px; }
+  .ascii-logo-tagline { font-size: 10px; letter-spacing: 0.1em; }
+}
