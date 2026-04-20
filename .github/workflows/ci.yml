@@ -134,9 +134,14 @@ jobs:
   # ============================================================================
   # Publish to PyPI (on tags) — distensor + distensor-server + distensor-tui.
   # Uses PyPI Trusted Publishing (OIDC); no API token required.
+  #
+  # Each package publishes in its own matrix job so a failure (or a pending
+  # publisher misconfiguration) for one package does not block the others.
+  # `skip-existing: true` makes reruns safe — already-uploaded versions are
+  # skipped instead of failing the job.
   # ============================================================================
   publish:
-    name: Publish to PyPI
+    name: Publish ${{ matrix.package.name }}
     needs: [checks, test, ui, build]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
@@ -144,6 +149,16 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - name: distensor
+            directory: .
+          - name: distensor-server
+            directory: distributions/server
+          - name: distensor-tui
+            directory: distributions/tui
     steps:
       - uses: actions/checkout@v4
 
@@ -161,29 +176,14 @@ jobs:
       - name: Generate protos
         run: make proto
 
-      - name: Build distensor
-        run: uv build --out-dir dist/distensor
+      - name: Build ${{ matrix.package.name }}
+        run: uv build --directory ${{ matrix.package.directory }} --out-dir ${{ github.workspace }}/dist
 
-      - name: Build distensor-server
-        run: uv build --directory distributions/server --out-dir ../../dist/distensor-server
-
-      - name: Build distensor-tui
-        run: uv build --directory distributions/tui --out-dir ../../dist/distensor-tui
-
-      - name: Publish distensor
+      - name: Publish ${{ matrix.package.name }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/distensor
-
-      - name: Publish distensor-server
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist/distensor-server
-
-      - name: Publish distensor-tui
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist/distensor-tui
+          packages-dir: dist
+          skip-existing: true
 
   # ============================================================================
   # Build & Push Docker Images (on tags)
