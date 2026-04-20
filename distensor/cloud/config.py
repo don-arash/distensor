@@ -18,6 +18,9 @@ class CloudConfig:
         api_port: HTTP API port.
         grpc_host: gRPC hub host address.
         grpc_port: gRPC hub port.
+        advertised_hub_endpoint: Hub endpoint baked into provider
+            installer output. Set when the hub is reachable at a
+            different host/port than the HTTP API.
         enforce_version_match: Require exact distensor version match.
         enforce_protocol_version: Require protocol version compatibility.
         heartbeat_ttl_seconds: TTL for worker heartbeats in Redis.
@@ -42,6 +45,12 @@ class CloudConfig:
     api_port: int = 8000
     grpc_host: str = "0.0.0.0"
     grpc_port: int = 50051
+
+    # Hub endpoint advertised to provider installers. Set this when the
+    # gRPC hub is reachable at a different hostname/port than the HTTP
+    # API (e.g. Railway with a separate TCP proxy). Format "host:port".
+    # Leave empty to fall back to the API hostname + grpc_port.
+    advertised_hub_endpoint: str = ""
 
     # Version enforcement
     enforce_version_match: bool = True
@@ -165,6 +174,7 @@ class CloudConfigBuilder:
             "OAUTH_REDIRECT_URI": "oauth_redirect_uri",
             "JWT_SECRET": "jwt_secret",
             "JWT_ALGORITHM": "jwt_algorithm",
+            "ADVERTISED_HUB_ENDPOINT": "advertised_hub_endpoint",
         }
 
         # Integer environment variables

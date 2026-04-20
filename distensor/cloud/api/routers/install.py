@@ -62,15 +62,22 @@ def _base_url(request: Request) -> str:
 
 
 def _derive_hub_endpoint(request: Request) -> str:
-    """Derive the gRPC hub endpoint from the HTTP request.
+    """Derive the gRPC hub endpoint advertised to provider installers.
 
-    The hub runs on the same host as the API server. The gRPC port
-    is read from the cloud config stored in app state, defaulting
-    to 50051.
+    Priority:
+    1. ``CloudConfig.advertised_hub_endpoint`` (set via env) — use when
+       the hub is reachable at a different host/port than the API
+       (e.g. Railway with a separate TCP proxy).
+    2. Request hostname + ``CloudConfig.grpc_port`` — correct for
+       single-host deployments (sandbox, local dev).
     """
+    config = getattr(request.app.state, "config", None)
+    if config is not None:
+        advertised = getattr(config, "advertised_hub_endpoint", "") or ""
+        if advertised:
+            return advertised
     host = urlparse(str(request.base_url)).hostname or "localhost"
     grpc_port = 50051
-    config = getattr(request.app.state, "config", None)
     if config is not None:
         grpc_port = getattr(config, "grpc_port", 50051)
     return f"{host}:{grpc_port}"
