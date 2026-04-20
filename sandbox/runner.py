@@ -18,6 +18,7 @@ import logging
 import os
 import sys
 
+from distensor.core.logging import configure_logging
 from sandbox.scenarios import (
     dp_only,
     dp_tp_pp,
@@ -26,8 +27,6 @@ from sandbox.scenarios import (
     tp_only,
     zero3_dp,
 )
-
-from distensor.core.logging import configure_logging
 
 configure_logging()
 logger = logging.getLogger(__name__)
