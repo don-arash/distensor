@@ -216,6 +216,8 @@ version = "0.1.0"
 version_files = [
     "pyproject.toml:^version",
     "distensor/version.py:^__version__",
+    "distributions/server/pyproject.toml:^version",
+    "distributions/tui/pyproject.toml:^version",
 ]
 tag_format = "v$version"
 changelog_file = "CHANGELOG.md"
