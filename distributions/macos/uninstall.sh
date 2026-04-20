@@ -9,12 +9,13 @@ set -euo pipefail
 INSTALL_DIR="$HOME/.distensor"
 PLIST_NEW="$HOME/Library/LaunchAgents/com.distensor.server.plist"
 PLIST_OLD="$HOME/Library/LaunchAgents/com.distensor.node.plist"
+PLIST_UPDATER="$HOME/Library/LaunchAgents/com.distensor.updater.plist"
 LOG_FILE="$INSTALL_DIR/distensor-server.log"
 
 echo "→ Uninstalling disTensor"
 
 # Unload LaunchAgents
-for plist in "$PLIST_NEW" "$PLIST_OLD"; do
+for plist in "$PLIST_NEW" "$PLIST_UPDATER" "$PLIST_OLD"; do
     if [ -f "$plist" ]; then
         launchctl unload "$plist" 2>/dev/null || true
         rm -f "$plist"

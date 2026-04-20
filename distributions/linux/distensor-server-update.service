@@ -1,0 +1,15 @@
+[Unit]
+Description=disTensor auto-update (oneshot)
+Documentation=https://docs.distensor.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=__BIN__ update
+Environment=PATH=__VENV_DIR__/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=__INSTALL_DIR__
+
+# Keep journal noise minimal — the updater logs its own summary line.
+StandardOutput=journal
+StandardError=journal

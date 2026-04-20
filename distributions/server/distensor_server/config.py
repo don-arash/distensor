@@ -59,6 +59,7 @@ class ServerConfig:
     advertise_host: str | None = None
     advertise_port: int | None = None
     advertise_p2p_port: int | None = None
+    auto_update: bool = True
 
 
 def load_config(
@@ -113,6 +114,7 @@ def load_config(
     advertise_p2p_port_resolved = _resolve(
         advertise_p2p_port, "DISTENSOR_ADVERTISE_P2P_PORT", "advertise_p2p_port", None
     )
+    auto_update_resolved = _resolve(None, "DISTENSOR_AUTO_UPDATE", "auto_update", True)
 
     return ServerConfig(
         hub_endpoint=_resolve(hub, "DISTENSOR_HUB_ENDPOINT", "hub_endpoint", DEFAULT_HUB_ENDPOINT),
@@ -121,14 +123,10 @@ def load_config(
         status_port=int(
             _resolve(status_port, "DISTENSOR_STATUS_PORT", "status_port", DEFAULT_STATUS_PORT)
         ),
-        log_file=Path(
-            _resolve(log_file, "DISTENSOR_LOG_FILE", "log_file", str(DEFAULT_LOG_FILE))
-        ),
+        log_file=Path(_resolve(log_file, "DISTENSOR_LOG_FILE", "log_file", str(DEFAULT_LOG_FILE))),
         config_file=resolved_config_file,
         api_key=_resolve(None, "DISTENSOR_API_KEY", "api_key", None),
-        cloud_api_endpoint=_resolve(
-            None, "DISTENSOR_CLOUD_API", "cloud_api_endpoint", ""
-        ),
+        cloud_api_endpoint=_resolve(None, "DISTENSOR_CLOUD_API", "cloud_api_endpoint", ""),
         node_port=int(_resolve(None, "DISTENSOR_NODE_PORT", "node_port", 50052)),
         p2p_port=int(_resolve(None, "DISTENSOR_P2P_PORT", "p2p_port", 50053)),
         tls=_coerce_bool(tls_resolved) or bool(tls_ca_resolved),
@@ -138,6 +136,7 @@ def load_config(
         advertise_p2p_port=(
             int(advertise_p2p_port_resolved) if advertise_p2p_port_resolved else None
         ),
+        auto_update=_coerce_bool(auto_update_resolved),
     )
 
 
@@ -182,8 +181,35 @@ def write_config_file(config: ServerConfig) -> None:
         f"status_port = {config.status_port}",
         f'log_file = "{config.log_file}"',
         f'cloud_api_endpoint = "{config.cloud_api_endpoint}"',
+        f"auto_update = {'true' if config.auto_update else 'false'}",
     ]
     if config.node_id:
         lines.append(f'node_id = "{config.node_id}"')
     config.config_file.write_text("\n".join(lines) + "\n")
     logger.info("Wrote config to %s", config.config_file)
+
+
+def set_config_value(key: str, value: object, path: Path | None = None) -> None:
+    """Set a single key in the config file, preserving other values.
+
+    Args:
+        key: Config key name (e.g. "auto_update").
+        value: Value to set — bool, int, or str.
+        path: Config file path (defaults to DEFAULT_CONFIG_FILE).
+    """
+    target = path or DEFAULT_CONFIG_FILE
+    existing = _load_config_file(target) if target.exists() else {}
+    existing[key] = value
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["[server]"]
+    for k, v in existing.items():
+        if isinstance(v, bool):
+            rendered = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            rendered = str(v)
+        else:
+            rendered = f'"{v}"'
+        lines.append(f"{k} = {rendered}")
+    target.write_text("\n".join(lines) + "\n")
+    logger.info("Set %s=%s in %s", key, value, target)

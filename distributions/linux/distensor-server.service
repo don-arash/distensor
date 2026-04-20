@@ -1,0 +1,29 @@
+[Unit]
+Description=disTensor compute provider node
+Documentation=https://docs.distensor.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=__BIN__ run --config __CONFIG__
+WorkingDirectory=__INSTALL_DIR__
+Environment=PATH=__VENV_DIR__/bin:/usr/local/bin:/usr/bin:/bin
+
+# Keep the node running; let the supervisor handle its own reconnect logic
+# and only restart on unexpected exit. Throttle to avoid tight crash loops.
+Restart=on-failure
+RestartSec=10s
+
+# stdout/stderr already goes to journald via Type=simple — no file paths
+# needed (use `journalctl --user -u distensor-server`).
+StandardOutput=journal
+StandardError=journal
+
+# Resource bounds: the node is already self-throttling (MemoryFraction in
+# the compute backend), but cap it here as a safety net. Kill on OOM so
+# the whole host doesn't freeze.
+OOMPolicy=kill
+
+[Install]
+WantedBy=default.target

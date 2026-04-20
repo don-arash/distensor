@@ -1,0 +1,15 @@
+[Unit]
+Description=Daily disTensor auto-update check
+Documentation=https://docs.distensor.com
+
+[Timer]
+# Run roughly once a day. Spread load across the fleet via a random
+# delay, and catch up on missed runs (e.g. machine was asleep) so
+# offline providers still get updates soon after they come back online.
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+Unit=distensor-server-update.service
+
+[Install]
+WantedBy=timers.target
