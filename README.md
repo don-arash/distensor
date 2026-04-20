@@ -56,7 +56,7 @@ disTensor uses a hub-and-spoke model where the hub coordinates topology but stay
 | **Console** | `ui/` | React web UI for trainers, providers, and admins |
 | **Node App** | `distributions/` | Provider surface — `distensor-server` supervisor + `distensor` TUI dashboard |
 
-See [Architecture.md](Architecture.md) for diagrams, execution flows, and design principles. Full documentation at [docs.distensor.com](https://docs.distensor.com).
+See [Architecture.md](Architecture.md) for diagrams, execution flows, and design principles. Full documentation at [distensor.com/docs](https://distensor.com/docs).
 
 ## Parallelism
 
@@ -89,7 +89,7 @@ make help                 # All available targets
 
 ## Links
 
-- [Documentation](https://docs.distensor.com)
+- [Documentation](https://distensor.com/docs)
 - [Architecture](Architecture.md)
 - [Contributing](CONTRIBUTING.md)
 - [License](LICENSE) — Apache 2.0
