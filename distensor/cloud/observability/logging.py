@@ -122,9 +122,7 @@ def configure_logging(
         format_str = "%(levelname)s - %(name)s - %(message)s"
         if include_timestamps:
             format_str = "%(asctime)s - " + format_str
-        handler.setFormatter(
-            ColorFormatter(fmt=format_str, use_color=supports_color(sys.stdout))
-        )
+        handler.setFormatter(ColorFormatter(fmt=format_str, use_color=supports_color(sys.stdout)))
 
     root_logger.addHandler(handler)
 

@@ -15,16 +15,16 @@ _RESET = "\033[0m"
 _BOLD = "\033[1m"
 
 _LEVEL_COLORS: dict[int, str] = {
-    logging.DEBUG: "\033[96m",      # bright cyan
-    logging.INFO: "\033[92m",       # bright green
-    logging.WARNING: "\033[93m",    # bright yellow
-    logging.ERROR: "\033[91m",      # bright red
-    logging.CRITICAL: "\033[97;41m", # white on red bg
+    logging.DEBUG: "\033[96m",  # bright cyan
+    logging.INFO: "\033[92m",  # bright green
+    logging.WARNING: "\033[93m",  # bright yellow
+    logging.ERROR: "\033[91m",  # bright red
+    logging.CRITICAL: "\033[97;41m",  # white on red bg
 }
 
-_NAME_COLOR = "\033[95m"   # bright magenta
-_TIME_COLOR = "\033[94m"   # bright blue
-_LEVEL_WIDTH = 8           # pad level names for column alignment
+_NAME_COLOR = "\033[95m"  # bright magenta
+_TIME_COLOR = "\033[94m"  # bright blue
+_LEVEL_WIDTH = 8  # pad level names for column alignment
 
 
 def supports_color(stream: TextIO | None = None) -> bool:
