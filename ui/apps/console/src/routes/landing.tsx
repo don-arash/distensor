@@ -1010,14 +1010,6 @@ function AnimatedLogo({ className = "" }: { className?: string }) {
   );
 }
 
-function Logo({ className = "" }: { className?: string }) {
-  return (
-    <span className={className}>
-      dis<span className="t">T</span>ensor
-    </span>
-  );
-}
-
 /* ── Main landing route ── */
 export default function LandingRoute() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
