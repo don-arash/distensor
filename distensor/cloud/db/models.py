@@ -307,8 +307,8 @@ class LedgerEvent(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False
     )
-    worker_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("workers.id"), nullable=False
+    worker_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workers.id"), nullable=True
     )
 
     # Event details
@@ -319,6 +319,7 @@ class LedgerEvent(Base):
     duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
     steps_completed: Mapped[int] = mapped_column(Integer, default=0)
     bytes_transferred: Mapped[int] = mapped_column(BigInteger, default=0)
+    flops: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     # Verification
     worker_signature: Mapped[str | None] = mapped_column(Text)
