@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from distensor.cloud.db.models import Run, RunStatus
+from distensor.cloud.db.models import LedgerEvent, LedgerEventType, Run, RunStatus
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -356,25 +356,32 @@ class RunService:
         run_id: str,
         step: int,
         checkpoint_uri: str | None = None,
+        *,
+        loss: float | None = None,
+        grad_norm: float | None = None,
+        flops: int | None = None,
+        worker_id: str | None = None,
     ) -> bool:
-        """Update run progress.
+        """Update run progress and emit a STEP_COMPLETED ledger event.
+
+        ``step`` is the cumulative step number the trainer has now reached.
+        ``steps_completed`` on the emitted ledger event is the delta since
+        the previous call. Backwards or duplicate steps are rejected/no-op
+        so retries from the trainer are safe.
 
         Args:
             run_id: Run ID.
-            step: Current training step.
+            step: Cumulative training step just completed.
             checkpoint_uri: Optional latest checkpoint URI.
+            loss: Optional per-step loss value (stored in ledger metadata).
+            grad_norm: Optional per-step gradient norm.
+            flops: Optional FLOPs consumed in this step window.
+            worker_id: Optional originating worker for ledger attribution.
 
         Returns:
-            True if updated.
-
-        Example:
-            >>> from sqlalchemy import create_engine
-            >>> from sqlalchemy.orm import sessionmaker
-            >>> from distensor.cloud.services.run import RunService
-            >>> engine = create_engine("postgresql://user:pass@localhost:5432/distensor")
-            >>> Session = sessionmaker(bind=engine)
-            >>> service = RunService(Session())
-            >>> updated = service.update_progress("run-1", step=10)
+            True if the run advanced (a ledger event was written);
+            False if the step is not greater than the current step or
+            the run is not found.
         """
         try:
             run_uuid = uuid.UUID(run_id)
@@ -383,17 +390,43 @@ class RunService:
 
         stmt = select(Run).where(Run.id == run_uuid)
         run = self._session.execute(stmt).scalar_one_or_none()
-
         if not run:
             return False
 
+        prev_step = run.current_step or 0
+        if step <= prev_step:
+            return False
+
+        delta = step - prev_step
         run.current_step = step
         if checkpoint_uri:
             run.checkpoint_uri = checkpoint_uri
 
+        worker_uuid: uuid.UUID | None = None
+        if worker_id is not None:
+            try:
+                worker_uuid = uuid.UUID(worker_id)
+            except ValueError:
+                worker_uuid = None
+
+        metadata: dict = {}
+        if loss is not None:
+            metadata["loss"] = float(loss)
+        if grad_norm is not None:
+            metadata["grad_norm"] = float(grad_norm)
+
+        self._session.add(
+            LedgerEvent(
+                run_id=run_uuid,
+                worker_id=worker_uuid,
+                event_type=LedgerEventType.STEP_COMPLETED,
+                steps_completed=delta,
+                flops=flops,
+                metadata_=metadata,
+            )
+        )
         self._session.flush()
 
-        # Publish event
         if self._redis:
             self._redis.publish_run_event(
                 run_id,
@@ -403,6 +436,9 @@ class RunService:
                     "total_steps": run.total_steps,
                     "progress": run.progress,
                     "checkpoint_uri": checkpoint_uri,
+                    "loss": loss,
+                    "grad_norm": grad_norm,
+                    "flops": flops,
                 },
             )
 
