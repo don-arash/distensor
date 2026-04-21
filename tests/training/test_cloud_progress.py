@@ -26,9 +26,7 @@ class _Recorder:
 
 def _cb(recorder: _Recorder) -> CloudProgressCallback:
     transport = httpx.MockTransport(recorder.handle)
-    client = httpx.Client(
-        transport=transport, base_url="https://api.example/api/v1", timeout=5.0
-    )
+    client = httpx.Client(transport=transport, base_url="https://api.example/api/v1", timeout=5.0)
     return CloudProgressCallback(run_id="r1", api_key="dt_u_x", _client=client)
 
 
@@ -57,9 +55,7 @@ def test_callback_swallows_transport_errors():
         raise httpx.ConnectError("boom")
 
     transport = httpx.MockTransport(_boom)
-    client = httpx.Client(
-        transport=transport, base_url="https://api.example/api/v1", timeout=0.1
-    )
+    client = httpx.Client(transport=transport, base_url="https://api.example/api/v1", timeout=0.1)
     cb = CloudProgressCallback(run_id="r1", api_key="dt_u_x", _client=client)
 
     # Must not raise

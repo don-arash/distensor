@@ -62,9 +62,7 @@ def test_progress_schema_accepts_full_payload() -> None:
 
 def test_progress_schema_ignores_unknown_field() -> None:
     """Pydantic v2 default ``extra='ignore'`` — unknown keys must not 422."""
-    body = RunProgressUpdate.model_validate(
-        {"step": 1, "wrong_field": 123, "loss": 0.5}
-    )
+    body = RunProgressUpdate.model_validate({"step": 1, "wrong_field": 123, "loss": 0.5})
     assert body.step == 1
     assert body.loss == pytest.approx(0.5)
     assert not hasattr(body, "wrong_field")
@@ -95,18 +93,14 @@ def test_progress_router_forwards_fields_and_emits_ledger_event(db_session: Sess
     svc = RunService(db_session)
     auth = _FakeAuth(user_id=user_id)
 
-    body = RunProgressUpdate(
-        step=1, loss=2.0, grad_norm=0.1, flops=500_000_000, worker_id=None
-    )
+    body = RunProgressUpdate(step=1, loss=2.0, grad_norm=0.1, flops=500_000_000, worker_id=None)
 
     response = asyncio.run(update_progress_handler(run_id, body, auth, svc))
 
     assert response.current_step == 1
 
     events = (
-        db_session.execute(
-            select(LedgerEvent).where(LedgerEvent.run_id == uuid.UUID(run_id))
-        )
+        db_session.execute(select(LedgerEvent).where(LedgerEvent.run_id == uuid.UUID(run_id)))
         .scalars()
         .all()
     )
@@ -137,9 +131,7 @@ def test_progress_router_omits_optional_fields(db_session: Session) -> None:
     asyncio.run(update_progress_handler(run_id, body, auth, svc))
 
     ev = (
-        db_session.execute(
-            select(LedgerEvent).where(LedgerEvent.run_id == uuid.UUID(run_id))
-        )
+        db_session.execute(select(LedgerEvent).where(LedgerEvent.run_id == uuid.UUID(run_id)))
         .scalars()
         .one()
     )

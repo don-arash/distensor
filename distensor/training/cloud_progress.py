@@ -58,8 +58,7 @@ class CloudProgressCallback(TrainingCallback):
         key = api_key or os.environ.get(_API_KEY_ENV)
         if not key:
             raise ValueError(
-                "CloudProgressCallback requires an API key (arg or "
-                f"{_API_KEY_ENV} env var)"
+                f"CloudProgressCallback requires an API key (arg or {_API_KEY_ENV} env var)"
             )
         url = base_url or os.environ.get(_API_URL_ENV) or _DEFAULT_API_URL
         self._run_id = run_id
@@ -73,9 +72,9 @@ class CloudProgressCallback(TrainingCallback):
 
     def on_step_end(
         self,
-        trainer: "Trainer | None",
-        state: "TrainingState",
-        result: "StepResult",
+        trainer: Trainer | None,  # noqa: ARG002 — base class contract
+        state: TrainingState,
+        result: StepResult,
     ) -> None:
         """Report the completed step to the cloud API. Errors are swallowed."""
         payload = {
