@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { usage as usageApi } from "@distensor/api-client";
 
-import { formatBytes, formatDuration } from "../lib/format";
+import { formatBytes, formatDuration, formatFlops } from "../lib/format";
 
 export default function EarningsRoute() {
   const q = useQuery({
@@ -11,11 +11,15 @@ export default function EarningsRoute() {
 
   return (
     <>
-      <h1>Earnings &amp; Usage</h1>
+      <h1>Compute Contribution</h1>
 
       <div className="cards">
         <div className="card metric">
           <div className="label">Compute delivered</div>
+          <div className="value">{q.data ? formatFlops(q.data.total_flops) : "—"}</div>
+        </div>
+        <div className="card metric">
+          <div className="label">Time online</div>
           <div className="value">
             {q.data ? formatDuration(q.data.total_duration_seconds) : "—"}
           </div>
@@ -36,15 +40,6 @@ export default function EarningsRoute() {
           <div className="label">Runs supported</div>
           <div className="value">{q.data?.run_count ?? "—"}</div>
         </div>
-      </div>
-
-      <div className="card">
-        <h2>Payouts</h2>
-        <p style={{ color: "var(--text-muted)", fontSize: 13, lineHeight: 1.7 }}>
-          Provider payout integration is not yet enabled. Usage is recorded as
-          an immutable ledger; query via the API at{" "}
-          <span className="kbd">/usage/provider</span>.
-        </p>
       </div>
     </>
   );
