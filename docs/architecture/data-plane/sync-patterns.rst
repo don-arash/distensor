@@ -72,8 +72,13 @@ TP AllReduce synchronizes partial outputs across tensor-parallel workers.
 
 **Sync Points**: Detected from ``TensorParallelSpec``:
 
-- Row-parallel layers (``Shard(dim=1)``) require AllReduce
-- Column-parallel layers (``Shard(dim=0)``) do not
+- Row-parallel layers (``Shard(dim=1)``) require AllReduce (forward).
+- Column-parallel layers (``Shard(dim=0)``) require AllGather (forward)
+  and an AllReduce-SUM on the *input* gradient (backward, the Megatron
+  ``g`` operator — see :doc:`/architecture/decisions/0010-tp-grad-allreduce-operator`).
+  Without the backward AllReduce, chained column-parallel layers and
+  ``Replicate()`` upstream parameters receive partial gradients that
+  drop cross-rank contributions.
 
 Pipeline Parallel Transfer
 --------------------------

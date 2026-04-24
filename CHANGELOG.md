@@ -1,3 +1,27 @@
+## v0.2.1 (2026-04-24)
+
+### Feat
+
+- **ci**: gRPC sandbox integration gate with multi-step + grad-accum
+- **testing**: consolidated numerical-parity harness
+- **ui**: compute consumed card on run detail page
+- **ui**: replace provider earnings placeholder with compute contribution panel
+- **ui**: total_flops type + formatFlops helper
+- **training**: flops_per_step helper for CloudProgressCallback
+- **cloud**: expose total_flops on /usage/run and /usage/provider
+- **cloud**: aggregate total_flops in UsageSummary and ProviderUsage
+- **training**: CloudProgressCallback posts per-step progress
+- **cloud**: accept loss/grad_norm/flops on /runs/{id}/progress
+- **cloud**: emit STEP_COMPLETED ledger events from update_progress
+- **cloud**: alembic migration adding ledger_events.flops and nullable worker_id
+- **cloud**: add flops column to LedgerEvent, relax worker_id to nullable
+- **logging**: bolder palette + FORCE_COLOR in docker compose
+- **logging**: colorize console logs via ColorFormatter
+
+### Fix
+
+- **tp**: insert Megatron g operator at col-parallel inputs
+
 ## v0.2.0 (2026-04-19)
 
 ### Feat

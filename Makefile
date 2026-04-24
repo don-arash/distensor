@@ -141,7 +141,16 @@ proto:
 	uv run python scripts/gen_proto.py
 
 test:
-	uv run python -m pytest tests/ -v --tb=short
+	uv run python -m pytest tests/ --ignore=tests/integration -v --tb=short
+
+test-numerical:
+	uv run python -m pytest tests/numerical/ -v --tb=short
+
+# Integration suite — runs the real-gRPC parity scenarios inside the
+# sandbox. Requires a running sandbox (see sandbox-up). Excluded from
+# `make test` so the default pytest invocation stays Docker-free.
+test-integration:
+	uv run python -m pytest tests/integration/ -v --tb=short
 
 lint:
 	uv run ruff check distensor tests sandbox

@@ -384,12 +384,26 @@ class SandboxOrchestrator:
             tensor_parallel_spec=tp_spec,
         )
 
-        # 5. Create optimizer
+        # 5. Create optimizer. DistributedOptimizer requires a dp_context
+        # when data_parallel > 1 (driver-side fail-fast invariant); the
+        # actual DP AllReduce runs on workers via DPSyncExecutor, so the
+        # driver-side context is a topology stub over DP ranks.
         base_optimizer = torch.optim.AdamW(dist_model.parameters(), lr=learning_rate)
+        from distensor.primitives import CollectiveContext, Participant
+
+        dp_degree = parallel_config.data_parallel
+        dp_context = (
+            CollectiveContext(
+                participants=[Participant(worker_id=f"dp_{r}", rank=r) for r in range(dp_degree)]
+            )
+            if dp_degree > 1
+            else None
+        )
         optimizer = DistributedOptimizer(
             base_optimizer=base_optimizer,
             model=dist_model,
             grad_clip=1.0,
+            dp_context=dp_context,
         )
 
         # 6. Create data loader with synthetic source

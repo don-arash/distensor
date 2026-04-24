@@ -35,7 +35,7 @@ import torch.fx as fx
 import torch.nn as nn
 
 from distensor.core.exceptions import ConfigurationError
-from distensor.graph.tp_ops import tp_allgather, tp_allreduce
+from distensor.graph.tp_ops import tp_allgather, tp_allreduce, tp_grad_allreduce
 from distensor.nn.sharding.apply import shard_tensor_for_tp_rank
 from distensor.nn.sharding.spec import Replicate, Shard
 
@@ -100,11 +100,29 @@ def apply_tp_sharding(
             _shard_module_inplace(mod, shard.dim, tp_rank, tp_degree, target=str(node.target))
             sharded_modules.add(id(mod))
 
+        # Post-op marker: AllReduce (row-parallel) or AllGather (col-parallel).
         marker = tp_allreduce if shard.dim == 1 else tp_allgather
         with gm.graph.inserting_after(node):
             sync_node = gm.graph.call_function(marker, args=(node,))
         node.replace_all_uses_with(sync_node)
         sync_node.args = (node,)
+
+        # Pre-op marker for column-parallel layers: identity forward,
+        # AllReduce-SUM backward. This is the Megatron-LM ``g`` operator.
+        # Each rank's backward through a col-parallel layer produces a
+        # *partial* gradient w.r.t. its (full, replicated) input; summing
+        # those partials across the TP group before the upstream
+        # allgather's split-backward is what keeps chained col-parallel
+        # and any Replicate() upstream params numerically identical to
+        # the single-device reference. Row-parallel layers don't need
+        # this — their input is already sharded so the backward is
+        # rank-local and correct without summing.
+        if shard.dim == 0:
+            (layer_input,) = node.args
+            with gm.graph.inserting_before(node):
+                g_node = gm.graph.call_function(tp_grad_allreduce, args=(layer_input,))
+            # Swap only the layer's own input reference to the new g_node.
+            node.args = (g_node,)
 
     gm.graph.lint()
     gm.recompile()
