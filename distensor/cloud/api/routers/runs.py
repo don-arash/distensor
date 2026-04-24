@@ -89,7 +89,15 @@ async def update_progress(
             detail="Run not found",
         )
 
-    run_svc.update_progress(run_id, body.step, body.checkpoint_uri)
+    run_svc.update_progress(
+        run_id,
+        body.step,
+        body.checkpoint_uri,
+        loss=body.loss,
+        grad_norm=body.grad_norm,
+        flops=body.flops,
+        worker_id=body.worker_id,
+    )
 
     # Get updated run
     run_info = run_svc.get_run(run_id, auth.user_id)

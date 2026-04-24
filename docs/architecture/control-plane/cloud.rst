@@ -67,6 +67,36 @@ Data Flow
        style Storage fill:#fff3e0
        style Clients fill:#e3f2fd
 
+Training progress reporting
+---------------------------
+
+The trainer process reports per-step progress to the cloud API by PATCHing
+the run progress endpoint (listed under the trainer endpoints in
+:ref:`cloud-representative-endpoints`) on each ``on_step_end`` callback.
+The endpoint advances the run's ``current_step``, appends a
+``STEP_COMPLETED`` row to ``ledger_events`` (with ``loss`` and
+``grad_norm`` in ``metadata`` and ``flops`` in its own column), and
+publishes the same fields on the ``run_events:{run_id}`` Redis channel
+that the run detail WebSocket consumes.
+
+This path is driver-mediated: the hub is not involved. See
+:doc:`../decisions/0009-trainer-to-cloud-progress-http` for rationale.
+
+Enable the reporter on the trainer side with
+:class:`distensor.training.CloudProgressCallback`:
+
+.. code-block:: python
+
+   import os
+   import distensor as ds
+   from distensor.training import Trainer, CloudProgressCallback
+
+   ds.init(mode="cloud", api_key=os.environ["DISTENSOR_API_KEY"])
+   trainer = Trainer(...)
+   trainer.register_callback(
+       CloudProgressCallback(run_id=run.id, flops_per_step=...),
+   )
+
 Separation Benefits
 -------------------
 
@@ -122,6 +152,8 @@ Routers are mounted by ``distensor.cloud.api.main.create_app`` and live in
 - ``install`` (``/install``) - Rendered installer script and PEP 503 package
   index for the provider node app.
 - WebSocket router (``/ws``) - Live updates for dashboards.
+
+.. _cloud-representative-endpoints:
 
 Representative endpoints
 ^^^^^^^^^^^^^^^^^^^^^^^^

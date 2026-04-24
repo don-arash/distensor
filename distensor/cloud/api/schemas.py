@@ -89,6 +89,10 @@ class RunProgressUpdate(BaseModel):
 
     step: int = Field(ge=0)
     checkpoint_uri: str | None = None
+    loss: float | None = None
+    grad_norm: float | None = Field(default=None, ge=0.0)
+    flops: int | None = Field(default=None, ge=0)
+    worker_id: str | None = None
 
 
 class RunStatusUpdate(BaseModel):
