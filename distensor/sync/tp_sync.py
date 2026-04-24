@@ -90,6 +90,48 @@ class _TPGradAllReduceFn(torch.autograd.Function):
         return summed, None, None
 
 
+class _TPAllReduceFn(torch.autograd.Function):
+    """Megatron-LM ``g`` operator: AllReduce-SUM forward, identity backward.
+
+    Wraps the row-parallel post-op AllReduce so the autograd engine can
+    propagate through it. Without this Function,
+    :meth:`TPSyncExecutor._distributed_allreduce` reconstructs its output
+    from deserialized P2P bytes (``torch.cat`` of ``torch.load`` results) —
+    no ``grad_fn``, and every upstream parameter receives zero gradient.
+    The in-process lockstep simulator escapes the bug by building AllReduce
+    from plain torch ops on shared rank tensors, so pre-existing in-process
+    tests never caught it.
+
+    Backward is identity because the row-parallel forward is
+    ``y = sum_r y_r`` and the adjoint of the sum is the constant ``I`` for
+    each summand. Downstream sees the same ``y`` on every rank, so
+    ``grad_output = dL/dy`` is already identical across ranks — no
+    cross-rank sync is needed to deliver the correct local
+    ``grad_output`` into each rank's row-parallel ``Linear.backward``.
+
+    Applied unconditionally by
+    :func:`distensor.graph.tp_ops._make_allreduce_handler`. On the lockstep
+    path the forward still delegates to ``executor.allreduce`` (unchanged
+    behavior) and the backward's ``grad_output`` passthrough is sound
+    because lockstep's shared-cat autograd already accumulates the
+    upstream grads correctly; the only observable change is one extra
+    identity node in the autograd graph.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,  # noqa: ARG004
+        x: torch.Tensor,
+        executor: TPSyncExecutor,
+        sync_id: str,
+    ) -> torch.Tensor:
+        return executor.allreduce(x.contiguous(), sync_id=sync_id)
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):  # noqa: ARG004
+        return grad_output, None, None
+
+
 @dataclass(frozen=True)
 class TPSyncPoint:
     """A synchronization point for tensor parallelism.

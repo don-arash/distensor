@@ -28,10 +28,15 @@ if TYPE_CHECKING:
 
 
 def tp_allreduce(tensor: torch.Tensor) -> torch.Tensor:
-    """TP AllReduce marker.
+    """TP AllReduce marker (Megatron-LM ``g`` operator site).
 
     No-op on the trainer side. Replaced at runtime by ``wire_tp_executor``
-    with a closure that calls ``TPSyncExecutor.allreduce``.
+    with a closure that calls ``_TPAllReduceFn``, a custom autograd
+    Function whose forward invokes ``TPSyncExecutor.allreduce`` and whose
+    backward is identity — correct because the row-parallel output is
+    identical on every rank after AllReduce, so every rank's downstream
+    ``grad_output`` is already the full ``dL/dy`` and no cross-rank sync
+    is needed in backward.
     """
     return tensor
 
@@ -114,8 +119,10 @@ def wire_tp_executor(
 
 
 def _make_allreduce_handler(executor: TPSyncExecutor, sync_id: str):
+    from distensor.sync.tp_sync import _TPAllReduceFn
+
     def handler(t: torch.Tensor) -> torch.Tensor:
-        return executor.allreduce(t, sync_id=sync_id)
+        return _TPAllReduceFn.apply(t, executor, sync_id)
 
     handler.__name__ = f"tp_allreduce_{sync_id}"
     return handler
