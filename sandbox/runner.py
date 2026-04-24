@@ -81,6 +81,9 @@ Examples:
             "zero3_dp",
             "planner_auto",
             "grad_correctness",
+            "grad_correctness_3d",
+            "grad_correctness_multistep",
+            "grad_correctness_gradaccum",
         ],
         help="Training scenario to run",
     )
@@ -103,6 +106,12 @@ Examples:
             planner_auto.run(args.hub, args.checkpoint_dir)
         elif args.scenario == "grad_correctness":
             grad_correctness.run(args.hub, args.checkpoint_dir)
+        elif args.scenario == "grad_correctness_3d":
+            grad_correctness.run_3d(args.hub, args.checkpoint_dir)
+        elif args.scenario == "grad_correctness_multistep":
+            grad_correctness.run_multistep(args.hub, args.checkpoint_dir)
+        elif args.scenario == "grad_correctness_gradaccum":
+            grad_correctness.run_gradaccum(args.hub, args.checkpoint_dir)
 
         logger.info(f"Scenario {args.scenario} completed successfully")
         return 0

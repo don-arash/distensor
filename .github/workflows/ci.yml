@@ -101,6 +101,51 @@ jobs:
         run: cd ui && pnpm build
 
   # ============================================================================
+  # gRPC integration — runs the real sandbox (hub + 8 workers via
+  # docker-compose) and asserts parity between the distributed stack
+  # and a single-process torch reference over multiple scenarios
+  # (1D baseline, multi-step, grad-accum, full 3D). This is the gate
+  # the in-process numerical suite cannot provide: it proves the real
+  # gRPC control plane + P2P data plane path is numerically correct.
+  # ============================================================================
+  integration:
+    name: gRPC Integration (Sandbox)
+    runs-on: ubuntu-latest
+    # Matches `test` triggers — runs on PRs + pushes to develop/main + tags.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      - name: Generate protos
+        run: make proto
+
+      - name: Bring up sandbox (hub + 8 workers via docker-compose)
+        run: make sandbox-up
+
+      - name: Run integration suite (make test-integration)
+        run: make test-integration
+
+      - name: Dump sandbox logs on failure
+        if: failure()
+        run: |
+          docker compose -p distensor -f sandbox/docker-compose.yml logs --tail=200 coordinator
+          docker compose -p distensor -f sandbox/docker-compose.yml logs --tail=200 runner
+
+      - name: Tear down sandbox
+        if: always()
+        run: make sandbox-down
+
+  # ============================================================================
   # Build Python Package
   # ============================================================================
   build:
@@ -167,7 +212,7 @@ jobs:
   # ============================================================================
   publish:
     name: Publish ${{ matrix.package.name }}
-    needs: [checks, test, ui, build, verify-tag]
+    needs: [checks, test, integration, ui, build, verify-tag]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     environment: pypi

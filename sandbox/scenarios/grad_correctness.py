@@ -99,6 +99,12 @@ class GradCorrectnessConfig:
         dtype: Model parameter dtype. The source ``ToyTransformer`` is
             cast to this dtype before both paths start, so the reference
             and distributed runs operate at the same precision.
+        steps: Number of optimizer steps to take. Multi-step catches
+            per-step numerical drift that a 1-step run cannot see
+            (Adam moment staleness, AllReduce reordering compounding).
+        grad_accum_steps: Number of micro-batches per optimizer step.
+            Exercises the grad-accumulation path on both sides; the
+            reference mirrors the distributed accumulation exactly.
         atol: Absolute tolerance override. If ``None``, resolves from
             :data:`_DTYPE_TOLERANCES` using ``dtype``.
         rtol: Relative tolerance override. Same default as ``atol``.
@@ -107,6 +113,8 @@ class GradCorrectnessConfig:
     parallel: ParallelConfig
     optimizer_kind: str = "sgd"
     dtype: torch.dtype = torch.float32
+    steps: int = 1
+    grad_accum_steps: int = 1
     atol: float | None = None
     rtol: float | None = None
 
@@ -187,6 +195,76 @@ def run(hub_endpoint: str, checkpoint_dir: str) -> None:
     )
 
 
+def run_3d(hub_endpoint: str, checkpoint_dir: str) -> None:
+    """DP=2 x TP=2 x PP=2, SGD, fp32, 1 step — proves the full wire path.
+
+    The in-process numerical harness (tests/numerical/) already covers
+    the math for all three axes combined; this scenario proves the real
+    gRPC control plane + P2P data plane agree with the reference under
+    the full topology. Kept to SGD + fp32 + 1 step so divergences point
+    at collective wiring bugs, not optimizer or dtype noise.
+    """
+    logger.info("=== Gradient Correctness Scenario (3D) ===")
+    run_config(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=checkpoint_dir,
+        config=GradCorrectnessConfig(
+            parallel=ParallelConfig(
+                data_parallel=2, tensor_parallel=2, pipeline_parallel=2
+            ),
+            optimizer_kind="sgd",
+            dtype=torch.float32,
+        ),
+    )
+
+
+def run_multistep(hub_endpoint: str, checkpoint_dir: str) -> None:
+    """DP=2, Adam, fp32, 3 steps — catches per-step numerical drift.
+
+    Single-step scenarios cannot see Adam's moment staleness or drift
+    from AllReduce reduction-order noise compounding across steps.
+    Three steps is the smallest N where drift becomes observable if
+    present; Adam amplifies any per-step divergence the fastest.
+    """
+    logger.info("=== Gradient Correctness Scenario (multi-step) ===")
+    run_config(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=checkpoint_dir,
+        config=GradCorrectnessConfig(
+            parallel=ParallelConfig(
+                data_parallel=2, tensor_parallel=1, pipeline_parallel=1
+            ),
+            optimizer_kind="adam",
+            dtype=torch.float32,
+            steps=3,
+        ),
+    )
+
+
+def run_gradaccum(hub_endpoint: str, checkpoint_dir: str) -> None:
+    """DP=2, Adam, fp32, 1 step x 4 micro-batches — grad accumulation parity.
+
+    Validates that accumulating K backwards before one step is
+    numerically equivalent between the real Trainer's
+    ``gradient_accumulation_steps=K`` loop and a reference that
+    backwards K times then steps. Uses Adam so any bucket-level or
+    scaling bug shows up in the moments.
+    """
+    logger.info("=== Gradient Correctness Scenario (grad-accum) ===")
+    run_config(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=checkpoint_dir,
+        config=GradCorrectnessConfig(
+            parallel=ParallelConfig(
+                data_parallel=2, tensor_parallel=1, pipeline_parallel=1
+            ),
+            optimizer_kind="adam",
+            dtype=torch.float32,
+            grad_accum_steps=4,
+        ),
+    )
+
+
 def _probe_dtype_supported(dtype_name: str) -> bool:
     """Return True if ``torch.nn.Linear`` forward works for this dtype.
 
@@ -249,16 +327,24 @@ def run_config(
             f"grad_correctness: global batch {_GLOBAL_BATCH} is not "
             f"divisible into dp_degree={config.parallel.data_parallel}."
         )
+    if config.steps < 1 or config.grad_accum_steps < 1:
+        raise ConfigurationError(
+            f"grad_correctness: steps={config.steps}, grad_accum_steps="
+            f"{config.grad_accum_steps} must both be >= 1."
+        )
 
     atol, rtol = _resolve_tolerances(config.dtype, config.atol, config.rtol)
 
     logger.info(
-        "Config: DP=%d TP=%d PP=%d optimizer=%s dtype=%s atol=%.1e rtol=%.1e",
+        "Config: DP=%d TP=%d PP=%d optimizer=%s dtype=%s steps=%d "
+        "grad_accum=%d atol=%.1e rtol=%.1e",
         config.parallel.data_parallel,
         config.parallel.tensor_parallel,
         config.parallel.pipeline_parallel,
         config.optimizer_kind,
         config.dtype,
+        config.steps,
+        config.grad_accum_steps,
         atol,
         rtol,
     )
@@ -277,23 +363,33 @@ def run_config(
     ).to(dtype=config.dtype)
     init_state = {k: v.detach().clone() for k, v in source_model.state_dict().items()}
 
-    batch_inputs, batch_labels = _draw_fixed_batch()
+    total_micro_batches = config.steps * config.grad_accum_steps
+    batch_inputs, batch_labels = _draw_fixed_batches(total_micro_batches)
     logger.info(
-        "Reference inputs shape=%s labels shape=%s model_dtype=%s",
+        "Reference batches: %d micro-batches (steps=%d x accum=%d) shape=%s dtype=%s",
+        total_micro_batches,
+        config.steps,
+        config.grad_accum_steps,
         tuple(batch_inputs.shape),
-        tuple(batch_labels.shape),
         next(source_model.parameters()).dtype,
     )
 
-    # ---- 2. Reference torch training step --------------------------------
-    ref_state = _run_reference_step(
+    # ---- 2. Reference torch training loop --------------------------------
+    ref_state = _run_reference_steps(
         init_state=init_state,
-        inputs=batch_inputs,
-        labels=batch_labels,
+        all_inputs=batch_inputs,
+        all_labels=batch_labels,
         optimizer_kind=config.optimizer_kind,
         dtype=config.dtype,
+        steps=config.steps,
+        grad_accum_steps=config.grad_accum_steps,
     )
-    logger.info("Reference step complete: %d params captured", len(ref_state))
+    logger.info(
+        "Reference run complete (%d steps x %d accum): %d params captured",
+        config.steps,
+        config.grad_accum_steps,
+        len(ref_state),
+    )
 
     # ---- 3. Distributed training step via the real stack -----------------
     # Trainer.run() tears down workers (and clears _client_managers) in its
@@ -315,8 +411,12 @@ def run_config(
         parallel=config.parallel,
         optimizer_kind=config.optimizer_kind,
         callbacks=[capture],
+        grad_accum_steps=config.grad_accum_steps,
     )
-    loader = _build_single_batch_loader(dp_degree=config.parallel.data_parallel)
+    loader = _build_multi_batch_loader(
+        dp_degree=config.parallel.data_parallel,
+        total_micro_batches=total_micro_batches,
+    )
     dist_trainer.run(loader, epochs=1)
     logger.info("Distributed step complete")
 
@@ -348,25 +448,29 @@ def run_config(
 # ---------------------------------------------------------------------------
 
 
-def _run_reference_step(
+def _run_reference_steps(
     *,
     init_state: dict[str, torch.Tensor],
-    inputs: torch.Tensor,
-    labels: torch.Tensor,
+    all_inputs: torch.Tensor,
+    all_labels: torch.Tensor,
     optimizer_kind: str,
     dtype: torch.dtype,
+    steps: int,
+    grad_accum_steps: int,
 ) -> dict[str, torch.Tensor]:
-    """Run one torch-only training step on a deep copy of the source model.
+    """Run ``steps`` optimizer steps with ``grad_accum_steps`` micro-batches each.
 
-    The reference model is constructed then cast to ``dtype`` before the
-    init snapshot is loaded, so the distributed path (which round-trips
-    through FX serde + :func:`distensor.nn.module_registry.reconstruct_layer`
-    with dtype preservation) and the reference path operate on
-    bit-identical starting weights in the same precision.
+    ``all_inputs`` / ``all_labels`` have shape ``(steps * grad_accum_steps,
+    _GLOBAL_BATCH, _SEQ_LEN)`` and are split 1-to-1 with the distributed
+    path's data loader so each micro-batch on the distributed side has
+    the exact same samples the reference consumes in the same order.
 
-    ``cross_entropy`` on bf16/fp16 logits runs at the model dtype;
-    PyTorch handles the internal upcast to fp32 for the reduction so
-    the scalar loss tensor is dtype-consistent with the grads.
+    For ``grad_accum_steps=K``: backward K times (accumulating grads),
+    then one ``optimizer.step()``. This mirrors Trainer's
+    ``gradient_accumulation_steps=K`` semantics — trainer calls
+    ``optimizer.step()`` every K micro-batches. The reference does not
+    scale its per-microbatch loss by 1/K because the distributed side
+    doesn't either (both sums the K CE-mean losses' gradients).
     """
     torch.manual_seed(_SEED)
     model = ToyTransformer(
@@ -374,22 +478,26 @@ def _run_reference_step(
         hidden_size=_HIDDEN_SIZE,
         num_layers=_NUM_LAYERS,
     ).to(dtype=dtype)
-    # Parity anchor: reload the exact init snapshot so any RNG drift
-    # between the two constructions cannot poison the comparison.
     model.load_state_dict(init_state)
     model.train()
 
     optimizer = _make_reference_optimizer(model, optimizer_kind)
-    optimizer.zero_grad()
 
-    logits = model(inputs)
-    loss = F.cross_entropy(
-        logits.reshape(-1, _VOCAB_SIZE),
-        labels.reshape(-1),
-        reduction="mean",
-    )
-    loss.backward()
-    optimizer.step()
+    mb = 0
+    for _ in range(steps):
+        optimizer.zero_grad()
+        for _ in range(grad_accum_steps):
+            inputs = all_inputs[mb]
+            labels = all_labels[mb]
+            logits = model(inputs)
+            loss = F.cross_entropy(
+                logits.reshape(-1, _VOCAB_SIZE),
+                labels.reshape(-1),
+                reduction="mean",
+            )
+            loss.backward()
+            mb += 1
+        optimizer.step()
 
     return {name: p.detach().clone() for name, p in model.state_dict().items()}
 
@@ -471,6 +579,7 @@ def _build_distributed_trainer(
     parallel: ParallelConfig,
     optimizer_kind: str,
     callbacks: list[TrainingCallback] | None = None,
+    grad_accum_steps: int = 1,
 ) -> Trainer:
     """Build a real Trainer around the seeded source model.
 
@@ -489,17 +598,34 @@ def _build_distributed_trainer(
         ),
     )
     base_optimizer = _make_distributed_base_optimizer(dist_model, optimizer_kind)
+    # DistributedOptimizer requires dp_context when dp>1 (driver-side
+    # invariant from commit 0056161). Worker-side DP sync happens in
+    # DPSyncExecutor; this is a topology stub so the driver optimizer
+    # is constructable.
+    from distensor.primitives import CollectiveContext, Participant
+
+    dp_degree = parallel.data_parallel
+    dp_context = (
+        CollectiveContext(
+            participants=[
+                Participant(worker_id=f"dp_{r}", rank=r) for r in range(dp_degree)
+            ]
+        )
+        if dp_degree > 1
+        else None
+    )
     optimizer = DistributedOptimizer(
         base_optimizer=base_optimizer,
         model=dist_model,
         grad_clip=0.0,  # disable clipping so the comparison is apples-to-apples
+        dp_context=dp_context,
     )
     return Trainer(
         model=dist_model,
         optimizer=optimizer,
         hub_endpoint=hub_endpoint,
         micro_batch_size=_GLOBAL_BATCH // parallel.data_parallel,
-        gradient_accumulation_steps=1,
+        gradient_accumulation_steps=grad_accum_steps,
         callbacks=callbacks,
     )
 
@@ -543,10 +669,17 @@ def _make_distributed_base_optimizer(
     raise ConfigurationError(f"grad_correctness: unsupported optimizer_kind {optimizer_kind!r}")
 
 
-def _build_single_batch_loader(*, dp_degree: int) -> DataLoader:
-    """Data loader that yields exactly one global batch — enough for 1 step."""
+def _build_multi_batch_loader(
+    *, dp_degree: int, total_micro_batches: int
+) -> DataLoader:
+    """Data loader yielding ``total_micro_batches`` distinct global batches.
+
+    Used for multi-step and gradient-accumulation runs. Seeded identically
+    to the reference path's ``_draw_fixed_batches`` so the same samples
+    land in the same order on both sides.
+    """
     source = SyntheticSource(
-        total_samples=_GLOBAL_BATCH,
+        total_samples=total_micro_batches * _GLOBAL_BATCH,
         seq_len=_SEQ_LEN,
         vocab_size=_VOCAB_SIZE,
         seed=_SEED,
@@ -562,14 +695,17 @@ def _build_single_batch_loader(*, dp_degree: int) -> DataLoader:
     )
 
 
-def _draw_fixed_batch() -> tuple[torch.Tensor, torch.Tensor]:
-    """Drain the same SyntheticSource the distributed path uses, as one batch.
+def _draw_fixed_batches(
+    total_micro_batches: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Drain the same SyntheticSource the distributed path consumes.
 
-    Keeps the reference and distributed paths on *exactly* the same samples,
-    in the same order, independent of batching logic.
+    Returns tensors shaped ``(total_micro_batches, _GLOBAL_BATCH, _SEQ_LEN)``
+    so the reference path can replay the exact micro-batch sequence the
+    distributed path will see — independent of batching logic.
     """
     source = SyntheticSource(
-        total_samples=_GLOBAL_BATCH,
+        total_samples=total_micro_batches * _GLOBAL_BATCH,
         seq_len=_SEQ_LEN,
         vocab_size=_VOCAB_SIZE,
         seed=_SEED,
@@ -577,6 +713,9 @@ def _draw_fixed_batch() -> tuple[torch.Tensor, torch.Tensor]:
     samples = list(source)
     inputs = torch.stack([s["input_ids"] for s in samples])
     labels = torch.stack([s["labels"] for s in samples])
+    # Group into (num_micro_batches, _GLOBAL_BATCH, _SEQ_LEN).
+    inputs = inputs.reshape(total_micro_batches, _GLOBAL_BATCH, _SEQ_LEN)
+    labels = labels.reshape(total_micro_batches, _GLOBAL_BATCH, _SEQ_LEN)
     return inputs, labels
 
 
