@@ -239,6 +239,7 @@ class UsageSummaryResponse(BaseModel):
     total_bytes_transferred: int
     worker_count: int
     event_count: int
+    total_flops: int = 0
 
 
 class ProviderUsageResponse(BaseModel):
@@ -250,6 +251,7 @@ class ProviderUsageResponse(BaseModel):
     total_bytes_transferred: int
     run_count: int
     worker_count: int
+    total_flops: int = 0
 
 
 # ============================================================================
