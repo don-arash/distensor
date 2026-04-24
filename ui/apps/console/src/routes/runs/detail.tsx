@@ -13,11 +13,12 @@ import {
 import {
   runs as runsApi,
   allocations as allocationsApi,
+  usage as usageApi,
   ReconnectingSocket,
   type WsMessage,
 } from "@distensor/api-client";
 
-import { formatDate } from "../../lib/format";
+import { formatDate, formatFlops } from "../../lib/format";
 import { ProgressBar } from "../../components/ProgressBar";
 
 interface ProgressPoint {
@@ -38,6 +39,13 @@ export default function RunDetailRoute() {
     queryKey: ["allocations", runId],
     queryFn: () => allocationsApi.listForRun(runId),
     enabled: !!runId,
+  });
+
+  const usageQ = useQuery({
+    queryKey: ["usage", "run", runId],
+    queryFn: () => usageApi.forRun(runId),
+    enabled: !!runId,
+    refetchInterval: 5000,
   });
 
   const [points, setPoints] = useState<ProgressPoint[]>([]);
@@ -113,6 +121,12 @@ export default function RunDetailRoute() {
           <div className="value">{(r.progress * 100).toFixed(1)}%</div>
           <div className="sub" style={{ marginTop: 6 }}>
             <ProgressBar value={r.progress} status={r.status} />
+          </div>
+        </div>
+        <div className="card metric">
+          <div className="label">Compute consumed</div>
+          <div className="value">
+            {usageQ.data ? formatFlops(usageQ.data.total_flops) : "—"}
           </div>
         </div>
         <div className="card metric">
