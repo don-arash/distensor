@@ -23,3 +23,16 @@ export function formatDate(epochSeconds: number | null): string {
 export function formatPercent(fraction: number): string {
   return `${(fraction * 100).toFixed(1)}%`;
 }
+
+export function formatFlops(flops: number | null | undefined): string {
+  if (!flops || flops <= 0) return "0 FLOPs";
+  const units = ["FLOPs", "kFLOPs", "MFLOPs", "GFLOPs", "TFLOPs", "PFLOPs", "EFLOPs"];
+  let idx = 0;
+  let val = flops;
+  while (val >= 1000 && idx < units.length - 1) {
+    val /= 1000;
+    idx += 1;
+  }
+  const decimals = val >= 100 ? 0 : val >= 10 ? 1 : 2;
+  return `${val.toFixed(decimals)} ${units[idx]}`;
+}
