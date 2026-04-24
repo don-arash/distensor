@@ -60,10 +60,7 @@ class PPParityTest(absltest.TestCase):
         x = golden_input((2, 4, 16))
         ref_out = ref_model(x)
         ref_out.pow(2).sum().backward()
-        ref_grads = {
-            name: p.grad.detach().clone()
-            for name, p in ref_model.named_parameters()
-        }
+        ref_grads = {name: p.grad.detach().clone() for name, p in ref_model.named_parameters()}
         ref_out = ref_out.detach().clone()
 
         # Pipeline path — two stages, boundary detach + PPTransferBuffer.

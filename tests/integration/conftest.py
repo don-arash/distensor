@@ -63,8 +63,7 @@ def sandbox_up() -> Iterator[None]:
         pytest.skip("docker not available — skipping sandbox integration tests")
     if not _coordinator_running():
         pytest.skip(
-            "sandbox not running — start it with `make sandbox-up` before "
-            "`make test-integration`"
+            "sandbox not running — start it with `make sandbox-up` before `make test-integration`"
         )
     yield
 

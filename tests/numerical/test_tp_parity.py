@@ -105,8 +105,7 @@ class TPRowParallelTest(absltest.TestCase):
         in_shard = x.shape[-1] // tp_degree
         # Per-rank partial product over its input slice: (batch, 8).
         partials = [
-            x[..., r * in_shard : (r + 1) * in_shard] @ W_shards[r].T
-            for r in range(tp_degree)
+            x[..., r * in_shard : (r + 1) * in_shard] @ W_shards[r].T for r in range(tp_degree)
         ]
         # AllReduce(SUM) over partials recovers the full pre-bias activation.
         pre_bias = simulate_allreduce(partials, reduce_op=ReduceOp.SUM)

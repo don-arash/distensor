@@ -394,9 +394,7 @@ class SandboxOrchestrator:
         dp_degree = parallel_config.data_parallel
         dp_context = (
             CollectiveContext(
-                participants=[
-                    Participant(worker_id=f"dp_{r}", rank=r) for r in range(dp_degree)
-                ]
+                participants=[Participant(worker_id=f"dp_{r}", rank=r) for r in range(dp_degree)]
             )
             if dp_degree > 1
             else None

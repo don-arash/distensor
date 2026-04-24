@@ -30,9 +30,7 @@ _ADAM_BETAS = (0.9, 0.999)
 _ADAM_EPS = 1e-8
 
 
-def _make_optimizer(
-    kind: str, params: list[torch.nn.Parameter]
-) -> torch.optim.Optimizer:
+def _make_optimizer(kind: str, params: list[torch.nn.Parameter]) -> torch.optim.Optimizer:
     if kind == "sgd":
         return torch.optim.SGD(params, lr=_LR)
     if kind == "adam":
@@ -65,9 +63,7 @@ def _dp_step(
     # Every replica starts from the same deterministic init, so their
     # optimizer state and params line up 1:1 with the reference.
     replicas = [GoldenModels.mlp_16x6() for _ in range(dp_degree)]
-    optimizers = [
-        _make_optimizer(optimizer_kind, list(m.parameters())) for m in replicas
-    ]
+    optimizers = [_make_optimizer(optimizer_kind, list(m.parameters())) for m in replicas]
 
     # Split the global batch across replicas. Global batch size must divide
     # dp_degree; keep the harness in lockstep with the reference path.
@@ -128,9 +124,7 @@ class DPParityTest(parameterized.TestCase):
         global_batch = golden_input((8, 16))
         dp_degree = 4
         replicas = [GoldenModels.mlp_16x6() for _ in range(dp_degree)]
-        optimizers = [
-            torch.optim.SGD(list(m.parameters()), lr=_LR) for m in replicas
-        ]
+        optimizers = [torch.optim.SGD(list(m.parameters()), lr=_LR) for m in replicas]
         slices = torch.chunk(global_batch, dp_degree, dim=0)
         for m, opt, x in zip(replicas, optimizers, slices, strict=True):
             opt.zero_grad()

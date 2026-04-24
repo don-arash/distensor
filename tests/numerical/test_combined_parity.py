@@ -43,15 +43,15 @@ def _tp_mlp_forward(
     """Run fc1 column-parallel → GELU → fc2 row-parallel (AllReduce)."""
     tp_degree = len(fc1_W_shards)
     # fc1 column-parallel: output shards keep the partition.
-    h_shards = [
-        F.gelu(x @ fc1_W_shards[r].T + fc1_b_shards[r]) for r in range(tp_degree)
-    ]
+    h_shards = [F.gelu(x @ fc1_W_shards[r].T + fc1_b_shards[r]) for r in range(tp_degree)]
     # fc2 row-parallel: each rank consumes its matching input partition.
     partials = [h_shards[r] @ fc2_W_shards[r].T for r in range(tp_degree)]
     return simulate_allreduce(partials, reduce_op=ReduceOp.SUM) + fc2_b
 
 
-def _build_tp_mlp(seed: int, tp_degree: int) -> tuple[
+def _build_tp_mlp(
+    seed: int, tp_degree: int
+) -> tuple[
     list[torch.nn.Parameter],
     list[torch.nn.Parameter],
     list[torch.nn.Parameter],
@@ -61,22 +61,25 @@ def _build_tp_mlp(seed: int, tp_degree: int) -> tuple[
     m = GoldenModels.mlp_16x6(seed=seed)
     fc1_W_shards = [
         torch.nn.Parameter(
-            shard_tensor_for_tp_rank(m.fc1.weight.detach(), shard_dim=0, tp_rank=r, tp_degree=tp_degree)
-            .clone()
+            shard_tensor_for_tp_rank(
+                m.fc1.weight.detach(), shard_dim=0, tp_rank=r, tp_degree=tp_degree
+            ).clone()
         )
         for r in range(tp_degree)
     ]
     fc1_b_shards = [
         torch.nn.Parameter(
-            shard_tensor_for_tp_rank(m.fc1.bias.detach(), shard_dim=0, tp_rank=r, tp_degree=tp_degree)
-            .clone()
+            shard_tensor_for_tp_rank(
+                m.fc1.bias.detach(), shard_dim=0, tp_rank=r, tp_degree=tp_degree
+            ).clone()
         )
         for r in range(tp_degree)
     ]
     fc2_W_shards = [
         torch.nn.Parameter(
-            shard_tensor_for_tp_rank(m.fc2.weight.detach(), shard_dim=1, tp_rank=r, tp_degree=tp_degree)
-            .clone()
+            shard_tensor_for_tp_rank(
+                m.fc2.weight.detach(), shard_dim=1, tp_rank=r, tp_degree=tp_degree
+            ).clone()
         )
         for r in range(tp_degree)
     ]
@@ -151,8 +154,7 @@ class DPPPParityTest(absltest.TestCase):
         # Pipeline-with-DP path: each DP replica runs the full 2-stage pipeline
         # on its batch slice.
         replicas = [
-            GoldenModels.tiny_transformer(dim=16, layers=2, heads=2)
-            for _ in range(dp_degree)
+            GoldenModels.tiny_transformer(dim=16, layers=2, heads=2) for _ in range(dp_degree)
         ]
         slices = torch.chunk(global_batch, dp_degree, dim=0)
 
@@ -206,9 +208,7 @@ class FullThreeDParityTest(absltest.TestCase):
             buf = PPTransferBuffer(capacity=2)
 
             # --- Stage 0: TP-sharded fc1 + GELU, concat outputs via AllGather.
-            fc1_shards = [
-                F.gelu(x @ fc1_W_s[r].T + fc1_b_s[r]) for r in range(tp_degree)
-            ]
+            fc1_shards = [F.gelu(x @ fc1_W_s[r].T + fc1_b_s[r]) for r in range(tp_degree)]
             act0 = simulate_allgather(fc1_shards, gather_dim=-1)
             buf.store_activation(0, act0)
 

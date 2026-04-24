@@ -209,9 +209,7 @@ def run_3d(hub_endpoint: str, checkpoint_dir: str) -> None:
         hub_endpoint=hub_endpoint,
         checkpoint_dir=checkpoint_dir,
         config=GradCorrectnessConfig(
-            parallel=ParallelConfig(
-                data_parallel=2, tensor_parallel=2, pipeline_parallel=2
-            ),
+            parallel=ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2),
             optimizer_kind="sgd",
             dtype=torch.float32,
         ),
@@ -231,9 +229,7 @@ def run_multistep(hub_endpoint: str, checkpoint_dir: str) -> None:
         hub_endpoint=hub_endpoint,
         checkpoint_dir=checkpoint_dir,
         config=GradCorrectnessConfig(
-            parallel=ParallelConfig(
-                data_parallel=2, tensor_parallel=1, pipeline_parallel=1
-            ),
+            parallel=ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1),
             optimizer_kind="adam",
             dtype=torch.float32,
             steps=3,
@@ -255,9 +251,7 @@ def run_gradaccum(hub_endpoint: str, checkpoint_dir: str) -> None:
         hub_endpoint=hub_endpoint,
         checkpoint_dir=checkpoint_dir,
         config=GradCorrectnessConfig(
-            parallel=ParallelConfig(
-                data_parallel=2, tensor_parallel=1, pipeline_parallel=1
-            ),
+            parallel=ParallelConfig(data_parallel=2, tensor_parallel=1, pipeline_parallel=1),
             optimizer_kind="adam",
             dtype=torch.float32,
             grad_accum_steps=4,
@@ -607,9 +601,7 @@ def _build_distributed_trainer(
     dp_degree = parallel.data_parallel
     dp_context = (
         CollectiveContext(
-            participants=[
-                Participant(worker_id=f"dp_{r}", rank=r) for r in range(dp_degree)
-            ]
+            participants=[Participant(worker_id=f"dp_{r}", rank=r) for r in range(dp_degree)]
         )
         if dp_degree > 1
         else None
@@ -669,9 +661,7 @@ def _make_distributed_base_optimizer(
     raise ConfigurationError(f"grad_correctness: unsupported optimizer_kind {optimizer_kind!r}")
 
 
-def _build_multi_batch_loader(
-    *, dp_degree: int, total_micro_batches: int
-) -> DataLoader:
+def _build_multi_batch_loader(*, dp_degree: int, total_micro_batches: int) -> DataLoader:
     """Data loader yielding ``total_micro_batches`` distinct global batches.
 
     Used for multi-step and gradient-accumulation runs. Seeded identically

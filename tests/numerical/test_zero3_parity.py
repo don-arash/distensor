@@ -36,7 +36,9 @@ _ADAM_BETAS = (0.9, 0.999)
 _ADAM_EPS = 1e-8
 
 
-def _flatten_params(model: torch.nn.Module) -> tuple[torch.Tensor, list[tuple[str, tuple[int, ...], int, int]]]:
+def _flatten_params(
+    model: torch.nn.Module,
+) -> tuple[torch.Tensor, list[tuple[str, tuple[int, ...], int, int]]]:
     """Flatten all params in stable (sorted name) order.
 
     Returns:
@@ -86,9 +88,7 @@ class Zero3ParityTest(absltest.TestCase):
 
         # --- Reference: single-device Adam step on the full batch.
         ref_model = GoldenModels.mlp_16x6()
-        ref_opt = torch.optim.Adam(
-            ref_model.parameters(), lr=_LR, betas=_ADAM_BETAS, eps=_ADAM_EPS
-        )
+        ref_opt = torch.optim.Adam(ref_model.parameters(), lr=_LR, betas=_ADAM_BETAS, eps=_ADAM_EPS)
         ref_opt.zero_grad()
         ref_model(global_batch).pow(2).sum().backward()
         ref_opt.step()
@@ -103,15 +103,13 @@ class Zero3ParityTest(absltest.TestCase):
         shard_size = full_size // dp_degree
         # Rank r owns flat[r*shard_size : (r+1)*shard_size].
         local_shards = [
-            flat0_padded[r * shard_size : (r + 1) * shard_size].clone()
-            for r in range(dp_degree)
+            flat0_padded[r * shard_size : (r + 1) * shard_size].clone() for r in range(dp_degree)
         ]
 
         # Each rank runs its own local optimizer on its shard.
         shard_params = [torch.nn.Parameter(s) for s in local_shards]
         shard_opts = [
-            torch.optim.Adam([p], lr=_LR, betas=_ADAM_BETAS, eps=_ADAM_EPS)
-            for p in shard_params
+            torch.optim.Adam([p], lr=_LR, betas=_ADAM_BETAS, eps=_ADAM_EPS) for p in shard_params
         ]
 
         # 2. Pre-forward AllGather: reconstruct full flat buffer on every rank.

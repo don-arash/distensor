@@ -150,9 +150,7 @@ def _init_deterministic(module: nn.Module, seed: int = 42) -> nn.Module:
     gen.manual_seed(seed)
     for _, param in module.named_parameters():
         with torch.no_grad():
-            param.data = torch.randn(
-                param.shape, generator=gen, dtype=param.dtype
-            ) * 0.02
+            param.data = torch.randn(param.shape, generator=gen, dtype=param.dtype) * 0.02
     return module
 
 
@@ -190,7 +188,7 @@ class _TinyTransformerBlock(nn.Module):
         q = self.q_proj(h).reshape(b, s, self.heads, self.head_dim).transpose(1, 2)
         k = self.k_proj(h).reshape(b, s, self.heads, self.head_dim).transpose(1, 2)
         v = self.v_proj(h).reshape(b, s, self.heads, self.head_dim).transpose(1, 2)
-        attn = torch.matmul(q, k.transpose(-2, -1)) / (self.head_dim ** 0.5)
+        attn = torch.matmul(q, k.transpose(-2, -1)) / (self.head_dim**0.5)
         attn = torch.softmax(attn, dim=-1)
         out = torch.matmul(attn, v).transpose(1, 2).reshape(b, s, d)
         x = x + self.o_proj(out)
@@ -203,9 +201,7 @@ class _TinyTransformer(nn.Module):
         super().__init__()
         if dim % heads != 0:
             raise ValueError(f"dim {dim} must be divisible by heads {heads}")
-        self.blocks = nn.ModuleList(
-            [_TinyTransformerBlock(dim, heads) for _ in range(layers)]
-        )
+        self.blocks = nn.ModuleList([_TinyTransformerBlock(dim, heads) for _ in range(layers)])
         self.norm = nn.RMSNorm(dim)
         self.head = nn.Linear(dim, dim, bias=False)
 
@@ -242,9 +238,7 @@ class _GoldenModels:
         seed: int = 42,
     ) -> _TinyTransformer:
         """Pre-norm transformer stack for PP and combined-parallelism tests."""
-        return _init_deterministic(
-            _TinyTransformer(dim=dim, layers=layers, heads=heads), seed=seed
-        )
+        return _init_deterministic(_TinyTransformer(dim=dim, layers=layers, heads=heads), seed=seed)
 
 
 GoldenModels = _GoldenModels()
@@ -258,9 +252,7 @@ GoldenModels = _GoldenModels()
 
 def _context(world_size: int) -> CollectiveContext:
     return CollectiveContext(
-        participants=[
-            Participant(worker_id=f"w{i}", rank=i) for i in range(world_size)
-        ],
+        participants=[Participant(worker_id=f"w{i}", rank=i) for i in range(world_size)],
     )
 
 
