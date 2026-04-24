@@ -89,12 +89,19 @@ Enable the reporter on the trainer side with
 
    import os
    import distensor as ds
-   from distensor.training import Trainer, CloudProgressCallback
+   from distensor.training import (
+       CloudProgressCallback,
+       Trainer,
+       flops_per_step,
+   )
 
    ds.init(mode="cloud", api_key=os.environ["DISTENSOR_API_KEY"])
-   trainer = Trainer(...)
+   trainer = Trainer(model=model, ...)
    trainer.register_callback(
-       CloudProgressCallback(run_id=run.id, flops_per_step=...),
+       CloudProgressCallback(
+           run_id=run.id,
+           flops_per_step=flops_per_step(model, batch_size=BATCH),
+       )
    )
 
 Separation Benefits
