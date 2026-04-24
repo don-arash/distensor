@@ -60,6 +60,7 @@ async def get_run_usage(
             total_bytes_transferred=0,
             worker_count=0,
             event_count=0,
+            total_flops=0,
         )
 
     return UsageSummaryResponse(
@@ -69,6 +70,7 @@ async def get_run_usage(
         total_bytes_transferred=summary.total_bytes_transferred,
         worker_count=summary.worker_count,
         event_count=summary.event_count,
+        total_flops=summary.total_flops,
     )
 
 
@@ -99,6 +101,7 @@ async def get_provider_usage(
             total_bytes_transferred=0,
             run_count=0,
             worker_count=0,
+            total_flops=0,
         )
 
     return ProviderUsageResponse(
@@ -108,6 +111,7 @@ async def get_provider_usage(
         total_bytes_transferred=usage.total_bytes_transferred,
         run_count=usage.run_count,
         worker_count=usage.worker_count,
+        total_flops=usage.total_flops,
     )
 
 
