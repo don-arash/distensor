@@ -43,6 +43,7 @@ from distensor.core.exceptions import ConfigurationError
 from distensor.data import DataLoader, SyntheticSource
 from distensor.nn import DistributedModel
 from distensor.optim import DistributedOptimizer
+from distensor.testing import TOLERANCES as _SHARED_TOLERANCES
 from distensor.training import Trainer
 from distensor.training.hooks import TrainingCallback
 from sandbox.models import ToyTransformer, build_stage_mapping, build_tp_spec
@@ -75,18 +76,12 @@ _ADAM_EPS = 1e-8
 # which run() reports results.
 _SUPPORTED_OPTIMIZERS: tuple[str, ...] = ("sgd", "adam", "adamw")
 
-# Dtype-aware tolerances applied when the config does not specify
-# explicit values. These absorb ring-AllReduce reduction-order noise
-# and Adam/AdamW's div+sqrt rounding at the given precision. fp32 has
-# been empirically validated at ~1e-9 (SGD) / ~1e-7 (Adam), so 1e-4
-# keeps plenty of headroom. bf16 has only ~3 decimal digits of mantissa
-# so 5e-2 is the appropriate floor.
-_DTYPE_TOLERANCES: dict[torch.dtype, tuple[float, float]] = {
-    torch.float64: (1e-7, 1e-7),
-    torch.float32: (1e-4, 1e-4),
-    torch.bfloat16: (5e-2, 5e-2),
-    torch.float16: (1e-3, 1e-3),
-}
+# Dtype-aware tolerances live in distensor.testing.numerical.TOLERANCES
+# so the sandbox scenario and the in-process tests/numerical/ suite
+# speak the same dialect. The shared table is calibrated to absorb
+# ring-AllReduce reduction-order noise and Adam/AdamW's div+sqrt
+# rounding at each precision.
+_DTYPE_TOLERANCES: dict[torch.dtype, tuple[float, float]] = _SHARED_TOLERANCES
 
 # Dtype names the scenario's run() sweep covers. Each must resolve via
 # ``getattr(torch, name)`` and must have an entry in _DTYPE_TOLERANCES.

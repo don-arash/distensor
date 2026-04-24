@@ -143,6 +143,9 @@ proto:
 test:
 	uv run python -m pytest tests/ -v --tb=short
 
+test-numerical:
+	uv run python -m pytest tests/numerical/ -v --tb=short
+
 lint:
 	uv run ruff check distensor tests sandbox
 
