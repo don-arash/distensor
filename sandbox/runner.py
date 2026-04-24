@@ -82,6 +82,8 @@ Examples:
             "planner_auto",
             "grad_correctness",
             "grad_correctness_3d",
+            "grad_correctness_tp",
+            "grad_correctness_pp",
             "grad_correctness_multistep",
             "grad_correctness_gradaccum",
         ],
@@ -108,6 +110,10 @@ Examples:
             grad_correctness.run(args.hub, args.checkpoint_dir)
         elif args.scenario == "grad_correctness_3d":
             grad_correctness.run_3d(args.hub, args.checkpoint_dir)
+        elif args.scenario == "grad_correctness_tp":
+            grad_correctness.run_tp_only(args.hub, args.checkpoint_dir)
+        elif args.scenario == "grad_correctness_pp":
+            grad_correctness.run_pp_only(args.hub, args.checkpoint_dir)
         elif args.scenario == "grad_correctness_multistep":
             grad_correctness.run_multistep(args.hub, args.checkpoint_dir)
         elif args.scenario == "grad_correctness_gradaccum":

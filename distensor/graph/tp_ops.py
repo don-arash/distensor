@@ -46,6 +46,23 @@ def tp_allgather(tensor: torch.Tensor) -> torch.Tensor:
     return tensor
 
 
+def tp_grad_allreduce(tensor: torch.Tensor) -> torch.Tensor:
+    """TP gradient-AllReduce marker (Megatron-LM ``g`` operator).
+
+    Identity in forward, AllReduce-SUM across TP in backward. Inserted
+    at the **input** of a column-parallel layer so that the partial
+    input gradient the layer produces on each rank is summed across TP
+    before flowing further upstream — the upstream AllGather's split
+    backward then receives a consistent full grad and slices correctly.
+
+    No-op on the trainer side. Replaced at runtime by ``wire_tp_executor``
+    with a closure that calls ``_TPGradAllReduceFn``, a custom autograd
+    Function whose backward invokes ``TPSyncExecutor.allreduce`` with
+    SUM.
+    """
+    return tensor
+
+
 def _qname(fn: object) -> str:
     mod = getattr(fn, "__module__", "") or ""
     qual = getattr(fn, "__qualname__", None) or getattr(fn, "__name__", "")
@@ -89,6 +106,10 @@ def wire_tp_executor(
             sid = f"tp_mb{micro_batch_id}_ag{sync_counter}"
             node.target = _make_allgather_handler(tp_executor, sid, allgather_dim)
             sync_counter += 1
+        elif qname.endswith(".tp_grad_allreduce"):
+            sid = f"tp_mb{micro_batch_id}_gar{sync_counter}"
+            node.target = _make_grad_allreduce_handler(tp_executor, sid)
+            sync_counter += 1
     gm.recompile()
 
 
@@ -105,4 +126,14 @@ def _make_allgather_handler(executor: TPSyncExecutor, sync_id: str, gather_dim: 
         return executor.allgather(t, gather_dim=gather_dim, sync_id=sync_id)
 
     handler.__name__ = f"tp_allgather_{sync_id}"
+    return handler
+
+
+def _make_grad_allreduce_handler(executor: TPSyncExecutor, sync_id: str):
+    from distensor.sync.tp_sync import _TPGradAllReduceFn
+
+    def handler(t: torch.Tensor) -> torch.Tensor:
+        return _TPGradAllReduceFn.apply(t, executor, sync_id)
+
+    handler.__name__ = f"tp_grad_allreduce_{sync_id}"
     return handler

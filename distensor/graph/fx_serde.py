@@ -168,7 +168,7 @@ _register_safe(builtins, ["getattr"])
 # tp_ops only depends on torch, so this is not a cycle.
 from distensor.graph import tp_ops as _tp_ops  # noqa: E402
 
-_register_safe(_tp_ops, ["tp_allreduce", "tp_allgather"])
+_register_safe(_tp_ops, ["tp_allreduce", "tp_allgather", "tp_grad_allreduce"])
 
 
 def _resolve_target(qname: str) -> Any:

@@ -216,6 +216,34 @@ def run_3d(hub_endpoint: str, checkpoint_dir: str) -> None:
     )
 
 
+def run_tp_only(hub_endpoint: str, checkpoint_dir: str) -> None:
+    """DP=1 x TP=2 x PP=1, SGD, fp32, 1 step — isolates TP-only wire path."""
+    logger.info("=== Gradient Correctness Scenario (TP only) ===")
+    run_config(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=checkpoint_dir,
+        config=GradCorrectnessConfig(
+            parallel=ParallelConfig(data_parallel=1, tensor_parallel=2, pipeline_parallel=1),
+            optimizer_kind="sgd",
+            dtype=torch.float32,
+        ),
+    )
+
+
+def run_pp_only(hub_endpoint: str, checkpoint_dir: str) -> None:
+    """DP=1 x TP=1 x PP=2, SGD, fp32, 1 step — isolates PP-only wire path."""
+    logger.info("=== Gradient Correctness Scenario (PP only) ===")
+    run_config(
+        hub_endpoint=hub_endpoint,
+        checkpoint_dir=checkpoint_dir,
+        config=GradCorrectnessConfig(
+            parallel=ParallelConfig(data_parallel=1, tensor_parallel=1, pipeline_parallel=2),
+            optimizer_kind="sgd",
+            dtype=torch.float32,
+        ),
+    )
+
+
 def run_multistep(hub_endpoint: str, checkpoint_dir: str) -> None:
     """DP=2, Adam, fp32, 3 steps — catches per-step numerical drift.
 

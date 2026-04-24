@@ -14,6 +14,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import torch
+
 from distensor.nn.sharding import Shard, ShardingSpec
 from distensor.primitives import (
     CollectiveContext,
@@ -24,13 +26,68 @@ from distensor.primitives import (
 )
 
 if TYPE_CHECKING:
-    import torch
-
     from distensor.comm import ClientManager
     from distensor.node.server import TensorBuffer
     from distensor.sync.groups import TPGroup
 
 logger = logging.getLogger(__name__)
+
+
+class _TPGradAllReduceFn(torch.autograd.Function):
+    """Megatron-LM ``g`` identity operator: identity forward, AllReduce-SUM backward.
+
+    Inserted at the **input** of a column-parallel layer when the input
+    comes from an upstream AllGather. Its backward sums partial input
+    gradients across the TP group, so the upstream AllGather's ordinary
+    ``torch.cat``-split backward sees a consistent full tensor on every
+    rank and each rank receives the correct slice.
+
+    Without this marker, chained column-parallel layers silently drop
+    cross-rank gradient contributions: each rank's backward takes the
+    split of its *own* partial grad, producing ~10-20% element-wise
+    error on the upstream shard weights (observed as ~1.7e-4 drift
+    after one SGD step at lr=1e-2 in the sandbox grad_correctness_tp
+    scenario).
+
+    Placed at the layer input rather than inside AllGather because the
+    *final* AllGather (right before the loss) has a grad_output that is
+    already identical across ranks — a blanket AllReduce in AllGather's
+    backward would double-count it. Placing this marker only at
+    col-parallel inputs keeps the correctness local to where partials
+    actually originate.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,
+        x: torch.Tensor,
+        executor: TPSyncExecutor,
+        sync_id: str,
+    ) -> torch.Tensor:
+        ctx.executor = executor
+        ctx.sync_id = sync_id
+        return x
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):
+        executor = ctx.executor
+        # In-process lockstep tests share cat inputs across rank threads
+        # (see ``distensor.training.tp_lockstep.run_lockstep``) so the
+        # autograd engine already accumulates the per-rank partials via
+        # the shared tensors. A real cross-rank AllReduce in backward
+        # would deadlock here: main-thread autograd can't simultaneously
+        # submit from every rank. Skip the sync when the executor isn't
+        # the P2P distributed one — the math is already right.
+        if not isinstance(executor, TPSyncExecutor):
+            return grad_output, None, None
+        # Both TPSyncExecutor.allreduce and the lockstep executor
+        # default to SUM; omit the kwarg so this op works under both
+        # wirings without interface drift.
+        summed = executor.allreduce(
+            grad_output.contiguous(),
+            sync_id=f"{ctx.sync_id}:bwd",
+        )
+        return summed, None, None
 
 
 @dataclass(frozen=True)

@@ -34,6 +34,7 @@ two pages — longer ADRs rot faster.
    0007-unified-rank-assignment
    0008-mlx-deferred-mps-primary
    0009-trainer-to-cloud-progress-http
+   0010-tp-grad-allreduce-operator
 
 .. toctree::
    :maxdepth: 1

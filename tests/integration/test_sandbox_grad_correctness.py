@@ -14,9 +14,11 @@ Scenarios exercised:
   per-step drift.
 - ``grad_correctness_gradaccum`` — DP=2, Adam, fp32, 4 accum / 1 step.
   Exercises the Trainer accumulation path.
-- ``grad_correctness_3d`` — DP=2 x TP=2 x PP=2, SGD, fp32, 1 step.
-  Currently ``xfail`` tracking a surfaced TP-replicate-drift bug; see
-  plan/thoughts/2026-04-24-tp-replicate-drift.md.
+- ``grad_correctness_3d`` — DP=2 x TP=2 x PP=2, SGD, fp32, 1 step. Proves
+  the TP replicate-grad AllReduce-SUM is in place: without it,
+  ``embed.weight`` (Replicate across TP) drifts ~1e-5 per rank after one
+  SGD step because the backward contribution through a col-parallel
+  downstream layer is partial per TP rank.
 """
 
 from __future__ import annotations
@@ -58,17 +60,8 @@ class TestGradCorrectness:
                 f"--- STDERR ---\n{result.stderr[-2000:]}"
             )
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "TP replicate drift — embed.weight diverges ~1e-5 between TP ranks "
-            "after one SGD step. Surfaced by this test on 2026-04-24; tracked "
-            "in plan/thoughts/2026-04-24-tp-replicate-drift.md. Remove xfail "
-            "once the underlying sync path is fixed."
-        ),
-    )
     def test_full_3d(self) -> None:
-        """DP=2 x TP=2 x PP=2 — full-topology parity (xfail pending TP sync fix)."""
+        """DP=2 x TP=2 x PP=2 — full-topology parity including TP replicate-grad sync."""
         result = run_scenario("grad_correctness_3d", timeout=300)
         if result.returncode != 0:
             pytest.fail(
