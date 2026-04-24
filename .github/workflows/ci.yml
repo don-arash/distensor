@@ -132,6 +132,31 @@ jobs:
           retention-days: 7
 
   # ============================================================================
+  # Release gate — refuse to publish a v* tag that points at a commit that
+  # hasn't been merged into main. Keeps the "main == what's on PyPI"
+  # invariant: developers can only release by merging develop→main first
+  # (or by placing the tag on a merge commit already on main).
+  # ============================================================================
+  verify-tag:
+    name: Verify tag is reachable from main
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check ancestry
+        run: |
+          git fetch origin main --quiet
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "✓ ${GITHUB_REF_NAME} (${GITHUB_SHA}) is reachable from main"
+          else
+            echo "::error::Tag ${GITHUB_REF_NAME} points at a commit that is not on main."
+            echo "Merge develop→main before tagging, or re-tag a commit that is already on main."
+            exit 1
+          fi
+
+  # ============================================================================
   # Publish to PyPI (on tags) — distensor + distensor-server + distensor-tui.
   # Uses PyPI Trusted Publishing (OIDC); no API token required.
   #
@@ -142,7 +167,7 @@ jobs:
   # ============================================================================
   publish:
     name: Publish ${{ matrix.package.name }}
-    needs: [checks, test, ui, build]
+    needs: [checks, test, ui, build, verify-tag]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     environment: pypi

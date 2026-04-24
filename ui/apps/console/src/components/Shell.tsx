@@ -17,7 +17,7 @@ const NAV: Record<string, NavItem[]> = {
   provider: [
     { to: "/", label: "Overview" },
     { to: "/workers", label: "Workers" },
-    { to: "/earnings", label: "Earnings" },
+    { to: "/earnings", label: "Contribution" },
   ],
   admin: [
     { to: "/", label: "Overview" },

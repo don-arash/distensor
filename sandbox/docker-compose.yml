@@ -14,6 +14,7 @@ services:
     cap_add:
       - NET_ADMIN
     environment:
+      - FORCE_COLOR=1
       - DISTENSOR_AUTH_ENABLED=${DISTENSOR_AUTH_ENABLED:-0}
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
     healthcheck:
@@ -31,6 +32,7 @@ services:
     networks:
       - mesh_net
     environment:
+      - FORCE_COLOR=1
       - DISTENSOR_HUB_ENDPOINT=coordinator:50051
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
       - DISTENSOR_CHECKPOINT_DIR=/checkpoints
@@ -48,6 +50,7 @@ services:
     container_name: distensor_worker_0
     hostname: worker_0
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_0
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -73,6 +76,7 @@ services:
     container_name: distensor_worker_1
     hostname: worker_1
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_1
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -98,6 +102,7 @@ services:
     container_name: distensor_worker_2
     hostname: worker_2
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_2
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -123,6 +128,7 @@ services:
     container_name: distensor_worker_3
     hostname: worker_3
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_3
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -148,6 +154,7 @@ services:
     container_name: distensor_worker_4
     hostname: worker_4
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_4
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -173,6 +180,7 @@ services:
     container_name: distensor_worker_5
     hostname: worker_5
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_5
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -198,6 +206,7 @@ services:
     container_name: distensor_worker_6
     hostname: worker_6
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_6
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}
@@ -223,6 +232,7 @@ services:
     container_name: distensor_worker_7
     hostname: worker_7
     environment:
+      - FORCE_COLOR=1
       - COORDINATOR_ENDPOINT=coordinator:50051
       - WORKER_ID=worker_7
       - DISTENSOR_API_KEY=${DISTENSOR_API_KEY:-}

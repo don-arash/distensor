@@ -113,6 +113,7 @@ export interface UsageSummaryResponse {
   total_duration_seconds: number;
   total_steps: number;
   total_bytes_transferred: number;
+  total_flops: number;
   worker_count: number;
   event_count: number;
 }
@@ -122,6 +123,7 @@ export interface ProviderUsageResponse {
   total_duration_seconds: number;
   total_steps: number;
   total_bytes_transferred: number;
+  total_flops: number;
   run_count: number;
   worker_count: number;
 }

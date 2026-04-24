@@ -94,10 +94,9 @@ def _load_database_url() -> str:
 
 def main() -> None:
     """CLI entrypoint for container startup migrations."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    from distensor.core.logging import configure_logging
+
+    configure_logging()
 
     parser = argparse.ArgumentParser(description="disTensor cloud DB migrations (startup helper)")
     parser.add_argument(

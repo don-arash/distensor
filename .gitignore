@@ -169,10 +169,12 @@ my_todo.md
 
 # local debug artifacts
 .cursor/debug.log
-# get rid of plan
 
+# scratch
+playground.ipynb
 
-# ui
+# ui / node
+node_modules/
 ui/node_modules/
 ui/dist/
 ui/build/
@@ -180,27 +182,7 @@ ui/.next/
 ui/package-lock.json
 ui/.pnpm-store/
 ui/apps/*/public/docs/
-
-# Dependencies
-node_modules/
-
-# Build outputs
-dist/
-build/
 .next/
-
-# Local env files
-.env
-.env.local
-.env.*.local
-
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-Thumbs.db
 
 # Logs
 *.log

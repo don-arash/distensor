@@ -72,6 +72,7 @@ class UsageSummary:
     total_bytes_transferred: int
     worker_count: int
     event_count: int
+    total_flops: int = 0
 
 
 @dataclass
@@ -98,6 +99,7 @@ class ProviderUsage:
     total_bytes_transferred: int
     run_count: int
     worker_count: int
+    total_flops: int = 0
 
 
 @dataclass
@@ -261,6 +263,7 @@ class AccountingService:
             func.sum(LedgerEvent.bytes_transferred),
             func.count(func.distinct(LedgerEvent.worker_id)),
             func.count(LedgerEvent.id),
+            func.coalesce(func.sum(LedgerEvent.flops), 0),
         ).where(LedgerEvent.run_id == run_uuid)
 
         result = self._session.execute(stmt).one()
@@ -275,6 +278,7 @@ class AccountingService:
             total_bytes_transferred=result[2] or 0,
             worker_count=result[3] or 0,
             event_count=result[4] or 0,
+            total_flops=int(result[5] or 0),
         )
 
     def get_run_events(
@@ -363,6 +367,7 @@ class AccountingService:
             func.sum(LedgerEvent.bytes_transferred),
             func.count(func.distinct(LedgerEvent.run_id)),
             func.count(func.distinct(LedgerEvent.worker_id)),
+            func.coalesce(func.sum(LedgerEvent.flops), 0),
         ).where(
             LedgerEvent.worker_id.in_(worker_ids),
             LedgerEvent.timestamp >= period.start,
@@ -378,6 +383,7 @@ class AccountingService:
             total_bytes_transferred=result[2] or 0,
             run_count=result[3] or 0,
             worker_count=result[4] or 0,
+            total_flops=int(result[5] or 0),
         )
 
     def get_worker_usage(

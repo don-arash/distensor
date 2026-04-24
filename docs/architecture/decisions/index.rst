@@ -33,6 +33,7 @@ two pages — longer ADRs rot faster.
    0005-immutable-execution-plans
    0007-unified-rank-assignment
    0008-mlx-deferred-mps-primary
+   0009-trainer-to-cloud-progress-http
 
 .. toctree::
    :maxdepth: 1

@@ -95,10 +95,9 @@ def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-    )
+    from distensor.core.logging import configure_logging
+
+    configure_logging(fmt="%(asctime)s [%(levelname)s] %(message)s")
 
     logger = logging.getLogger(__name__)
 

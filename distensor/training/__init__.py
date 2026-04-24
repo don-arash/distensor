@@ -49,7 +49,9 @@ Example:
     'cross_entropy'
 """
 
+from distensor.training.cloud_progress import CloudProgressCallback
 from distensor.training.compiler import compile_execution_plan, topology_from_assignment
+from distensor.training.flops import flops_per_step
 from distensor.training.hooks import (
     EarlyStoppingCallback,
     LoggingCallback,
@@ -84,6 +86,7 @@ from distensor.training.trainer import StepResult, Trainer, TrainingResult
 __all__ = [
     "DEFAULT_LOSS_CONFIG",
     "AlgorithmSelection",
+    "CloudProgressCallback",
     "EarlyStoppingCallback",
     "ExecutionPlan",
     "LabelDistributor",
@@ -105,6 +108,7 @@ __all__ = [
     "compute_loss",
     "create_loss_fn",
     "extract_optimizer_config",
+    "flops_per_step",
     "get_registered_losses",
     "is_loss_registered",
     "register_loss",

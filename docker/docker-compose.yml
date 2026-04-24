@@ -32,11 +32,13 @@ x-cloud-env: &cloud-env
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:5173/login/callback}
   JWT_SECRET: ${JWT_SECRET:-}
+  FORCE_COLOR: "1"
 
 x-worker-env: &worker-env
   COORDINATOR_ENDPOINT: hub:50051
   DISTENSOR_API_KEY: ${DISTENSOR_API_KEY:-}
   DISTENSOR_ENV: ${DISTENSOR_ENV:-dev}
+  FORCE_COLOR: "1"
 
 services:
   # ==========================================================================
