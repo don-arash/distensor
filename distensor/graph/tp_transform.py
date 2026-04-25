@@ -31,8 +31,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import torch
 import torch.fx as fx
 import torch.nn as nn
+import torch.nn.functional as F
 
 from distensor.core.exceptions import ConfigurationError
 from distensor.graph.tp_ops import tp_allgather, tp_allreduce, tp_grad_allreduce
@@ -43,6 +45,29 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from distensor.nn.sharding.spec import ShardingSpec
+
+
+# Feature-dim-preserving ops allowed between a column-parallel layer and
+# its fused row-parallel consumer. Elementwise functions of a single
+# tensor are always safe; scalar-second-arg add/mul are safe because the
+# scalar broadcasts across every dim including the sharded feature dim.
+#
+# Deliberately excluded: residual adds (full tensor second arg — not
+# pointwise), dropout (per-rank RNG divergence), LayerNorm / RMSNorm
+# (reductions across the sharded dim), reshape / transpose / matmul
+# (partition-propagation territory — Phase 2).
+_FUSION_WHITELIST_FN = frozenset(
+    {
+        F.relu,
+        F.gelu,
+        F.silu,
+        F.tanh,
+        torch.relu,
+        torch.tanh,
+    }
+)
+_FUSION_WHITELIST_METHOD = frozenset({"contiguous", "to"})
+_FUSION_WHITELIST_MOD = (nn.ReLU, nn.GELU, nn.SiLU, nn.Tanh)
 
 
 def apply_tp_sharding(
@@ -93,6 +118,22 @@ def apply_tp_sharding(
             )
         matches.append((node, shard_spec))
 
+    # Decide up-front which column-parallel nodes feed directly into a
+    # row-parallel consumer through the pointwise-preserving whitelist
+    # (Megatron-style MLP fusion). For those, skip the intermediate
+    # ``tp_allgather`` entirely — the col-parallel layer produces a
+    # feature-sharded tensor, whitelist ops preserve the sharding, and
+    # the row-parallel layer is cut to consume exactly that sharded
+    # input. The ``f`` operator at the col-parallel input and the
+    # ``tp_allreduce`` at the row-parallel output are unchanged by
+    # fusion. See ADR-0012.
+    spec_by_node: dict[fx.Node, Shard] = dict(matches)
+    fused_col_nodes: set[fx.Node] = {
+        n
+        for n, s in matches
+        if s.dim == 0 and _walk_to_fusable_row(n, gm, spec_by_node) is not None
+    }
+
     sharded_modules: set[int] = set()
     for node, shard in matches:
         mod = gm.get_submodule(str(node.target))
@@ -101,11 +142,15 @@ def apply_tp_sharding(
             sharded_modules.add(id(mod))
 
         # Post-op marker: AllReduce (row-parallel) or AllGather (col-parallel).
-        marker = tp_allreduce if shard.dim == 1 else tp_allgather
-        with gm.graph.inserting_after(node):
-            sync_node = gm.graph.call_function(marker, args=(node,))
-        node.replace_all_uses_with(sync_node)
-        sync_node.args = (node,)
+        # Skip AllGather for fused col→row pairs.
+        if shard.dim == 0 and node in fused_col_nodes:
+            pass
+        else:
+            marker = tp_allreduce if shard.dim == 1 else tp_allgather
+            with gm.graph.inserting_after(node):
+                sync_node = gm.graph.call_function(marker, args=(node,))
+            node.replace_all_uses_with(sync_node)
+            sync_node.args = (node,)
 
         # Pre-op marker for column-parallel layers: identity forward,
         # AllReduce-SUM backward. This is the Megatron-LM ``g`` operator.
@@ -126,6 +171,49 @@ def apply_tp_sharding(
 
     gm.graph.lint()
     gm.recompile()
+
+
+def _walk_to_fusable_row(
+    start: fx.Node,
+    gm: fx.GraphModule,
+    spec_by_node: dict[fx.Node, Shard],
+) -> fx.Node | None:
+    """Walk forward from a col-parallel node through the pointwise whitelist.
+
+    Returns the row-parallel ``call_module`` at the end of the chain, or
+    ``None`` if the chain branches, hits an unsupported op, or doesn't
+    terminate at a row-parallel layer. Caller uses this to decide
+    whether to elide the intermediate ``tp_allgather``.
+
+    Single-user only: if a col-parallel activation fans out to more than
+    one consumer, the non-row branch may need the gather, so fusion is
+    skipped conservatively.
+    """
+    node = start
+    while True:
+        users = list(node.users)
+        if len(users) != 1:
+            return None
+        nxt = users[0]
+        if nxt.op == "call_function":
+            if nxt.target in _FUSION_WHITELIST_FN:
+                node = nxt
+                continue
+            return None
+        if nxt.op == "call_method" and nxt.target in _FUSION_WHITELIST_METHOD:
+            node = nxt
+            continue
+        if nxt.op == "call_module":
+            submod = gm.get_submodule(str(nxt.target))
+            if isinstance(submod, _FUSION_WHITELIST_MOD):
+                node = nxt
+                continue
+            # Terminal: fusable only if the terminus is row-parallel.
+            shard = spec_by_node.get(nxt)
+            if shard is not None and shard.dim == 1:
+                return nxt
+            return None
+        return None
 
 
 def _shard_module_inplace(

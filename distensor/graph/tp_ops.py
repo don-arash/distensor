@@ -28,10 +28,15 @@ if TYPE_CHECKING:
 
 
 def tp_allreduce(tensor: torch.Tensor) -> torch.Tensor:
-    """TP AllReduce marker.
+    """TP AllReduce marker (Megatron-LM ``g`` operator site).
 
     No-op on the trainer side. Replaced at runtime by ``wire_tp_executor``
-    with a closure that calls ``TPSyncExecutor.allreduce``.
+    with a closure that calls ``_TPAllReduceFn``, a custom autograd
+    Function whose forward invokes ``TPSyncExecutor.allreduce`` and whose
+    backward is identity — correct because the row-parallel output is
+    identical on every rank after AllReduce, so every rank's downstream
+    ``grad_output`` is already the full ``dL/dy`` and no cross-rank sync
+    is needed in backward.
     """
     return tensor
 
@@ -114,8 +119,30 @@ def wire_tp_executor(
 
 
 def _make_allreduce_handler(executor: TPSyncExecutor, sync_id: str):
-    def handler(t: torch.Tensor) -> torch.Tensor:
-        return executor.allreduce(t, sync_id=sync_id)
+    # Lockstep's RankExecutor.allreduce is ``slot[0] + slot[1] + ...``
+    # over shared per-rank tensors; its natural autograd distributes
+    # grad_output across every rank's input, which is what makes the
+    # in-process tests' single-thread backward propagate through to
+    # every rank's parameters. Wrapping that in ``_TPAllReduceFn``
+    # suppresses the inner tape (``Function.forward`` runs in no_grad)
+    # and replaces it with an identity-to-this-rank-only backward,
+    # severing the cross-rank gradient flow lockstep relies on. Apply
+    # the Function only when the backend is the distributed
+    # ``TPSyncExecutor`` whose P2P-bytes path produces a tape-less
+    # forward — that is the only place the Function is needed.
+    from distensor.sync.tp_sync import TPSyncExecutor, _TPAllReduceFn
+
+    use_fn = isinstance(executor, TPSyncExecutor) and executor.p2p_managers is not None
+
+    if use_fn:
+
+        def handler(t: torch.Tensor) -> torch.Tensor:
+            return _TPAllReduceFn.apply(t, executor, sync_id)
+
+    else:
+
+        def handler(t: torch.Tensor) -> torch.Tensor:
+            return executor.allreduce(t, sync_id=sync_id)
 
     handler.__name__ = f"tp_allreduce_{sync_id}"
     return handler

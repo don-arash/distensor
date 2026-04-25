@@ -166,12 +166,24 @@ def _collect_stage_grads(
             grads = [per_rank[r][compiled_name].grad for r in range(len(tp_ranks))]
             if any(g is None for g in grads):
                 raise AssertionError(f"missing grad for {src} on some TP rank")
-            if p.shape == full_shapes[src]:
+            full_shape = full_shapes[src]
+            if p.shape == full_shape:
                 combined = grads[0].clone()
                 for g in grads[1:]:
                     combined = combined + g
             else:
-                combined = torch.cat(grads, dim=0)
+                # Identify the sharded dim by comparing per-rank shape to
+                # the full shape. Exactly one dim should differ; cat along
+                # that dim. (Bias on row-parallel layers is handled by
+                # the equal-shape branch — the transform divides it by
+                # tp_degree so the post-AllReduce sum matches.)
+                diffs = [d for d in range(len(full_shape)) if p.shape[d] != full_shape[d]]
+                if len(diffs) != 1:
+                    raise AssertionError(
+                        f"cannot identify shard dim for {src}: "
+                        f"per-rank={tuple(p.shape)} full={tuple(full_shape)}"
+                    )
+                combined = torch.cat(grads, dim=diffs[0])
             merged[src] = combined
     return merged
 

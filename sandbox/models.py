@@ -138,15 +138,28 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
         all_modules = ["embed"] + [f"layers.{i}" for i in range(num_layers)] + ["head"]
         return StageMapping.from_dict({0: all_modules})
 
+    # Split on even-layer boundaries so each (col, row) pair stays within
+    # one stage. With ``build_tp_spec``'s alternating layout (even=col,
+    # odd=row), this guarantees every PP-stage boundary lands *after* a
+    # row-parallel layer (full+replicated activation, ready for
+    # consumption by the next stage's col-parallel input). Splitting
+    # between a col and a row across stages would feed a sharded-input
+    # row-parallel layer with a full-dim activation. ``num_layers=2``
+    # yields a single col→row pair → all layers in stage 0; tests that
+    # need more balanced stages should use a higher ``num_layers``.
     if pp_degree == 2:
-        # Stage 0: embed + first half of layers; Stage 1: second half + head.
-        mid = num_layers // 2
-        stage0 = ["embed"] + [f"layers.{i}" for i in range(mid)]
-        stage1 = [f"layers.{i}" for i in range(mid, num_layers)] + ["head"]
+        # Round to the next even boundary so the split point falls between
+        # col→row pairs. With ``num_layers=2``, ``mid_pair_aligned == 2``
+        # → stage 0 holds all layers; stage 1 only has the head.
+        half = num_layers // 2
+        mid_pair_aligned = ((half + 1) // 2) * 2
+        stage0 = ["embed"] + [f"layers.{i}" for i in range(mid_pair_aligned)]
+        stage1 = [f"layers.{i}" for i in range(mid_pair_aligned, num_layers)] + ["head"]
         return StageMapping.from_dict({0: stage0, 1: stage1})
 
-    # General case: distribute layers across middle stages
-    # Stage 0 always has embed + layers container, last stage always has head
+    # General case: distribute layers across middle stages, snapping each
+    # boundary to the next even-layer index so we never split a col→row
+    # pair across stages.
     layers_per_stage = num_layers // pp_degree
     remainder = num_layers % pp_degree
 
@@ -181,9 +194,11 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
     """Build tensor parallel specification for a model.
 
     For ToyTransformer, uses alternating column-parallel and row-parallel sharding:
-    - Even layers: column-parallel (Shard dim=0) → AllGather after layer
-    - Odd layers: row-parallel (Shard dim=1) → AllReduce after layer
-    - Head: row-parallel → AllReduce ensures replicated output for loss
+    - Even layers: column-parallel (Shard dim=0); intermediate AllGather is
+      elided by the col→row fusion pass because the next layer consumes the
+      sharded activation directly (Megatron MLP fusion, see ADR-0012).
+    - Odd layers: row-parallel (Shard dim=1) → AllReduce after layer.
+    - Head: column-parallel, AllGather produces the replicated logits for loss.
 
     Args:
         model: PyTorch model.
@@ -200,19 +215,17 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
         # No sharding needed
         return ShardingSpec.from_dict({})
 
-    # For ToyTransformer, every layer is column-parallel: shard the output
-    # dim and AllGather after, so each downstream layer sees a full-size
-    # activation. This is the safe pattern when col→row fusion isn't applied
-    # (StageCompiler.apply_tp_sharding inserts AllGather after every
-    # column-parallel layer; chaining col→row directly would skip the gather
-    # and feed a sharded activation into a row-parallel input, which doesn't
-    # match the row-parallel input shape).
     if isinstance(model, ToyTransformer):
         specs: dict[str, Shard | Replicate] = {}
         for i in range(model.num_layers):
-            specs[f"layers.{i}.weight"] = Shard(dim=0)
             if i % 2 == 0:
+                specs[f"layers.{i}.weight"] = Shard(dim=0)
                 specs[f"layers.{i}.bias"] = Shard(dim=0)
+            else:
+                specs[f"layers.{i}.weight"] = Shard(dim=1)
+        # Head is col-parallel so it can consume the full (post-AllReduce)
+        # activation coming out of the last row-parallel layer; the
+        # trailing tp_allgather produces replicated logits for the loss.
         specs["head.weight"] = Shard(dim=0)
         return ShardingSpec.from_dict(specs)
 
