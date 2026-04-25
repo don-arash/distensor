@@ -272,6 +272,9 @@ before training starts, not 20 minutes in.
 
 *→ Deep dive: {doc}`architecture/training-stack/model-distribution`.*
 
+*→ Full guide: {doc}`runbooks/training-lifecycle/sharding-strategies`
+for the Megatron-style patterns and a complete 12-layer example.*
+
 ### 5. Plan and allocate
 
 If you don't want to pick DP/TP/PP yourself, hand disTensor a

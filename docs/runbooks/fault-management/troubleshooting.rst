@@ -213,5 +213,7 @@ See Also
 --------
 
 - :doc:`recovery` - Automatic and manual recovery
+- :doc:`debugging-misconfiguration` - Config-time errors from
+  ``DistributedModel`` / ``ParallelConfig`` (error → fix table)
 - :doc:`/runbooks/advanced/profiling` - Performance profiling
 - :doc:`/runbooks/job-management/monitoring` - Metrics and monitoring

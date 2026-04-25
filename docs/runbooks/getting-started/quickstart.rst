@@ -55,3 +55,10 @@ Next Steps
 - :doc:`../training-lifecycle/training-loop` — wrap your existing PyTorch loop
 - :doc:`../job-management/cloud-api` — create and manage runs via the Cloud API
 - :doc:`../job-management/monitoring` — monitor progress and metrics
+
+.. seealso::
+
+   First-run errors out of :class:`~distensor.nn.DistributedModel` or
+   :class:`~distensor.ParallelConfig`? See
+   :doc:`../fault-management/debugging-misconfiguration` for the error
+   message → cause → fix table.

@@ -123,6 +123,16 @@ Each dim listed in a ``Shard`` must divide evenly by
 ``ParallelConfig.tensor_parallel`` — validation fails fast at
 ``DistributedModel`` construction otherwise.
 
+.. seealso::
+
+   :doc:`sharding-strategies` walks through the Megatron-style attention
+   and MLP patterns, the embedding/norm choices, and a complete
+   12-layer ``ShardingSpec`` example.
+
+   If construction raises, see
+   :doc:`/runbooks/fault-management/debugging-misconfiguration` for the
+   error → fix table.
+
 Model Requirements
 ------------------
 

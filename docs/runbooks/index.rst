@@ -18,6 +18,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    :caption: Training Lifecycle
 
    training-lifecycle/model-setup
+   training-lifecycle/sharding-strategies
    training-lifecycle/data-loading
    training-lifecycle/training-loop
    training-lifecycle/loss-functions
@@ -39,6 +40,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    fault-management/checkpointing
    fault-management/recovery
    fault-management/troubleshooting
+   fault-management/debugging-misconfiguration
 
 .. toctree::
    :maxdepth: 2
@@ -54,6 +56,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    :caption: Advanced Topics
 
    advanced/performance-tuning
+   advanced/pick-your-parallelism
    advanced/custom-callbacks
    advanced/profiling
    advanced/numerical-correctness
