@@ -1,9 +1,14 @@
-Gradient Correctness Validation
-===============================
+Numerical Correctness (Repo-Internal Validation)
+================================================
 
-Validate that a distributed training step on the real disTensor stack
-produces the same post-step weights as a single-process ``torch``
-reference. This is the sandbox's defense against silent numerical bugs
+This page is for disTensor maintainers. It documents the in-repo
+``grad_correctness`` sandbox scenario that validates the distributed
+stack against a single-process ``torch`` reference, and how it pairs
+with the in-process ``compile_preflight``. Trainers debugging their
+own loss curves should read
+:doc:`/runbooks/advanced/numerical-correctness` instead.
+
+The scenario is the sandbox's defense against silent numerical bugs
 in the collective layer (ring AllReduce accumulation order, DP sync
 scaling, TP gather/reduce placement, distributed optimizer updates).
 
@@ -13,6 +18,8 @@ scaling, TP gather/reduce placement, distributed optimizer updates).
    - Sandbox scenarios: :doc:`/runbooks/fault-management/troubleshooting`
    - Compile-time preflight (in-process, no workers needed):
      :mod:`distensor.training.compile_preflight`
+   - Trainer-facing parity guide:
+     :doc:`/runbooks/advanced/numerical-correctness`
 
 The two correctness layers
 --------------------------

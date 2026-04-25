@@ -138,7 +138,7 @@ back to ``save_local``, which snapshots the driver's local
 
 For numerical validation that the distributed save path is producing
 correct post-step weights, see the sandbox
-:doc:`/runbooks/advanced/gradient-correctness` scenario.
+:doc:`/architecture/data-plane/numerical-correctness` scenario.
 
 Checkpoint Storage
 ------------------

@@ -150,7 +150,7 @@ This is the pattern the sandbox's
 
 See :doc:`/runbooks/fault-management/checkpointing` for the full
 explanation of why the timing matters, and
-:doc:`/runbooks/advanced/gradient-correctness` for the end-to-end
+:doc:`/architecture/data-plane/numerical-correctness` for the end-to-end
 numerical validation scenario that exercises this same path.
 
 Example: Weights & Biases Logging
@@ -285,5 +285,5 @@ See Also
 
 - :doc:`/runbooks/training-lifecycle/training-loop` — Trainer API
 - :doc:`/runbooks/fault-management/checkpointing` — distributed save path and timing rules
-- :doc:`/runbooks/advanced/gradient-correctness` — numerical validation of the save path
+- :doc:`/architecture/data-plane/numerical-correctness` — numerical validation of the save path
 - :doc:`profiling` — profiling callbacks
