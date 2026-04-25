@@ -181,9 +181,11 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
     """Build tensor parallel specification for a model.
 
     For ToyTransformer, uses alternating column-parallel and row-parallel sharding:
-    - Even layers: column-parallel (Shard dim=0) → AllGather after layer
-    - Odd layers: row-parallel (Shard dim=1) → AllReduce after layer
-    - Head: row-parallel → AllReduce ensures replicated output for loss
+    - Even layers: column-parallel (Shard dim=0); intermediate AllGather is
+      elided by the col→row fusion pass because the next layer consumes the
+      sharded activation directly (Megatron MLP fusion, see ADR-0012).
+    - Odd layers: row-parallel (Shard dim=1) → AllReduce after layer.
+    - Head: column-parallel, AllGather produces the replicated logits for loss.
 
     Args:
         model: PyTorch model.
@@ -200,19 +202,17 @@ def build_tp_spec(model: nn.Module, tp_degree: int) -> ShardingSpec:
         # No sharding needed
         return ShardingSpec.from_dict({})
 
-    # For ToyTransformer, every layer is column-parallel: shard the output
-    # dim and AllGather after, so each downstream layer sees a full-size
-    # activation. This is the safe pattern when col→row fusion isn't applied
-    # (StageCompiler.apply_tp_sharding inserts AllGather after every
-    # column-parallel layer; chaining col→row directly would skip the gather
-    # and feed a sharded activation into a row-parallel input, which doesn't
-    # match the row-parallel input shape).
     if isinstance(model, ToyTransformer):
         specs: dict[str, Shard | Replicate] = {}
         for i in range(model.num_layers):
-            specs[f"layers.{i}.weight"] = Shard(dim=0)
             if i % 2 == 0:
+                specs[f"layers.{i}.weight"] = Shard(dim=0)
                 specs[f"layers.{i}.bias"] = Shard(dim=0)
+            else:
+                specs[f"layers.{i}.weight"] = Shard(dim=1)
+        # Head is col-parallel so it can consume the full (post-AllReduce)
+        # activation coming out of the last row-parallel layer; the
+        # trailing tp_allgather produces replicated logits for the loss.
         specs["head.weight"] = Shard(dim=0)
         return ShardingSpec.from_dict(specs)
 

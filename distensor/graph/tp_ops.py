@@ -119,10 +119,30 @@ def wire_tp_executor(
 
 
 def _make_allreduce_handler(executor: TPSyncExecutor, sync_id: str):
-    from distensor.sync.tp_sync import _TPAllReduceFn
+    # Lockstep's RankExecutor.allreduce is ``slot[0] + slot[1] + ...``
+    # over shared per-rank tensors; its natural autograd distributes
+    # grad_output across every rank's input, which is what makes the
+    # in-process tests' single-thread backward propagate through to
+    # every rank's parameters. Wrapping that in ``_TPAllReduceFn``
+    # suppresses the inner tape (``Function.forward`` runs in no_grad)
+    # and replaces it with an identity-to-this-rank-only backward,
+    # severing the cross-rank gradient flow lockstep relies on. Apply
+    # the Function only when the backend is the distributed
+    # ``TPSyncExecutor`` whose P2P-bytes path produces a tape-less
+    # forward — that is the only place the Function is needed.
+    from distensor.sync.tp_sync import TPSyncExecutor, _TPAllReduceFn
 
-    def handler(t: torch.Tensor) -> torch.Tensor:
-        return _TPAllReduceFn.apply(t, executor, sync_id)
+    use_fn = isinstance(executor, TPSyncExecutor) and executor.p2p_managers is not None
+
+    if use_fn:
+
+        def handler(t: torch.Tensor) -> torch.Tensor:
+            return _TPAllReduceFn.apply(t, executor, sync_id)
+
+    else:
+
+        def handler(t: torch.Tensor) -> torch.Tensor:
+            return executor.allreduce(t, sync_id=sync_id)
 
     handler.__name__ = f"tp_allreduce_{sync_id}"
     return handler

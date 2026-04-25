@@ -36,6 +36,7 @@ two pages — longer ADRs rot faster.
    0009-trainer-to-cloud-progress-http
    0010-tp-grad-allreduce-operator
    0011-tp-row-parallel-g-operator
+   0012-tp-col-row-fusion
 
 .. toctree::
    :maxdepth: 1
