@@ -107,19 +107,13 @@ Requirements for Custom Losses
 Loss at Last Stage
 ------------------
 
-Loss is always computed at the last pipeline stage. The ``LabelDistributor``
-streams labels to last-stage workers:
+Loss is computed at the last pipeline stage. Pass labels to the trainer,
+not to per-worker shards — disTensor routes them to the last-stage
+workers for you.
 
-.. code-block:: text
+.. code-block:: python
 
-   Driver                    Last Stage Workers
-     │                              │
-     ├─── Labels ────────────────────►│ Compute loss
-     │                              │ loss.backward()
-     │◄─── Loss value ──────────────┤
-
-The loss value is replicated across all TP ranks at the last stage, ensuring
-consistent backward pass.
+   result = trainer.train_step(batch["input_ids"], batch["labels"])
 
 See Also
 --------
