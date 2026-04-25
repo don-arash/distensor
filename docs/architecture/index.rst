@@ -27,6 +27,7 @@ This section covers system design, implementation details, and optimization oppo
    data-plane/sync-patterns
    data-plane/communication
    data-plane/primitives
+   data-plane/numerical-correctness
 
 .. toctree::
    :maxdepth: 2

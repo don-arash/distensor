@@ -126,7 +126,7 @@ Best Practices
    ``CheckpointManager`` auto-detects the backend from the ``s3://`` /
    ``gs://`` path prefix.
 3. **Validate numerical correctness**: The sandbox
-   :doc:`/runbooks/advanced/gradient-correctness` scenario exercises
+   :doc:`/architecture/data-plane/numerical-correctness` scenario exercises
    the full save + reconstruct path against a single-process torch
    reference — run it after any change to the checkpoint, DP sync, or
    optimizer code to catch correctness regressions before they reach
@@ -175,6 +175,6 @@ See Also
 --------
 
 - :doc:`checkpointing` — checkpoint configuration and the two-path model
-- :doc:`/runbooks/advanced/gradient-correctness` — end-to-end numerical validation
+- :doc:`/architecture/data-plane/numerical-correctness` — end-to-end numerical validation
 - :doc:`troubleshooting` — debugging failures
 - :doc:`/runbooks/job-management/worker-allocation` — requesting replacements

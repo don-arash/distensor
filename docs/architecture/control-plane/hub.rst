@@ -45,7 +45,7 @@ gRPC Services
    * - ``TrainingService``
      - ``GetDiagnostics`` (parallel fan-out to every assigned worker,
        reads real ``ComputeBackend.memory_stats()`` and aggregates;
-       see :doc:`../../runbooks/advanced/gradient-correctness`) and
+       see :doc:`../data-plane/numerical-correctness`) and
        ``StreamMetrics``. ``ForwardBackward`` and ``OptimizerStep``
        are proto-level surface only and raise
        ``NotImplementedError`` on the hub side — real

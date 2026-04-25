@@ -3,7 +3,7 @@ Checkpoint Architecture
 
 Distributed checkpoint save and load. See
 :doc:`/runbooks/fault-management/checkpointing` for the user-facing guide
-and :doc:`/runbooks/advanced/gradient-correctness` for the end-to-end
+and :doc:`/architecture/data-plane/numerical-correctness` for the end-to-end
 numerical validation scenario that exercises this path.
 
 .. seealso::
@@ -226,7 +226,7 @@ Numerical Validation
 --------------------
 
 The sandbox scenario
-:doc:`/runbooks/advanced/gradient-correctness` runs one seeded
+:doc:`/architecture/data-plane/numerical-correctness` runs one seeded
 distributed training step through the full stack (Docker workers,
 gRPC, real TP/PP/DP sync executors, real ``DistributedOptimizer``),
 drives ``trainer.save_checkpoint`` to exercise the distributed save
@@ -242,4 +242,4 @@ See Also
 
 - :doc:`/runbooks/fault-management/checkpointing` — user-facing save/load guide
 - :doc:`/runbooks/fault-management/recovery` — recovery procedures
-- :doc:`/runbooks/advanced/gradient-correctness` — end-to-end numerical validation
+- :doc:`/architecture/data-plane/numerical-correctness` — end-to-end numerical validation
