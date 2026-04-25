@@ -37,6 +37,10 @@ two pages — longer ADRs rot faster.
    0010-tp-grad-allreduce-operator
    0011-tp-row-parallel-g-operator
    0012-tp-col-row-fusion
+   0013-zero3-sharding-and-reducescatter-dp-path
+   0014-fx-as-stage-ir-and-weights-only-allowlist
+   0015-1f1b-default-pipeline-schedule
+   0016-fail-stop-failure-model
 
 .. toctree::
    :maxdepth: 1
