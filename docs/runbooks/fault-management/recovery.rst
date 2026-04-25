@@ -3,41 +3,6 @@ Recovery and Fault Tolerance
 
 Handle failures and recover training jobs.
 
-Failure Detection
------------------
-
-disTensor detects failures at multiple levels:
-
-Worker Failures
-^^^^^^^^^^^^^^^
-
-The Hub detects worker failures via missed heartbeats (default: 30 seconds).
-
-.. code-block:: text
-
-   Worker ──heartbeat──► Hub
-   Worker ──heartbeat──► Hub
-   Worker ──────×───────► Hub (timeout)
-           │
-           └── Hub marks worker as FAILED
-
-Training Failures
-^^^^^^^^^^^^^^^^^
-
-The Trainer surfaces worker-side errors as ``TrainingError`` with the
-offending worker's id in ``details``. Network hiccups surface as
-``CommunicationError``.
-
-Network Failures
-^^^^^^^^^^^^^^^^
-
-gRPC retries with exponential backoff inside
-``distensor.comm.grpc_client.retry_call`` (default: 3 attempts, 1s base
-delay). Retries are only applied to idempotent calls — the checkpoint
-save path retries ``SaveCheckpointShard`` automatically, while
-non-idempotent calls like ``ForwardBackward`` surface the error to the
-caller on the first failure.
-
 Manual Recovery
 ---------------
 
@@ -93,31 +58,15 @@ before the training loop starts.
 Checkpoint-Based Recovery
 -------------------------
 
-To make manual recovery fast, checkpoint regularly. Because the Trainer
-tears down worker connections in ``trainer.run()``'s ``finally`` block,
-a save that runs **after** ``run()`` returns would silently fall
-through to the single-process ``save_local`` path and persist stale
-initial weights. Drive the save from a ``TrainingCallback`` instead,
-so the save hook fires while workers are still live and routes
-through ``DistributedCheckpointer.save_distributed``:
+To make manual recovery fast, checkpoint regularly via a
+``TrainingCallback`` so the save fires while workers are still live and
+routes through ``DistributedCheckpointer.save_distributed``. See
+:doc:`checkpointing` for the canonical ``PeriodicCheckpoint`` definition
+and the rationale for the callback pattern.
 
 .. code-block:: python
 
    from distensor.training import Trainer
-   from distensor.training.hooks import TrainingCallback
-
-
-   class PeriodicCheckpoint(TrainingCallback):
-       """Save every N steps via the distributed path."""
-
-       def __init__(self, path_template: str, every_n_steps: int) -> None:
-           self._template = path_template
-           self._every = every_n_steps
-
-       def on_step_end(self, trainer, state, result) -> None:
-           if state.step > 0 and state.step % self._every == 0:
-               trainer.save_checkpoint(self._template.format(step=state.step))
-
 
    trainer = Trainer(
        model=dist_model,
@@ -134,13 +83,6 @@ through ``DistributedCheckpointer.save_distributed``:
        hub_endpoint="localhost:50051",
    )
    new_trainer.run(data_loader, epochs=10, resume_from="checkpoints/step_005000")
-
-Why a callback and not a line in the training loop? The
-orchestrator-level training loop lives *inside* ``trainer.run()`` — you
-can only get at it by registering a callback. Saving from outside
-``run()`` misses the live-worker window. See
-:doc:`/runbooks/fault-management/checkpointing` for the full rationale
-and the list of hook points.
 
 Preemption Handling
 -------------------
@@ -184,7 +126,7 @@ Best Practices
    ``CheckpointManager`` auto-detects the backend from the ``s3://`` /
    ``gs://`` path prefix.
 3. **Validate numerical correctness**: The sandbox
-   :doc:`/runbooks/advanced/gradient-correctness` scenario exercises
+   :doc:`/architecture/data-plane/numerical-correctness` scenario exercises
    the full save + reconstruct path against a single-process torch
    reference — run it after any change to the checkpoint, DP sync, or
    optimizer code to catch correctness regressions before they reach
@@ -194,10 +136,45 @@ Best Practices
 5. **Lease headroom**: Extend cloud-plane worker leases before expiry
    (15 min buffer) to avoid spurious failures mid-step.
 
+How It Works
+------------
+
+disTensor detects failures at multiple levels.
+
+Worker Failures
+^^^^^^^^^^^^^^^
+
+The Hub detects worker failures via missed heartbeats (default: 30 seconds).
+
+.. code-block:: text
+
+   Worker ──heartbeat──► Hub
+   Worker ──heartbeat──► Hub
+   Worker ──────×───────► Hub (timeout)
+           │
+           └── Hub marks worker as FAILED
+
+Training Failures
+^^^^^^^^^^^^^^^^^
+
+The Trainer surfaces worker-side errors as ``TrainingError`` with the
+offending worker's id in ``details``. Network hiccups surface as
+``CommunicationError``.
+
+Network Failures
+^^^^^^^^^^^^^^^^
+
+gRPC retries with exponential backoff inside
+``distensor.comm.grpc_client.retry_call`` (default: 3 attempts, 1s base
+delay). Retries are only applied to idempotent calls — the checkpoint
+save path retries ``SaveCheckpointShard`` automatically, while
+non-idempotent calls like ``ForwardBackward`` surface the error to the
+caller on the first failure.
+
 See Also
 --------
 
 - :doc:`checkpointing` — checkpoint configuration and the two-path model
-- :doc:`/runbooks/advanced/gradient-correctness` — end-to-end numerical validation
+- :doc:`/architecture/data-plane/numerical-correctness` — end-to-end numerical validation
 - :doc:`troubleshooting` — debugging failures
 - :doc:`/runbooks/job-management/worker-allocation` — requesting replacements

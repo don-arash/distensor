@@ -24,9 +24,6 @@ disTensor provides explicit control over four dimensions of parallelism:
    * - **Pipeline Parallel (PP)**
      - Split model into sequential stages
      - Fit large models across workers
-   * - **Context Parallel (CP)**
-     - Split sequence dimension
-     - Long sequences (coming soon)
 
 Configure parallelism with ``ParallelConfig``:
 

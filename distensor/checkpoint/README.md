@@ -402,7 +402,7 @@ make sandbox-down
 ```
 
 The `grad_correctness` scenario
-([docs](../../docs/runbooks/advanced/gradient-correctness.rst)) runs one
+([docs](../../docs/architecture/data-plane/numerical-correctness.rst)) runs one
 seeded distributed training step, drives `trainer.save_checkpoint` to
 trigger `save_distributed`, walks the resulting manifest via
 `sandbox.state_gather.reconstruct_state_dict`, and asserts the recovered

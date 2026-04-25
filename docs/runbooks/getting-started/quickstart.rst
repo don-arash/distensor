@@ -1,7 +1,10 @@
 Quickstart
 ==========
 
-Get up and running with disTensor in minutes.
+You've seen the home-page tour of a full disTensor training run. This page
+is the short companion: install the SDK, set credentials, and confirm the
+mesh is reachable. For the end-to-end model + sharding + ``trainer.run()``
+walkthrough, follow the runbooks under :doc:`../training-lifecycle/training-loop`.
 
 Installation
 ------------
@@ -16,42 +19,42 @@ Installation
 
 For compute providers, see :doc:`../providers/install-macos`.
 
-Initialize a Session
---------------------
+Credentials
+-----------
+
+Cloud and sandbox modes require an API key. Set
+``DISTENSOR_API_KEY`` (and optionally ``DISTENSOR_HUB_ENDPOINT``) in your
+environment — full setup, including TLS variables and the credentials
+file fallback, lives in :doc:`environment`.
+
+Confirm the Mesh
+----------------
 
 .. code-block:: python
 
    import distensor as ds
 
-   # Local mode — simulated mesh, no hub needed
+   # Local mode — simulated mesh, no hub or API key needed.
    ds.init(mode="local")
 
-   # Check available workers
    mesh = ds.query_mesh()
    print(f"Available workers: {mesh.available_workers}")
 
-For cloud mode, provide an API key:
+For cloud mode, after exporting ``DISTENSOR_API_KEY``:
 
 .. code-block:: python
 
-   ds.init(mode="cloud", api_key="dt_u_...")
-
-Environment Variables
----------------------
-
-For cloud deployments, configure these environment variables:
-
-.. code-block:: bash
-
-   export DISTENSOR_API_KEY=dt_u_your_api_key
-   export DISTENSOR_HUB_ENDPOINT=<your-hub-server>:50051
+   ds.init(mode="cloud")
+   mesh = ds.query_mesh()
 
 Next Steps
 ----------
 
-- :doc:`../training-lifecycle/training-loop` - Wrap your existing training code
-- :doc:`../job-management/cloud-api` - Create and manage runs via the Cloud API
-- :doc:`../job-management/monitoring` - Monitor progress and metrics
+- :doc:`concepts` — vocabulary used throughout the runbooks
+- :doc:`environment` — environment variables, credentials, TLS
+- :doc:`../training-lifecycle/training-loop` — wrap your existing PyTorch loop
+- :doc:`../job-management/cloud-api` — create and manage runs via the Cloud API
+- :doc:`../job-management/monitoring` — monitor progress and metrics
 
 .. seealso::
 

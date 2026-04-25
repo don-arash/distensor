@@ -47,22 +47,36 @@ built-in callback — write a short
 :doc:`/runbooks/advanced/custom-callbacks` for a ready-to-use W&B
 template and the general hook surface.
 
-Manual Step Monitoring
-----------------------
+Per-Step Monitoring via Callback
+--------------------------------
 
-``trainer.train_step`` returns a :class:`distensor.training.StepResult`
-with per-step metrics:
+For per-step metrics, attach :class:`distensor.training.LoggingCallback`
+(or a custom :class:`distensor.training.TrainingCallback`) to
+``trainer.run()``. Each callback receives a
+:class:`distensor.training.StepResult` from ``on_step_end``:
 
 .. code-block:: python
 
-   for batch in loader:
-       result = trainer.train_step(batch["input_ids"], batch["labels"])
-       print(
-           f"step={result.step} loss={result.loss:.4f} "
-           f"grad_norm={result.grad_norm:.4f} "
-           f"fwd={result.forward_ms:.1f}ms bwd={result.backward_ms:.1f}ms "
-           f"sync={result.sync_ms:.1f}ms step={result.step_ms:.1f}ms"
-       )
+   from distensor.training import LoggingCallback, Trainer, TrainingCallback
+
+
+   class StepMetrics(TrainingCallback):
+       def on_step_end(self, trainer, state, result) -> None:
+           print(
+               f"step={result.step} loss={result.loss:.4f} "
+               f"grad_norm={result.grad_norm:.4f} "
+               f"fwd={result.forward_ms:.1f}ms bwd={result.backward_ms:.1f}ms "
+               f"sync={result.sync_ms:.1f}ms step={result.step_ms:.1f}ms"
+           )
+
+
+   trainer = Trainer(
+       model=dist_model,
+       optimizer=dist_optimizer,
+       hub_endpoint="localhost:50051",
+       callbacks=[LoggingCallback(log_every_n_steps=10), StepMetrics()],
+   )
+   trainer.run(loader, epochs=5)
 
 StepResult Fields
 ^^^^^^^^^^^^^^^^^

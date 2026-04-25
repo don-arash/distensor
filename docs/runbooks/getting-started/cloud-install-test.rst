@@ -11,12 +11,14 @@ Prerequisites
   or on Railway/production).
 - Python 3.10+ available on the host.
 
-Set the cloud API base URL for the rest of this guide:
+Set the cloud API base URL for the rest of this guide. See
+:doc:`environment` for the canonical ``DISTENSOR_API_KEY`` setup used
+below.
 
 .. code-block:: bash
 
-   # Railway staging
-   CLOUD=https://console-development-b927.up.railway.app/api
+   # Hosted cloud
+   CLOUD=https://<your-cloud-host>/api
 
    # Local Docker
    # CLOUD=http://localhost:8000
@@ -77,12 +79,16 @@ Point the provider at the hub.  When auth is disabled on the hub, pass any
        --node-id test-provider-1 \
        --status-port 50054
 
-**Remote hub fronted by a Railway TCP proxy** (the typical hosted
-deployment).  Use the ``*.proxy.rlwy.net:<port>`` endpoint surfaced by
-``railway domain`` on the hub service, and pass ``--tls`` plus
-``--tls-ca`` pointing at the hub's CA certificate (download from
-``$CLOUD/install/hub-ca.pem`` for development hubs, or use your own
-private-CA bundle in production).
+**Remote hub fronted by a TCP proxy** (the typical hosted deployment).
+Use the ``<hub-tcp-host>:<port>`` endpoint advertised by your cloud
+admin, and pass ``--tls`` plus ``--tls-ca`` pointing at the hub's CA
+certificate (download from ``$CLOUD/install/hub-ca.pem`` for development
+hubs, or use your own private-CA bundle in production).
+
+.. note::
+
+   To find your TCP proxy endpoint, check the Railway dashboard or your
+   cloud admin.
 
 .. code-block:: bash
 
@@ -90,7 +96,7 @@ private-CA bundle in production).
 
    DISTENSOR_API_KEY=dt_p_test \
      distensor-server run \
-       --hub yamabiko.proxy.rlwy.net:33131 \
+       --hub <hub-tcp-host>:<port> \
        --tls \
        --tls-ca /etc/distensor/hub-ca.pem \
        --device cpu \
@@ -144,7 +150,7 @@ local-Docker and remote-TLS is which env vars are set.
 
    ds.reset()
 
-**Remote hub fronted by a Railway TCP proxy:**
+**Remote hub fronted by a TCP proxy:**
 
 .. code-block:: python
 
@@ -152,7 +158,7 @@ local-Docker and remote-TLS is which env vars are set.
    import distensor as ds
 
    ds.reset()
-   os.environ["DISTENSOR_HUB_ENDPOINT"] = "yamabiko.proxy.rlwy.net:33131"
+   os.environ["DISTENSOR_HUB_ENDPOINT"] = "<hub-tcp-host>:<port>"
    os.environ["DISTENSOR_HUB_TLS"] = "1"
    os.environ["DISTENSOR_HUB_TLS_CA"] = "/etc/distensor/hub-ca.pem"
    ds.init(mode="cloud", api_key="dt_u_test")

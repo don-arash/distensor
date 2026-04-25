@@ -8,9 +8,9 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    :maxdepth: 2
    :caption: Getting Started
 
+   getting-started/concepts
    getting-started/quickstart
    getting-started/environment
-   getting-started/concepts
    getting-started/cloud-install-test
 
 .. toctree::
@@ -31,6 +31,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    job-management/cloud-api
    job-management/worker-allocation
    job-management/monitoring
+   job-management/cost-and-billing
 
 .. toctree::
    :maxdepth: 2
@@ -46,7 +47,9 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    :caption: Providers
 
    providers/install-macos
+   providers/install-linux
    providers/tui
+   providers/earnings-and-trust
 
 .. toctree::
    :maxdepth: 2
@@ -56,4 +59,4 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    advanced/pick-your-parallelism
    advanced/custom-callbacks
    advanced/profiling
-   advanced/gradient-correctness
+   advanced/numerical-correctness

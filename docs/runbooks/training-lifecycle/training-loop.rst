@@ -21,31 +21,22 @@ Key public APIs used below (all re-exported from ``distensor``):
 - :func:`distensor.estimate_cost` — estimate training cost
 - :class:`distensor.ParallelConfig` — parallelism configuration
 - :class:`distensor.AllocationConstraints` — allocation requirements
-- :class:`distensor.StageMapping` — pipeline stage mapping
-- :class:`distensor.TensorParallelSpec` — tensor parallel sharding spec
 - :class:`distensor.nn.DistributedModel` — distributed model wrapper
 - :class:`distensor.optim.DistributedOptimizer` — distributed optimizer
 - :class:`distensor.training.Trainer` — training orchestrator
 
+For sharding/pipeline types (:class:`distensor.nn.StageMapping`,
+:class:`distensor.nn.ShardingSpec`, :class:`distensor.nn.Shard`,
+:class:`distensor.nn.Replicate`) see :doc:`/modules/training` and
+:doc:`model-setup`.
+
 Authentication
 --------------
 
-disTensor uses API keys for cloud modes (``sandbox`` and ``cloud``).
-Keys are resolved in this order:
-
-1. Explicit ``api_key`` argument to :func:`distensor.init`
-2. ``DISTENSOR_API_KEY`` environment variable
-3. ``~/.distensor/credentials`` file
-
-.. code-block:: bash
-
-   # Option 1: Environment variable (recommended for CI/CD)
-   export DISTENSOR_API_KEY="dt_u_your_api_key_here"
-
-   # Option 2: Credentials file (recommended for local dev)
-   mkdir -p ~/.distensor
-   echo "dt_u_your_api_key_here" > ~/.distensor/credentials
-   chmod 600 ~/.distensor/credentials
+disTensor uses API keys for cloud modes (``sandbox`` and ``cloud``). Keys
+resolve from the explicit ``api_key`` argument, then ``DISTENSOR_API_KEY``,
+then ``~/.distensor/credentials``. See :doc:`../getting-started/environment`
+for the canonical setup.
 
 Execution Modes
 ---------------
@@ -118,7 +109,7 @@ Basic Cloud Integration
    import torch
    import distensor as ds
 
-   from distensor.nn import DistributedModel
+   from distensor.nn import DistributedModel, StageMapping, ShardingSpec, Shard
    from distensor.optim import DistributedOptimizer
    from distensor.training import Trainer
 
@@ -132,19 +123,19 @@ Basic Cloud Integration
    # 3. Parallelism config + sharding
    config = ds.ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
 
-   stage_mapping = ds.StageMapping({
-       "embedding": 0,
-       "layers.0": 0,
-       "layers.1": 0,
-       "layers.2": 1,
-       "layers.3": 1,
-       "head": 1,
+   stage_mapping = StageMapping.from_dict({
+       0: ["embedding", "layers.0", "layers.1"],
+       1: ["layers.2", "layers.3", "head"],
    })
 
-   tp_spec = ds.TensorParallelSpec(
-       column_parallel=["layers.*.mlp.fc1", "layers.*.attn.qkv"],
-       row_parallel=["layers.*.mlp.fc2", "layers.*.attn.proj"],
-   )
+   tp_spec = ShardingSpec.from_dict({
+       # Column-parallel (shard output dim)
+       "layers.*.attn.qkv.weight": Shard(dim=0),
+       "layers.*.mlp.fc1.weight": Shard(dim=0),
+       # Row-parallel (shard input dim; AllReduce after forward)
+       "layers.*.attn.proj.weight": Shard(dim=1),
+       "layers.*.mlp.fc2.weight": Shard(dim=1),
+   })
 
    # 4. Wrap model and optimizer
    dist_model = DistributedModel(
@@ -296,26 +287,16 @@ subclass instead. See :doc:`/runbooks/advanced/custom-callbacks` for
 ready-to-use templates (including the distributed-checkpoint pattern
 that must fire from inside ``trainer.run()``).
 
+``PeriodicCheckpoint`` is defined in
+:doc:`/runbooks/fault-management/checkpointing`; reuse it here.
+
 .. code-block:: python
 
    from distensor.training import (
        EarlyStoppingCallback,
        LoggingCallback,
        Trainer,
-       TrainingCallback,
    )
-   from distensor.training.hooks import TrainingState
-
-
-   class PeriodicCheckpoint(TrainingCallback):
-       def __init__(self, path_template: str, every_n_steps: int) -> None:
-           self._template = path_template
-           self._every = every_n_steps
-
-       def on_step_end(self, trainer, state: TrainingState, result) -> None:
-           if state.step > 0 and state.step % self._every == 0:
-               trainer.save_checkpoint(self._template.format(step=state.step))
-
 
    trainer = Trainer(
        model=dist_model,
