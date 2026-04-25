@@ -47,31 +47,41 @@ live, so the save correctly routes through
 surface and the
 :ref:`distributed-checkpoint-callback` template.
 
-Manual Checkpointing Mid-Training
----------------------------------
+Periodic Checkpointing via Callback
+-----------------------------------
 
-When you drive the loop yourself with ``trainer.train_step()`` instead
-of ``trainer.run()``, you control when workers are torn down and can
-call ``trainer.save_checkpoint`` directly between steps. This requires
-manually invoking ``trainer._setup_workers()`` first:
+To checkpoint every N steps inside ``trainer.run()``, write a small
+:class:`~distensor.training.TrainingCallback` that delegates to
+``trainer.save_checkpoint`` from ``on_step_end``. The callback fires
+while workers are live, so the save routes through
+``DistributedCheckpointer.save_distributed`` correctly:
 
 .. code-block:: python
 
-   trainer = Trainer(model=dist_model, optimizer=dist_optimizer, hub_endpoint="localhost:50051")
-   trainer._setup_workers()
-   trainer._load_model_shards()
-   try:
-       for step, batch in enumerate(data_loader):
-           trainer.train_step(batch["input_ids"], batch["labels"])
-           if step % 500 == 0:
-               trainer.save_checkpoint(f"checkpoints/step_{step:06d}")
-   finally:
-       trainer._teardown_workers()
+   from distensor.training import Trainer, TrainingCallback
+   from distensor.training.hooks import TrainingState
 
-This pattern is used by the ``grad_correctness`` scenario (indirectly,
-via the ``on_train_end`` hook rather than a bare try/finally) and by
-tests that need full control over the setup/teardown boundary. It is
-not the recommended public API — prefer the callback pattern above.
+
+   class PeriodicCheckpoint(TrainingCallback):
+       def __init__(self, path_template: str, every_n_steps: int) -> None:
+           self._template = path_template
+           self._every = every_n_steps
+
+       def on_step_end(self, trainer, state: TrainingState, result) -> None:
+           if state.step > 0 and state.step % self._every == 0:
+               trainer.save_checkpoint(self._template.format(step=state.step))
+
+
+   trainer = Trainer(
+       model=dist_model,
+       optimizer=dist_optimizer,
+       hub_endpoint="localhost:50051",
+       callbacks=[PeriodicCheckpoint("checkpoints/step_{step:06d}", every_n_steps=500)],
+   )
+   trainer.run(data_loader, epochs=10)
+
+The callback pattern is the recommended public API. See
+:doc:`/runbooks/advanced/custom-callbacks` for the full hook surface.
 
 Resume from Checkpoint
 ----------------------

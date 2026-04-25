@@ -16,7 +16,7 @@ The central wrapper around your `torch.nn.Module`. It:
 ### 2. `StageMapping` (Pipeline Parallelism)
 Defines how layers are partitioned into pipeline stages. It uses a flexible string-based syntax to map module names to stage IDs.
 
-### 3. `TensorParallelSpec` (Tensor Parallelism)
+### 3. `ShardingSpec` (Tensor Parallelism)
 Defines how individual tensors are sharded across devices. Required when `tensor_parallel > 1`. It supports row/column sharding and replication.
 
 ---
@@ -58,11 +58,11 @@ print(f"Stage 0 Est. Memory: {analysis.memory_per_stage[0] / 1e9:.2f} GB")
 ### Advanced Example (3D Parallelism: DP + TP + PP)
 
 ```python
-from distensor.nn import TensorParallelSpec, Shard, Replicate
+from distensor.nn import ShardingSpec, Shard, Replicate
 
 # 1. Define Tensor Parallel strategy
 # Use glob patterns to match parameter names
-tp_spec = TensorParallelSpec({
+tp_spec = ShardingSpec.from_dict({
     "layers.*.self_attn.q_proj.weight": Shard(dim=0),  # Column Parallel
     "layers.*.self_attn.o_proj.weight": Shard(dim=1),  # Row Parallel
     "norm.weight": Replicate(),                        # Replicate small weights
@@ -148,7 +148,7 @@ dist_model = DistributedModel.from_pretrained(
 ## 📐 Design Choices & Production Implications
 
 ### 1. Explicit Configuration over Magic
-**Design Choice:** We require users to explicitly define `StageMapping` and `TensorParallelSpec`.
+**Design Choice:** We require users to explicitly define `StageMapping` and `ShardingSpec`.
 **Implication:** This prevents "magical" auto-sharding failures in production. You know exactly where every layer lives and how every tensor is split. It ensures reproducibility and allows for manual tuning of load balancing.
 
 ### 2. Dual Execution Mode

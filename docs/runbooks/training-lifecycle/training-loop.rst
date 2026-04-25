@@ -21,11 +21,14 @@ Key public APIs used below (all re-exported from ``distensor``):
 - :func:`distensor.estimate_cost` — estimate training cost
 - :class:`distensor.ParallelConfig` — parallelism configuration
 - :class:`distensor.AllocationConstraints` — allocation requirements
-- :class:`distensor.StageMapping` — pipeline stage mapping
-- :class:`distensor.TensorParallelSpec` — tensor parallel sharding spec
 - :class:`distensor.nn.DistributedModel` — distributed model wrapper
 - :class:`distensor.optim.DistributedOptimizer` — distributed optimizer
 - :class:`distensor.training.Trainer` — training orchestrator
+
+For sharding/pipeline types (:class:`distensor.nn.StageMapping`,
+:class:`distensor.nn.ShardingSpec`, :class:`distensor.nn.Shard`,
+:class:`distensor.nn.Replicate`) see :doc:`/modules/training` and
+:doc:`model-setup`.
 
 Authentication
 --------------
@@ -118,7 +121,7 @@ Basic Cloud Integration
    import torch
    import distensor as ds
 
-   from distensor.nn import DistributedModel
+   from distensor.nn import DistributedModel, StageMapping, ShardingSpec, Shard
    from distensor.optim import DistributedOptimizer
    from distensor.training import Trainer
 
@@ -132,19 +135,19 @@ Basic Cloud Integration
    # 3. Parallelism config + sharding
    config = ds.ParallelConfig(data_parallel=2, tensor_parallel=2, pipeline_parallel=2)
 
-   stage_mapping = ds.StageMapping({
-       "embedding": 0,
-       "layers.0": 0,
-       "layers.1": 0,
-       "layers.2": 1,
-       "layers.3": 1,
-       "head": 1,
+   stage_mapping = StageMapping.from_dict({
+       0: ["embedding", "layers.0", "layers.1"],
+       1: ["layers.2", "layers.3", "head"],
    })
 
-   tp_spec = ds.TensorParallelSpec(
-       column_parallel=["layers.*.mlp.fc1", "layers.*.attn.qkv"],
-       row_parallel=["layers.*.mlp.fc2", "layers.*.attn.proj"],
-   )
+   tp_spec = ShardingSpec.from_dict({
+       # Column-parallel (shard output dim)
+       "layers.*.attn.qkv.weight": Shard(dim=0),
+       "layers.*.mlp.fc1.weight": Shard(dim=0),
+       # Row-parallel (shard input dim; AllReduce after forward)
+       "layers.*.attn.proj.weight": Shard(dim=1),
+       "layers.*.mlp.fc2.weight": Shard(dim=1),
+   })
 
    # 4. Wrap model and optimizer
    dist_model = DistributedModel(

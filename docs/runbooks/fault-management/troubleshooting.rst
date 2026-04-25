@@ -72,7 +72,7 @@ Training Failures
 **Solutions:**
 
 1. Lower learning rate
-2. Enable gradient clipping: ``grad_clip_norm=1.0``
+2. Enable gradient clipping: ``grad_clip=1.0``
 3. Check data for invalid values
 4. Reduce batch size
 
