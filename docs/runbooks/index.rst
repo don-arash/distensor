@@ -30,6 +30,7 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    job-management/cloud-api
    job-management/worker-allocation
    job-management/monitoring
+   job-management/cost-and-billing
 
 .. toctree::
    :maxdepth: 2
@@ -44,7 +45,9 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    :caption: Providers
 
    providers/install-macos
+   providers/install-linux
    providers/tui
+   providers/earnings-and-trust
 
 .. toctree::
    :maxdepth: 2
