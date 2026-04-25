@@ -138,15 +138,28 @@ def _build_toy_transformer_stages(model: ToyTransformer, pp_degree: int) -> Stag
         all_modules = ["embed"] + [f"layers.{i}" for i in range(num_layers)] + ["head"]
         return StageMapping.from_dict({0: all_modules})
 
+    # Split on even-layer boundaries so each (col, row) pair stays within
+    # one stage. With ``build_tp_spec``'s alternating layout (even=col,
+    # odd=row), this guarantees every PP-stage boundary lands *after* a
+    # row-parallel layer (full+replicated activation, ready for
+    # consumption by the next stage's col-parallel input). Splitting
+    # between a col and a row across stages would feed a sharded-input
+    # row-parallel layer with a full-dim activation. ``num_layers=2``
+    # yields a single col→row pair → all layers in stage 0; tests that
+    # need more balanced stages should use a higher ``num_layers``.
     if pp_degree == 2:
-        # Stage 0: embed + first half of layers; Stage 1: second half + head.
-        mid = num_layers // 2
-        stage0 = ["embed"] + [f"layers.{i}" for i in range(mid)]
-        stage1 = [f"layers.{i}" for i in range(mid, num_layers)] + ["head"]
+        # Round to the next even boundary so the split point falls between
+        # col→row pairs. With ``num_layers=2``, ``mid_pair_aligned == 2``
+        # → stage 0 holds all layers; stage 1 only has the head.
+        half = num_layers // 2
+        mid_pair_aligned = ((half + 1) // 2) * 2
+        stage0 = ["embed"] + [f"layers.{i}" for i in range(mid_pair_aligned)]
+        stage1 = [f"layers.{i}" for i in range(mid_pair_aligned, num_layers)] + ["head"]
         return StageMapping.from_dict({0: stage0, 1: stage1})
 
-    # General case: distribute layers across middle stages
-    # Stage 0 always has embed + layers container, last stage always has head
+    # General case: distribute layers across middle stages, snapping each
+    # boundary to the next even-layer index so we never split a col→row
+    # pair across stages.
     layers_per_stage = num_layers // pp_degree
     remainder = num_layers % pp_degree
 
