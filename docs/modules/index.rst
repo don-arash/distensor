@@ -1,41 +1,32 @@
 Module Reference
 ================
 
-Detailed documentation for each disTensor module. These READMEs provide
-in-depth implementation details, usage examples, and API references.
+If you're writing a training job, start with :doc:`nn` (declare sharding),
+then :doc:`training` (Trainer + callbacks), then :doc:`optim`
+(DistributedOptimizer), then :doc:`data` (DataLoader). The rest are internal.
 
 .. toctree::
    :maxdepth: 1
-   :caption: Core Modules
-
-   hub
-   cloud
-   training
-   node
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Model & Optimization
+   :caption: Trainer surface
 
    nn
+   training
    optim
    data
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Communication
-
-   comm
-   sync
-   primitives
-   proto
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Infrastructure
-
-   graph
    mesh
    checkpoint
    profiling
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Internal — for contributors
+
+   hub
+   cloud
+   node
+   comm
+   proto
+   sync
+   primitives
+   graph
    auth
