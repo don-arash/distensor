@@ -5,6 +5,13 @@ Optimize training throughput and efficiency. All tuning knobs below map to real
 fields on ``ParallelConfig``, ``DistributedOptimizer``, ``DataLoader``, and
 ``Trainer``.
 
+.. note::
+
+   Before tuning, pick the right axes. See
+   :doc:`pick-your-parallelism` for the DP/TP/PP/ZeRO-3 decision matrix
+   and the composition rules. Tuning a misconfigured layout has
+   diminishing returns.
+
 Pipeline Schedule Selection
 ---------------------------
 

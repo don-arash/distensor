@@ -52,3 +52,10 @@ Next Steps
 - :doc:`../training-lifecycle/training-loop` - Wrap your existing training code
 - :doc:`../job-management/cloud-api` - Create and manage runs via the Cloud API
 - :doc:`../job-management/monitoring` - Monitor progress and metrics
+
+.. seealso::
+
+   First-run errors out of :class:`~distensor.nn.DistributedModel` or
+   :class:`~distensor.ParallelConfig`? See
+   :doc:`../fault-management/debugging-misconfiguration` for the error
+   message → cause → fix table.

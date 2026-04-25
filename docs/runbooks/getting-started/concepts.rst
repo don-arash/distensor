@@ -122,4 +122,6 @@ See Also
 --------
 
 - :doc:`quickstart` - Get started quickly
+- :doc:`/runbooks/training-lifecycle/sharding-strategies` - Megatron-style
+  TP patterns, with a worked example
 - :doc:`/architecture/system-design/overview` - Detailed architecture

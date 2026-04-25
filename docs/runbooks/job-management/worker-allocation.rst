@@ -255,5 +255,7 @@ See Also
 
 - :doc:`cloud-api` — HTTP Cloud API (lease extension, run metadata)
 - :doc:`monitoring` — Monitoring runs and workers
+- :doc:`/runbooks/advanced/pick-your-parallelism` — choosing DP/TP/PP
+  before requesting an allocation
 - :doc:`/runbooks/fault-management/recovery` — Handling worker failures
 - :doc:`/architecture/control-plane/cloud` — Cloud architecture
