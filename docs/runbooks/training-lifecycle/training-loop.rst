@@ -30,22 +30,10 @@ Key public APIs used below (all re-exported from ``distensor``):
 Authentication
 --------------
 
-disTensor uses API keys for cloud modes (``sandbox`` and ``cloud``).
-Keys are resolved in this order:
-
-1. Explicit ``api_key`` argument to :func:`distensor.init`
-2. ``DISTENSOR_API_KEY`` environment variable
-3. ``~/.distensor/credentials`` file
-
-.. code-block:: bash
-
-   # Option 1: Environment variable (recommended for CI/CD)
-   export DISTENSOR_API_KEY="dt_u_your_api_key_here"
-
-   # Option 2: Credentials file (recommended for local dev)
-   mkdir -p ~/.distensor
-   echo "dt_u_your_api_key_here" > ~/.distensor/credentials
-   chmod 600 ~/.distensor/credentials
+disTensor uses API keys for cloud modes (``sandbox`` and ``cloud``). Keys
+resolve from the explicit ``api_key`` argument, then ``DISTENSOR_API_KEY``,
+then ``~/.distensor/credentials``. See :doc:`../getting-started/environment`
+for the canonical setup.
 
 Execution Modes
 ---------------
@@ -296,26 +284,16 @@ subclass instead. See :doc:`/runbooks/advanced/custom-callbacks` for
 ready-to-use templates (including the distributed-checkpoint pattern
 that must fire from inside ``trainer.run()``).
 
+``PeriodicCheckpoint`` is defined in
+:doc:`/runbooks/fault-management/checkpointing`; reuse it here.
+
 .. code-block:: python
 
    from distensor.training import (
        EarlyStoppingCallback,
        LoggingCallback,
        Trainer,
-       TrainingCallback,
    )
-   from distensor.training.hooks import TrainingState
-
-
-   class PeriodicCheckpoint(TrainingCallback):
-       def __init__(self, path_template: str, every_n_steps: int) -> None:
-           self._template = path_template
-           self._every = every_n_steps
-
-       def on_step_end(self, trainer, state: TrainingState, result) -> None:
-           if state.step > 0 and state.step % self._every == 0:
-               trainer.save_checkpoint(self._template.format(step=state.step))
-
 
    trainer = Trainer(
        model=dist_model,

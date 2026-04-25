@@ -8,9 +8,9 @@ These runbooks cover the complete training job lifecycle, from setup to fault re
    :maxdepth: 2
    :caption: Getting Started
 
+   getting-started/concepts
    getting-started/quickstart
    getting-started/environment
-   getting-started/concepts
    getting-started/cloud-install-test
 
 .. toctree::
