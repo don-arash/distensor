@@ -1,0 +1,219 @@
+name: Release
+
+# End-to-end PyPI release pipeline. Triggered when a `v*` tag is pushed.
+#
+# Design (issue #88): publish only fires when EVERY check on the tagged
+# SHA has concluded green, not just the gates listed in this file's
+# `needs:` chain. We achieve that by polling the GitHub Checks API for
+# all check-suites on the SHA and asserting every one is `success`,
+# `skipped`, or `neutral` before the publish job runs.
+#
+# Why split from ci.yml: keeping publish in ci.yml meant the `needs:`
+# list was hand-maintained — any new CI job added later would silently
+# bypass the publish gate. Splitting into its own workflow lets us
+# query "every OTHER workflow's status on this SHA" with no risk of
+# the gate waiting for itself.
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  # ============================================================================
+  # Tag must point at a commit already on main. Same logic as the prior
+  # ci.yml::verify-tag job; kept here to keep the release pipeline
+  # self-contained.
+  # ============================================================================
+  verify-tag-on-main:
+    name: Verify tag is reachable from main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check ancestry
+        run: |
+          git fetch origin main --quiet
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "✓ ${GITHUB_REF_NAME} (${GITHUB_SHA}) is reachable from main"
+          else
+            echo "::error::Tag ${GITHUB_REF_NAME} points at a commit not on main."
+            echo "Merge develop→main before tagging, or re-tag a commit already on main."
+            exit 1
+          fi
+
+  # ============================================================================
+  # The tagged commit must have been introduced by a merged pull request.
+  # Without branch protection (the repo is on a free private plan and so
+  # cannot enforce protected-branch rules), this is the only way to assert
+  # human review happened before the SHA landed.
+  #
+  # Uses the GitHub commits→pulls API: it returns every PR whose head ref
+  # contains the commit. We require at least one to be merged.
+  # ============================================================================
+  verify-pr-provenance:
+    name: Verify SHA came from a merged PR
+    runs-on: ubuntu-latest
+    needs: [verify-tag-on-main]
+    steps:
+      - name: Query commit's PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prs=$(gh api -H "Accept: application/vnd.github+json" \
+            "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+            --jq '[.[] | {number, state, merged_at}]')
+          echo "PRs containing ${GITHUB_SHA}:"
+          echo "$prs"
+          merged_count=$(echo "$prs" | jq '[.[] | select(.merged_at != null)] | length')
+          if [ "$merged_count" -eq 0 ]; then
+            echo "::error::No merged PR contains ${GITHUB_SHA}. Refusing to release."
+            echo "::error::A release tag must point at a commit that landed via a merged PR."
+            exit 1
+          fi
+          echo "✓ Found ${merged_count} merged PR(s) containing this SHA."
+
+  # ============================================================================
+  # Wait for every OTHER workflow on this SHA to finish, then assert each
+  # is success/skipped/neutral. This is the core gate — it makes the
+  # publish trigger sensitive to *all* CI signals on the tagged commit,
+  # not just the ones we remembered to list in `needs:`.
+  #
+  # Filters out check-runs from this Release workflow itself by name,
+  # because waiting for ourselves would deadlock.
+  #
+  # Polls every 30s; max 30 minutes. The post-merge ci.yml run on `main`
+  # for the tagged SHA usually finishes in under 10.
+  # ============================================================================
+  wait-for-all-green:
+    name: Wait for all CI green on tagged SHA
+    runs-on: ubuntu-latest
+    needs: [verify-tag-on-main, verify-pr-provenance]
+    timeout-minutes: 35
+    steps:
+      - name: Poll check-suites for ${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_WAIT_SECONDS: '1800'
+          POLL_INTERVAL: '30'
+          # Exclude check-runs whose check-suite is associated with THIS
+          # workflow (Release). The check_suite payload from the API
+          # carries a `workflow_run` object whose `name` is the workflow
+          # display name — match against this file's `name:` field.
+          OWN_WORKFLOW: 'Release'
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          while :; do
+            now=$(date +%s)
+            elapsed=$((now - start))
+            if [ "$elapsed" -gt "$MAX_WAIT_SECONDS" ]; then
+              echo "::error::Timed out after ${MAX_WAIT_SECONDS}s waiting for check-runs on ${GITHUB_SHA}."
+              exit 1
+            fi
+
+            # All check-runs on this SHA, paginated.
+            runs=$(gh api -H "Accept: application/vnd.github+json" \
+              --paginate "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+              --jq '[.check_runs[] | {name, status, conclusion, workflow: (.check_suite.id|tostring), workflow_name: (.app.name // "")}]')
+
+            # Filter out our own workflow's check-runs by matching the
+            # check-run name to known Release-job names. Anything else
+            # is "external" and must be conclusive + green.
+            external=$(echo "$runs" | jq --arg own "$OWN_WORKFLOW" '
+              [
+                .[] | select(
+                  (.name | startswith("Verify ")) | not
+                  and .name != "Wait for all CI green on tagged SHA"
+                  and .name != "Verify SHA came from a merged PR"
+                  and (.name | startswith("Publish ")) | not
+                )
+              ]
+            ')
+
+            total=$(echo "$external" | jq 'length')
+            pending=$(echo "$external" | jq '[.[] | select(.status != "completed")] | length')
+            failed=$(echo "$external" | jq '[
+              .[] | select(.status == "completed")
+                  | select(.conclusion != null
+                           and .conclusion != "success"
+                           and .conclusion != "skipped"
+                           and .conclusion != "neutral")
+            ] | length')
+
+            echo "[${elapsed}s] external check-runs: total=${total} pending=${pending} failed=${failed}"
+
+            if [ "$failed" -gt 0 ]; then
+              echo "::error::Found ${failed} failing check-run(s) on ${GITHUB_SHA}:"
+              echo "$external" | jq -r '.[] | select(.status == "completed" and .conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "  \(.name): \(.conclusion)"'
+              exit 1
+            fi
+
+            if [ "$total" -eq 0 ]; then
+              echo "::warning::No external check-runs on ${GITHUB_SHA} yet. Waiting for ci.yml to register."
+            elif [ "$pending" -eq 0 ]; then
+              echo "✓ All ${total} external check-run(s) on ${GITHUB_SHA} are green."
+              exit 0
+            fi
+
+            sleep "$POLL_INTERVAL"
+          done
+
+  # ============================================================================
+  # PyPI publish — distensor + distensor-server + distensor-tui via PyPI
+  # Trusted Publishing (OIDC). Each package publishes in its own matrix
+  # job; one publisher's failure doesn't block the others. `skip-existing:
+  # true` makes re-pushes of the same tag idempotent.
+  #
+  # The `pypi` GitHub Environment is configured at the repo level. To
+  # require a human approval before publish (recommended), open the repo
+  # settings → Environments → pypi → Required reviewers. This is a UI-only
+  # setting and cannot be expressed in YAML.
+  # ============================================================================
+  publish:
+    name: Publish ${{ matrix.package.name }}
+    needs: [verify-tag-on-main, verify-pr-provenance, wait-for-all-green]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - name: distensor
+            directory: .
+          - name: distensor-server
+            directory: distributions/server
+          - name: distensor-tui
+            directory: distributions/tui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install '3.11'
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      - name: Generate protos
+        run: make proto
+
+      - name: Build ${{ matrix.package.name }}
+        run: uv build --directory ${{ matrix.package.directory }} --out-dir ${{ github.workspace }}/dist
+
+      - name: Publish ${{ matrix.package.name }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+          # Sigstore attestations (PEP 740). Providers / trainers can verify a
+          # wheel's provenance back to this workflow + commit via `pypi-attestation`.
+          attestations: true

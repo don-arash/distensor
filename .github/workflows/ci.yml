@@ -3,7 +3,9 @@ name: CI/CD
 on:
   push:
     branches: [main, develop]
-    tags: ['v*']
+    # Tags are no longer handled here; release.yml owns the v* tag flow
+    # so publish is gated on every other workflow's status, not just this
+    # one's needs: list. See issue #88.
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -175,86 +177,3 @@ jobs:
           name: dist
           path: dist/
           retention-days: 7
-
-  # ============================================================================
-  # Release gate — refuse to publish a v* tag that points at a commit that
-  # hasn't been merged into main. Keeps the "main == what's on PyPI"
-  # invariant: developers can only release by merging develop→main first
-  # (or by placing the tag on a merge commit already on main).
-  # ============================================================================
-  verify-tag:
-    name: Verify tag is reachable from main
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Check ancestry
-        run: |
-          git fetch origin main --quiet
-          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "✓ ${GITHUB_REF_NAME} (${GITHUB_SHA}) is reachable from main"
-          else
-            echo "::error::Tag ${GITHUB_REF_NAME} points at a commit that is not on main."
-            echo "Merge develop→main before tagging, or re-tag a commit that is already on main."
-            exit 1
-          fi
-
-  # ============================================================================
-  # Publish to PyPI (on tags) — distensor + distensor-server + distensor-tui.
-  # Uses PyPI Trusted Publishing (OIDC); no API token required.
-  #
-  # Each package publishes in its own matrix job so a failure (or a pending
-  # publisher misconfiguration) for one package does not block the others.
-  # `skip-existing: true` makes reruns safe — already-uploaded versions are
-  # skipped instead of failing the job.
-  # ============================================================================
-  publish:
-    name: Publish ${{ matrix.package.name }}
-    needs: [checks, test, integration, ui, build, verify-tag]
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    environment: pypi
-    permissions:
-      contents: read
-      id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - name: distensor
-            directory: .
-          - name: distensor-server
-            directory: distributions/server
-          - name: distensor-tui
-            directory: distributions/tui
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-
-      - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
-
-      - name: Install dependencies
-        run: uv sync --all-extras
-
-      - name: Generate protos
-        run: make proto
-
-      - name: Build ${{ matrix.package.name }}
-        run: uv build --directory ${{ matrix.package.directory }} --out-dir ${{ github.workspace }}/dist
-
-      - name: Publish ${{ matrix.package.name }}
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist
-          skip-existing: true
-          # Sigstore attestations (PEP 740). Providers / trainers can verify a
-          # wheel's provenance back to this workflow + commit via `pypi-attestation`.
-          attestations: true
-
