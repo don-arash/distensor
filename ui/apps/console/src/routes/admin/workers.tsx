@@ -1,6 +1,17 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { admin as adminApi } from "@distensor/api-client";
+import type { WorkerHealthSummary } from "@distensor/api-client";
+
+function HealthBadge({ summary }: { summary: WorkerHealthSummary }) {
+  const cls: Record<WorkerHealthSummary, string> = {
+    ok: "status-dot live",
+    degraded: "status-dot stale",
+    unhealthy: "status-dot dead",
+    unknown: "status-dot stale",
+  };
+  return <span className={cls[summary]} title={summary} />;
+}
 
 export default function AdminWorkersRoute() {
   const qc = useQueryClient();
@@ -91,6 +102,7 @@ export default function AdminWorkersRoute() {
                 <th>Backend</th>
                 <th>Region</th>
                 <th>Status</th>
+                <th>Health</th>
                 <th>Trust</th>
                 <th></th>
               </tr>
@@ -109,6 +121,9 @@ export default function AdminWorkersRoute() {
                   <td style={{ color: "var(--text-faint)" }}>{w.region}</td>
                   <td>
                     <span className={`badge ${w.status}`}>{w.status}</span>
+                  </td>
+                  <td>
+                    <HealthBadge summary={w.health_summary} />
                   </td>
                   <td>
                     <span
