@@ -194,6 +194,22 @@ async def get_current_user(
     return result
 
 
+async def get_optional_current_user(
+    authorization: Annotated[str | None, Header()] = None,
+    x_api_key: Annotated[str | None, Header()] = None,
+    auth_svc: AuthSvc = None,
+    config: Config = None,
+) -> AuthResult | None:
+    """Like ``get_current_user`` but returns None when no credentials are sent.
+
+    Used by endpoints that are public in some environments but admin-gated in
+    others (e.g. self-service registration).
+    """
+    if not authorization and not x_api_key:
+        return None
+    return await get_current_user(authorization, x_api_key, auth_svc, config)
+
+
 async def require_user(
     auth: Annotated[AuthResult, Depends(get_current_user)],
 ) -> AuthResult:
@@ -232,6 +248,7 @@ async def require_admin(
 
 # Auth type aliases
 CurrentUser = Annotated[AuthResult, Depends(get_current_user)]
+OptionalCurrentUser = Annotated[AuthResult | None, Depends(get_optional_current_user)]
 RequireUser = Annotated[AuthResult, Depends(require_user)]
 RequireProvider = Annotated[AuthResult, Depends(require_provider)]
 RequireAdmin = Annotated[AuthResult, Depends(require_admin)]
