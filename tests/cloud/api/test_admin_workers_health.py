@@ -38,12 +38,6 @@ class _FakeAdminAuth:
     scopes: ClassVar[list[str]] = ["admin"]
 
 
-class _FakeProviderAuth:
-    """Stand-in for AuthResult with provider scope (no admin)."""
-
-    scopes: ClassVar[list[str]] = ["workers:read"]
-    provider_id: ClassVar[str] = "provider-abc"
-
 
 class _FakeRedis:
     """Minimal Redis stand-in that stores one health snapshot per node."""
