@@ -142,18 +142,15 @@ message WorkerMetrics {
   Timestamp last_activity = 8;
 }
 
-// One environment health probe result reported by a worker.
 message HealthCheck {
-  string name = 1;     // stable id, e.g. "platform", "hub_reachable", "keychain"
+  string name = 1;
   bool ok = 2;
-  string detail = 3;   // human-readable, e.g. "Darwin 14.5 (arm64) — Apple Silicon"
+  string detail = 3;
 }
 
-// Snapshot of worker environment health, captured on each heartbeat.
 message WorkerHealth {
   repeated HealthCheck checks = 1;
-  // Unix seconds at which the snapshot was taken on the worker.
-  double captured_at = 2;
+  Timestamp captured_at = 2;
 }
 
 // Heartbeat response to worker
