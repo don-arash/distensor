@@ -294,6 +294,7 @@ class AdminWorkerResponse(BaseModel):
     distensor_version: str
     is_active: bool
     created_at: datetime | None
+    health_summary: str = "unknown"
 
 
 class AdminWorkerListResponse(BaseModel):
@@ -433,6 +434,22 @@ class WorkerMetricsResponse(BaseModel):
 
     node_id: str
     points: list[WorkerMetricsPoint]
+
+
+class WorkerHealthCheck(BaseModel):
+    """One environment health probe result."""
+
+    name: str
+    ok: bool
+    detail: str
+
+
+class WorkerHealthResponse(BaseModel):
+    """Latest health snapshot for a worker."""
+
+    node_id: str
+    captured_at: float
+    checks: list[WorkerHealthCheck]
 
 
 class CapacityBucket(BaseModel):
