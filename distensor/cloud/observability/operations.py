@@ -265,7 +265,7 @@ class OperationsService:
             "run": {
                 "id": str(run.id),
                 "user_id": str(run.user_id),
-                "status": run.status.name,
+                "status": RunStatus(run.status).name,
                 "current_step": run.current_step,
                 "total_steps": run.total_steps,
                 "parallel_config": run.parallel_config,
@@ -281,7 +281,7 @@ class OperationsService:
                     "node_id": workers.get(str(a.worker_id), {}).node_id
                     if str(a.worker_id) in workers
                     else None,
-                    "status": a.status.name,
+                    "status": AllocationStatus(a.status).name,
                     "role": a.role,
                     "ranks": {"dp": a.dp_rank, "tp": a.tp_rank, "pp": a.pp_rank},
                     "created_at": a.created_at.isoformat() if a.created_at else None,
