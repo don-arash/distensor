@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 from distensor.cloud.db.models import (
     LedgerEvent,
@@ -109,3 +110,25 @@ def test_update_progress_rejects_backwards_step(db_session):
     assert ok is False
     run = db_session.execute(select(Run).where(Run.id == uuid.UUID(run_id))).scalar_one()
     assert run.current_step == 10  # unchanged
+
+
+def test_get_run_works_from_fresh_session(db_engine, db_session):
+    """Regression for #61: status arrives as int from a fresh session.
+
+    The seeding session caches RunStatus.PENDING in its identity map, so
+    `_to_run_info` worked when the same session also fetched the row.
+    A new session reads `status` as a plain int from the database, and
+    `int.name` raised AttributeError.
+    """
+    run_id, user_id = _seed_run(db_session)
+    db_session.commit()
+
+    factory = sessionmaker(bind=db_engine, expire_on_commit=False, future=True)
+    fresh = factory()
+    try:
+        info = RunService(fresh).get_run(run_id, user_id=user_id)
+    finally:
+        fresh.close()
+
+    assert info is not None
+    assert info.status == "RUNNING"

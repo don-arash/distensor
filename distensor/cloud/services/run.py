@@ -574,7 +574,7 @@ class RunService:
         return RunInfo(
             id=str(run.id),
             user_id=str(run.user_id),
-            status=run.status.name,
+            status=RunStatus(run.status).name,
             current_step=run.current_step,
             total_steps=run.total_steps,
             progress=run.progress,
