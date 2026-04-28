@@ -128,20 +128,17 @@ export default function OverviewRoute() {
 
       {/* Hero: live mesh */}
       <div className="mesh-hero">
-        {workers.length === 0 && !workersQ.isLoading ? (
-          <EmptyMesh />
-        ) : (
-          <LiveMesh
-            workers={workers}
-            runs={activeRuns}
-            myWorkerIds={myWorkerIds}
-            myRunIds={myRunIds}
-            selection={selection}
-            selectedRunWorkerIds={selectedRunWorkerIds}
-            onSelect={onSelect}
-            tick={stepTick}
-          />
-        )}
+        <LiveMesh
+          workers={workers}
+          runs={activeRuns}
+          myWorkerIds={myWorkerIds}
+          myRunIds={myRunIds}
+          selection={selection}
+          selectedRunWorkerIds={selectedRunWorkerIds}
+          onSelect={onSelect}
+          tick={stepTick}
+        />
+        {workers.length === 0 && !workersQ.isLoading && <EmptyMesh />}
 
         {/* Active-run chips overlay */}
         {activeRuns.length > 0 && (
@@ -227,12 +224,15 @@ function EmptyMesh() {
         install the node app to register their first device.
       </p>
       <div className="mesh-empty-actions">
-        <Link to="/settings" className="panel-btn primary">
-          Get install command
-        </Link>
-        <a href="/docs/" className="panel-btn">
-          Read the docs
+        <a
+          href="/docs/runbooks/providers/install-macos.html"
+          className="panel-btn primary"
+        >
+          Install the node app
         </a>
+        <Link to="/settings" className="panel-btn">
+          Get API key
+        </Link>
       </div>
     </div>
   );
