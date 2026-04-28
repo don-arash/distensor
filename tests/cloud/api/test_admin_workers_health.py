@@ -38,7 +38,6 @@ class _FakeAdminAuth:
     scopes: ClassVar[list[str]] = ["admin"]
 
 
-
 class _FakeRedis:
     """Minimal Redis stand-in that stores one health snapshot per node."""
 

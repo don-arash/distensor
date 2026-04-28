@@ -413,9 +413,7 @@ class MeshServiceImpl(MeshServiceServicer):
             import redis as _redis_lib  # narrow exception scope only
 
             h = request.health
-            checks_payload = [
-                {"name": c.name, "ok": c.ok, "detail": c.detail} for c in h.checks
-            ]
+            checks_payload = [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in h.checks]
             captured = h.captured_at.seconds + h.captured_at.nanos / 1e9
             try:
                 self._redis.store_worker_health(
