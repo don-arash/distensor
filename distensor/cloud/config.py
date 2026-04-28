@@ -208,4 +208,24 @@ class CloudConfigBuilder:
             if value is not None:
                 config[config_key] = value.lower() in ("true", "1", "yes")
 
+        # Normalize environment aliases. The code's enum is dev|staging|prod,
+        # but Railway templates and humans commonly use production|development|
+        # local. Map them once here so a wrong value can't silently cascade
+        # into "/docs exposed in prod" or "/auth/register gated in dev".
+        if "environment" in config:
+            alias = {
+                "production": "prod",
+                "prd": "prod",
+                "development": "dev",
+                "local": "dev",
+                "stg": "staging",
+            }
+            normalized = alias.get(config["environment"].lower(), config["environment"].lower())
+            if normalized not in ("dev", "staging", "prod"):
+                raise ValueError(
+                    f"DISTENSOR_ENV={config['environment']!r} is not one of "
+                    f"dev|staging|prod (or aliases: production, development, local, stg)"
+                )
+            config["environment"] = normalized
+
         return CloudConfig(**config)

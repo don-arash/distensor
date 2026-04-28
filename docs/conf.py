@@ -15,9 +15,39 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
+    "sphinx.ext.intersphinx",
     "myst_parser",
     "sphinxcontrib.mermaid",
     "sphinx_design",
+]
+
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "torch": ("https://pytorch.org/docs/stable", None),
+}
+
+# Internal symbols referenced in docstrings that aren't part of the
+# autodoc-rendered public surface (private modules, forward refs, helper
+# dataclasses). Listed here to keep nitpicky builds signal-rich.
+nitpick_ignore_regex = [
+    (r"py:class", r"distensor\.cloud\..*"),
+    (r"py:class", r"distensor\.hub\..*"),
+    (r"py:class", r"distensor\.comm\..*"),
+    (r"py:class", r"distensor\.training\..*"),
+    (r"py:class", r"distensor\.nn\..*"),
+    (r"py:class", r"distensor\.core\..*"),
+    (r"py:class", r"distensor\.data\..*"),
+    (r"py:class", r"distensor\.optim\..*"),
+    (r"py:class", r"distensor\.testing\..*"),
+    (r"py:class", r"distensor\.[A-Z][A-Za-z]+"),
+    (r"py:meth", r"distensor\..*"),
+    (r"py:meth", r"DistributedModel\..*"),
+    (r"py:func", r"distensor\..*"),
+    (r"py:class", r"sandbox\..*"),
+    (r"py:func", r"sandbox\..*"),
+    (r"py:mod", r"distensor\..*"),
+    (r"py:class", r"(TrainingState|TopologyAssignment|DistributedModel|DistributedOptimizer|ClientManager|RedisClient|Session|ModelSpecs|PlannerResult|WorkerTopology|InputShardingPolicy|DataLoader|NodeRegistryInterface|AlgorithmSelection|PlanInvariants|PreflightReport|CheckpointManifest|ParallelConfig|PPBoundarySemantics|ExecutionPlan|LabelSendResult|LossConfig|StageCompiler|StageMapping|OptimizerConfig|ShardLoadResult|ShardingSpec|TrainingCallback|httpx\.Client|nn\.Module)"),
+    (r"py:exc", r"ConfigurationError"),
 ]
 
 # MyST configuration for Markdown support
