@@ -1,3 +1,9 @@
+## v0.3.3 (2026-04-28)
+
+### Fix
+
+- **console**: stabilize empty mesh + add OG share image
+
 ## v0.3.2 (2026-04-27)
 
 ### Fix
