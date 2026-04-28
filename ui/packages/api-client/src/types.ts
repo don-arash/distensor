@@ -77,6 +77,20 @@ export interface WorkerMetricsResponse {
   points: WorkerMetricsPoint[];
 }
 
+export type WorkerHealthSummary = "ok" | "degraded" | "unhealthy" | "unknown";
+
+export interface WorkerHealthCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface WorkerHealthResponse {
+  node_id: string;
+  captured_at: number;
+  checks: WorkerHealthCheck[];
+}
+
 export interface CapacityBucket {
   total: number;
   available: number;
@@ -179,6 +193,7 @@ export interface AdminWorkerResponse {
   distensor_version: string;
   is_active: boolean;
   created_at: string | null;
+  health_summary: WorkerHealthSummary;
 }
 
 export interface AdminWorkerListResponse {

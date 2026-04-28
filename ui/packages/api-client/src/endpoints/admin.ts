@@ -3,6 +3,7 @@ import type {
   AdminWorkerListResponse,
   CapacityResponse,
   ProviderListResponse,
+  WorkerHealthResponse,
 } from "../types";
 
 export function capacity(): Promise<CapacityResponse> {
@@ -19,6 +20,10 @@ export function listWorkers(opts: { active_only?: boolean; compute_backend?: str
 
 export function revokeWorker(nodeId: string): Promise<void> {
   return request(`/admin/workers/${nodeId}/revoke`, { method: "POST" });
+}
+
+export function workerHealth(nodeId: string): Promise<WorkerHealthResponse> {
+  return request(`/admin/workers/${nodeId}/health`);
 }
 
 export function suspendProvider(providerId: string): Promise<void> {
