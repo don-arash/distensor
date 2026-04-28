@@ -43,8 +43,11 @@ def collect_health(*, hub_endpoint: str, hub_connected: bool) -> WorkerHealth:
         import torch
 
         mps_avail = torch.backends.mps.is_available() if hasattr(torch.backends, "mps") else False
-        detail = f"torch {torch.__version__}  mps={'available' if mps_avail else 'unavailable'}"
-        checks.append(HealthCheck(name="torch_mps", ok=mps_avail or not is_apple_silicon, detail=detail))
+        checks.append(HealthCheck(
+            name="torch_mps",
+            ok=mps_avail or not is_apple_silicon,
+            detail=f"torch {torch.__version__}  mps={'available' if mps_avail else 'unavailable'}",
+        ))
     except ImportError:
         checks.append(HealthCheck(name="torch_mps", ok=False, detail="torch not installed"))
 

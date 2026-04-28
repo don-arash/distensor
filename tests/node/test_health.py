@@ -31,7 +31,6 @@ class CollectHealthTest(absltest.TestCase):
         before = time.time()
         snap = collect_health(hub_endpoint="x:1", hub_connected=True)
         after = time.time()
-        # Timestamp is a proto message with seconds + nanos.
         captured = snap.captured_at.seconds + snap.captured_at.nanos / 1e9
         self.assertGreaterEqual(captured, before - 0.1)
         self.assertLessEqual(captured, after + 0.1)
