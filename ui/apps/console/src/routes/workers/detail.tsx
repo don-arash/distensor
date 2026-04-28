@@ -19,6 +19,7 @@ import {
 
 import { formatBytes, formatPercent } from "../../lib/format";
 import { StatusDot } from "../../components/StatusDot";
+import { HealthPanel } from "../../components/HealthPanel";
 
 export default function WorkerDetailRoute() {
   const { nodeId = "" } = useParams();
@@ -31,6 +32,12 @@ export default function WorkerDetailRoute() {
   const metricsQ = useQuery({
     queryKey: ["workers", nodeId, "metrics"],
     queryFn: () => workersApi.metrics(nodeId),
+  });
+
+  const healthQ = useQuery({
+    queryKey: ["workers", nodeId, "health"],
+    queryFn: () => workersApi.health(nodeId),
+    refetchInterval: 15_000,
   });
 
   const [livePoints, setLivePoints] = useState<WorkerMetricsPoint[]>([]);
@@ -140,6 +147,13 @@ export default function WorkerDetailRoute() {
           <div className="value">{w.trust_score.toFixed(2)}</div>
         </div>
       </div>
+
+      <HealthPanel
+        capturedAt={healthQ.data?.captured_at ?? 0}
+        checks={healthQ.data?.checks ?? []}
+        loading={healthQ.isLoading}
+        error={healthQ.error}
+      />
 
       <div className="card">
         <h2>
