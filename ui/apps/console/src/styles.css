@@ -1873,6 +1873,8 @@ td a {
   text-align: center;
   padding: 40px;
   color: var(--text-muted);
+  background: var(--surface);
+  z-index: 2;
 }
 .mesh-empty-icon {
   font-size: 48px;

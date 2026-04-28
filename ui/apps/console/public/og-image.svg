@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0e0e11"/>
+  <g fill="none" stroke="#1c1f24" stroke-width="1">
+    <line x1="0" y1="80" x2="1200" y2="80"/>
+    <line x1="0" y1="550" x2="1200" y2="550"/>
+  </g>
+  <text x="60" y="55" font-family="Menlo, 'JetBrains Mono', 'Courier New', monospace" font-size="18" fill="#5ce0c8" font-weight="600">disTensor</text>
+  <text x="1140" y="55" text-anchor="end" font-family="Menlo, 'JetBrains Mono', 'Courier New', monospace" font-size="14" fill="#5a6470">distensor.com</text>
+  <text x="245" y="245" font-family="Menlo, 'JetBrains Mono', 'Courier New', monospace" font-size="26" font-weight="700" fill="#5ce0c8" xml:space="preserve"><tspan x="245" dy="0">       ___     ______</tspan><tspan x="245" dy="38">  ____/ (_)___/_  __/__  ____  _________  _____</tspan><tspan x="245" dy="38"> / __  / / ___// / / _ \/ __ \/ ___/ __ \/ ___/</tspan><tspan x="245" dy="38">/ /_/ / (__  )/ / /  __/ / / (__  ) /_/ / /</tspan><tspan x="245" dy="38">\__,_/_/____//_/  \___/_/ /_/____/\____/_/</tspan></text>
+  <text x="600" y="500" text-anchor="middle" font-family="Menlo, 'JetBrains Mono', 'Courier New', monospace" font-size="20" fill="#9aa3ad" letter-spacing="3">decentralized · distributed · explicit 4D parallelism</text>
+  <text x="600" y="600" text-anchor="middle" font-family="Menlo, 'JetBrains Mono', 'Courier New', monospace" font-size="13" fill="#5a6470">DP · TP · PP · SP   //   PyTorch semantics   //   driver-mediated execution</text>
+</svg>
