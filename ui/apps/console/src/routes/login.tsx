@@ -4,7 +4,7 @@ import { auth as authApi } from "@distensor/api-client";
 
 import { detectRoleFromKey, useAuth } from "../lib/store";
 
-type View = "signin" | "register" | "pick-role" | "issued";
+type View = "signin" | "register" | "issued";
 
 export default function LoginRoute() {
   const navigate = useNavigate();
@@ -41,28 +41,19 @@ export default function LoginRoute() {
     }
   }
 
-  function handleStartRegister() {
+  async function handleStartRegister() {
     setError(null);
     if (!email || !name) {
       setError("Name and email are required.");
       return;
     }
-    setView("pick-role");
-  }
-
-  async function handlePickRole(kind: "user" | "provider") {
-    setError(null);
     setBusy(true);
     try {
-      const result =
-        kind === "user"
-          ? await authApi.registerUser({ email, name })
-          : await authApi.registerProvider({ email, name });
+      const result = await authApi.registerUser({ email, name });
       setIssuedKey(result.api_key);
       setView("issued");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      setView("register");
     } finally {
       setBusy(false);
     }
@@ -332,11 +323,11 @@ export default function LoginRoute() {
             </div>
             <button
               className="primary"
-              disabled={!email || !name}
+              disabled={!email || !name || busy}
               onClick={handleStartRegister}
               style={{ width: "100%" }}
             >
-              Continue
+              {busy ? "Creating account..." : "Create trainer account"}
             </button>
             <div style={{ textAlign: "center", marginTop: 16 }}>
               <button
@@ -352,104 +343,6 @@ export default function LoginRoute() {
                 }}
               >
                 Already have a key? Sign in
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* ── Pick Role ── */}
-        {view === "pick-role" && (
-          <>
-            <div className="sub">What do you want to do?</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <button
-                onClick={() => handlePickRole("user")}
-                disabled={busy}
-                style={{
-                  width: "100%",
-                  padding: "16px 20px",
-                  textAlign: "left",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 4,
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: "var(--font-body)",
-                    fontSize: 15,
-                    fontWeight: 600,
-                    color: "var(--text)",
-                  }}
-                >
-                  Train models
-                </span>
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 11,
-                    color: "var(--text-faint)",
-                  }}
-                >
-                  Submit runs, define parallelism, monitor loss curves
-                </span>
-              </button>
-              <button
-                onClick={() => handlePickRole("provider")}
-                disabled={busy}
-                style={{
-                  width: "100%",
-                  padding: "16px 20px",
-                  textAlign: "left",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 4,
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: "var(--font-body)",
-                    fontSize: 15,
-                    fontWeight: 600,
-                    color: "var(--text)",
-                  }}
-                >
-                  Provide compute
-                </span>
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 11,
-                    color: "var(--text-faint)",
-                  }}
-                >
-                  Contribute GPUs, earn per compute-hour, track your fleet
-                </span>
-              </button>
-            </div>
-            {busy && (
-              <div
-                className="loading"
-                style={{ textAlign: "center", marginTop: 12 }}
-              >
-                Creating account...
-              </div>
-            )}
-            <div style={{ textAlign: "center", marginTop: 16 }}>
-              <button
-                onClick={() => { setView("register"); setError(null); }}
-                disabled={busy}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "var(--text-faint)",
-                  fontFamily: "var(--font-mono)",
-                  fontSize: 12,
-                  padding: 0,
-                  cursor: "pointer",
-                }}
-              >
-                ← Back
               </button>
             </div>
           </>

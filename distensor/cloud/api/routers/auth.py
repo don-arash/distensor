@@ -25,8 +25,8 @@ from sqlalchemy import select
 
 from distensor.cloud.api.deps import (
     Config,
-    CurrentUser,
     DBSession,
+    OptionalCurrentUser,
     Redis,
     RequireAdmin,
     RequireUser,
@@ -247,7 +247,7 @@ async def register_user(
     db: DBSession,
     redis: Redis,
     config: Config,
-    auth: CurrentUser | None = None,
+    auth: OptionalCurrentUser = None,
 ) -> RegisterUserResponse:
     """Create a trainer (user) account and default API key.
 
