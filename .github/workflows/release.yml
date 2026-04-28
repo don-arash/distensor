@@ -133,10 +133,10 @@ jobs:
             external=$(echo "$runs" | jq --arg own "$OWN_WORKFLOW" '
               [
                 .[] | select(
-                  (.name | startswith("Verify ")) | not
-                  and .name != "Wait for all CI green on tagged SHA"
-                  and .name != "Verify SHA came from a merged PR"
-                  and (.name | startswith("Publish ")) | not
+                  ((.name | startswith("Verify ")) | not)
+                  and (.name != "Wait for all CI green on tagged SHA")
+                  and (.name != "Verify SHA came from a merged PR")
+                  and ((.name | startswith("Publish ")) | not)
                 )
               ]
             ')
