@@ -241,7 +241,7 @@ class PostgresRunRegistry:
         return JobRecord(
             job_id=str(run.id),
             user_id=str(run.user_id),
-            state=JobState(run.status.value),
+            state=JobState(RunStatus(run.status).value),
             current_step=run.current_step,
             total_steps=run.total_steps,
             created_at=run.created_at.timestamp() if run.created_at else 0.0,

@@ -1,3 +1,10 @@
+## v0.3.2 (2026-04-27)
+
+### Fix
+
+- **cloud/config**: normalize DISTENSOR_ENV aliases
+- **cloud,console**: repair email/password registration journey
+
 ## v0.3.1 (2026-04-27)
 
 ## v0.3.0 (2026-04-25)
