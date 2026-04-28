@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "distensor"
-version = "0.3.3"
+version = "0.3.4"
 description = "Decentralized distributed training with explicit 4D parallelism control"
 readme = "README.md"
 license = "Apache-2.0"
@@ -212,7 +212,7 @@ torch = { index = "pytorch-cpu" }
 # --------------------------------------------------------------------------
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "0.3.3"
+version = "0.3.4"
 version_files = [
     "pyproject.toml:^version",
     "distensor/version.py:^__version__",

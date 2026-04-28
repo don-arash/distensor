@@ -5,7 +5,13 @@ import uuid
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
-from distensor.cloud.api.deps import AccountingSvc, DBSession, RequireAdmin, WorkerRegistrySvc
+from distensor.cloud.api.deps import (
+    AccountingSvc,
+    DBSession,
+    Redis,
+    RequireAdmin,
+    WorkerRegistrySvc,
+)
 from distensor.cloud.api.schemas import (
     AdminWorkerListResponse,
     AdminWorkerResponse,
@@ -13,10 +19,27 @@ from distensor.cloud.api.schemas import (
     CapacityResponse,
     ProviderListResponse,
     ProviderResponse,
+    WorkerHealthCheck,
+    WorkerHealthResponse,
 )
 from distensor.cloud.db.models import Provider, Worker
 
 router = APIRouter()
+
+
+def _summarize_health(snap: dict | None) -> str:
+    """Reduce a health snapshot to ok | degraded | unhealthy | unknown."""
+    if snap is None:
+        return "unknown"
+    checks = snap.get("checks") or []
+    if not checks:
+        return "unknown"
+    failing = [c for c in checks if not c.get("ok", False)]
+    if not failing:
+        return "ok"
+    if any(c.get("name") == "hub_reachable" for c in failing):
+        return "unhealthy"
+    return "degraded"
 
 
 @router.get("/providers", response_model=ProviderListResponse)
@@ -64,6 +87,7 @@ async def list_providers(
 async def list_all_workers(
     _auth: RequireAdmin,
     db: DBSession,
+    redis: Redis,
     active_only: bool = Query(default=True),
     compute_backend: str | None = Query(default=None),
     region: str | None = Query(default=None),
@@ -102,6 +126,9 @@ async def list_all_workers(
                 distensor_version=w.distensor_version,
                 is_active=w.is_active,
                 created_at=w.created_at,
+                health_summary=_summarize_health(
+                    redis.get_worker_health(w.node_id) if redis else None
+                ),
             )
         )
 
@@ -177,6 +204,29 @@ async def get_capacity(
         available_memory_gb=float(totals_row.available_mem or 0.0),
         by_backend={r.key: _bucket(r) for r in backend_rows},
         by_region={r.key: _bucket(r) for r in region_rows},
+    )
+
+
+@router.get("/workers/{node_id}/health", response_model=WorkerHealthResponse)
+async def admin_get_worker_health(
+    node_id: str,
+    auth: RequireAdmin,
+    redis: Redis,
+) -> WorkerHealthResponse:
+    """Admin: latest health snapshot for any worker (no ownership check)."""
+    del auth
+    if redis is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Health backend unavailable",
+        )
+    snap = redis.get_worker_health(node_id)
+    if snap is None:
+        return WorkerHealthResponse(node_id=node_id, captured_at=0.0, checks=[])
+    return WorkerHealthResponse(
+        node_id=node_id,
+        captured_at=float(snap.get("captured_at", 0.0)),
+        checks=[WorkerHealthCheck(**c) for c in snap.get("checks", [])],
     )
 
 

@@ -11,6 +11,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from distensor.cloud.api.deps import Redis, RequireProvider, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
+    WorkerHealthCheck,
+    WorkerHealthResponse,
     WorkerListResponse,
     WorkerMetricsPoint,
     WorkerMetricsResponse,
@@ -151,3 +153,35 @@ async def get_worker_metrics(
     raw_points = redis.get_worker_metrics(node_id, since=since, limit=limit)
     points = [WorkerMetricsPoint(**p) for p in raw_points]
     return WorkerMetricsResponse(node_id=node_id, points=points)
+
+
+@router.get("/{node_id}/health", response_model=WorkerHealthResponse)
+async def get_worker_health(
+    node_id: str,
+    auth: RequireProvider,
+    worker_svc: WorkerRegistrySvc,
+    redis: Redis,
+) -> WorkerHealthResponse:
+    """Latest environment health snapshot for a worker.
+
+    Backed by Redis (TTL 1h, refreshed on each heartbeat). Returns empty
+    checks if no snapshot is stored. Provider must own the worker.
+    """
+    worker = worker_svc.get_worker(node_id)
+    if not worker:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Worker not found")
+    if worker.provider_id != auth.provider_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    if redis is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Health backend unavailable",
+        )
+    snap = redis.get_worker_health(node_id)
+    if snap is None:
+        return WorkerHealthResponse(node_id=node_id, captured_at=0.0, checks=[])
+    return WorkerHealthResponse(
+        node_id=node_id,
+        captured_at=float(snap.get("captured_at", 0.0)),
+        checks=[WorkerHealthCheck(**c) for c in snap.get("checks", [])],
+    )
