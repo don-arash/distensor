@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10+, Textual >=0.50, httpx
 
-**Spec:** `docs/superpowers/specs/2026-04-13-tui-redesign-design.md`
+**Spec:** `plan/thoughts/2026-04-13-tui-redesign-design.md`
 
 ---
 
