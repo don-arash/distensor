@@ -33,20 +33,18 @@ export function HealthPanel({ capturedAt, checks, loading, error }: HealthPanelP
   }
 
   return (
-    <div className="health-panel">
-      <div className="health-panel-head">
-        <span className="panel-label">Health</span>
+    <div className="card">
+      <h2>
+        Health
         <span className="panel-label">Updated {age(capturedAt)}</span>
-      </div>
-      <div className="health-panel-body">
-        {checks.map((check) => (
-          <div key={check.name} className="panel-row">
-            <span className={`status-dot ${check.ok ? "live" : "dead"}`} />
-            <span className="panel-label">{check.name}</span>
-            <span className="panel-value mono">{check.detail}</span>
-          </div>
-        ))}
-      </div>
+      </h2>
+      {checks.map((check) => (
+        <div key={check.name} className="panel-row">
+          <span className={`status-dot ${check.ok ? "live" : "dead"}`} />
+          <span className="panel-label">{check.name}</span>
+          <span className="panel-value mono">{check.detail}</span>
+        </div>
+      ))}
     </div>
   );
 }
