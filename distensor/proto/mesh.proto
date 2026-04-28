@@ -43,6 +43,7 @@ message HeartbeatNodeRequest {
   string node_id = 2;
   string status = 3;
   WorkerMetrics metrics = 4;
+  WorkerHealth health = 5;
 }
 
 message HeartbeatNodeResponse {

@@ -226,6 +226,9 @@ router exposes only reads plus provider-initiated removal.
    * - GET
      - ``/workers/{node_id}/metrics``
      - Time-series metrics (``?since=<ts>&limit=<n>``, up to 360 points)
+   * - GET
+     - ``/workers/{node_id}/health``
+     - Latest environment health snapshot (ownership-checked)
    * - DELETE
      - ``/workers/{node_id}``
      - Decommission a worker (mark inactive)

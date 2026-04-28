@@ -409,6 +409,21 @@ class MeshServiceImpl(MeshServiceServicer):
             except _redis_lib.RedisError as e:
                 logger.warning(f"publish_worker_event failed for {request.node_id}: {e}")
 
+        if self._redis is not None and request.HasField("health"):
+            import redis as _redis_lib  # narrow exception scope only
+
+            h = request.health
+            checks_payload = [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in h.checks]
+            captured = h.captured_at.seconds + h.captured_at.nanos / 1e9
+            try:
+                self._redis.store_worker_health(
+                    node_id=request.node_id,
+                    checks=checks_payload,
+                    captured_at=captured,
+                )
+            except _redis_lib.RedisError as e:
+                logger.warning(f"store_worker_health failed for {request.node_id}: {e}")
+
         return HeartbeatNodeResponse(
             version=make_version_header(),
             success=ok,

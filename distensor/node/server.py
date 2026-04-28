@@ -26,6 +26,7 @@ from distensor.comm.messages import make_version_header
 from distensor.comm.p2p import discover_public_address
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
 from distensor.node.config import NodeConfig, TPSyncConfig
+from distensor.node.health import collect_health
 from distensor.node.services.compute import ComputeServiceImpl
 from distensor.node.services.p2p import P2PServiceImpl, SyncEventLogger
 from distensor.proto import (
@@ -665,18 +666,24 @@ class Node:
 
         Each heartbeat carries a WorkerMetrics snapshot (memory utilization,
         bytes allocated by the compute backend) so the cloud console and
-        provider dashboards can render live device telemetry.
+        provider dashboards can render live device telemetry. A WorkerHealth
+        payload is also included with the result of diagnostic health checks.
         """
         while not self._stop_event.is_set():
             if self._hub_client is not None:
                 try:
                     metrics = self._collect_worker_metrics()
+                    health = collect_health(
+                        hub_endpoint=self._config.hub_endpoint,
+                        hub_connected=True,
+                    )
                     self._hub_client.mesh.heartbeat_node(
                         HeartbeatNodeRequest(
                             version=make_version_header(),
                             node_id=self._node_id,
                             status="idle",
                             metrics=metrics,
+                            health=health,
                         )
                     )
                 except Exception as e:

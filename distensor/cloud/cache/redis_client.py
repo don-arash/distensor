@@ -36,6 +36,7 @@ class RedisKeyPrefix:
     RUN_EVENTS = "events:run:"
     WORKER_EVENTS = "events:worker:"
     WORKER_METRICS = "worker_metrics:"
+    WORKER_HEALTH = "worker:health:"
     # Worker state (active workers stored as Redis hashes)
     WORKER = "worker:"
     WORKERS_ACTIVE = "workers:active"
@@ -900,6 +901,44 @@ class RedisClient:
         if since is not None:
             points = [p for p in points if p.get("timestamp", 0) > since]
         return points
+
+    def store_worker_health(
+        self,
+        node_id: str,
+        *,
+        checks: list[dict],
+        captured_at: float,
+        ttl: int = 3600,
+    ) -> None:
+        """Store the latest health snapshot for a worker.
+
+        Last-writer-wins (single JSON blob). TTL refreshed on every write so a
+        silent node expires automatically.
+
+        Args:
+            node_id: Worker node ID.
+            checks: List of {"name", "ok", "detail"} dicts.
+            captured_at: Unix seconds from the worker's Timestamp proto.
+            ttl: Key expiry in seconds (refreshed on every write).
+        """
+        key = f"{RedisKeyPrefix.WORKER_HEALTH}{node_id}"
+        payload = {"checks": checks, "captured_at": captured_at}
+        self._client.set(key, json.dumps(payload), ex=ttl)
+
+    def get_worker_health(self, node_id: str) -> dict | None:
+        """Return the most recent health snapshot for a worker, or None.
+
+        Args:
+            node_id: Worker node ID.
+
+        Returns:
+            Dict with "checks" and "captured_at", or None if no snapshot stored.
+        """
+        key = f"{RedisKeyPrefix.WORKER_HEALTH}{node_id}"
+        raw = self._client.get(key)
+        if raw is None:
+            return None
+        return json.loads(raw)
 
     def subscribe(
         self,

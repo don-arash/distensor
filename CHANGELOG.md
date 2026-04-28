@@ -1,3 +1,30 @@
+## v0.3.4 (2026-04-28)
+
+### Feat
+
+- **console**: admin worker list shows health badge
+- **console**: show HealthPanel on worker detail
+- **console**: HealthPanel component
+- **api-client**: add worker health endpoints + types
+- **cloud**: admin worker health endpoint + health_summary on list
+- **cloud**: expose GET /workers/{id}/health for providers
+- **cloud**: add WorkerHealth schemas
+- **hub**: persist worker health snapshots on heartbeat
+- **cloud**: store worker health snapshots in Redis
+- **node**: include WorkerHealth in heartbeats
+- **node**: add worker-side health snapshot module
+- **proto**: add WorkerHealth field to HeartbeatNodeRequest
+
+### Fix
+
+- **console**: use card class in HealthPanel for consistent styling
+
+### Refactor
+
+- **tests**: remove unused _FakeProviderAuth in admin health tests
+- **node**: drop redundant comment and detail var collision in health module
+- **proto**: drop descriptive comments and use Timestamp for captured_at
+
 ## v0.3.3 (2026-04-28)
 
 ### Fix

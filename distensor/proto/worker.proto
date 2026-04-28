@@ -142,6 +142,17 @@ message WorkerMetrics {
   Timestamp last_activity = 8;
 }
 
+message HealthCheck {
+  string name = 1;
+  bool ok = 2;
+  string detail = 3;
+}
+
+message WorkerHealth {
+  repeated HealthCheck checks = 1;
+  Timestamp captured_at = 2;
+}
+
 // Heartbeat response to worker
 message HeartbeatResponse {
   VersionHeader version = 1;

@@ -186,6 +186,7 @@ Workers (``/workers``, Provider scope)
 - ``GET /workers`` — list registered workers
 - ``GET /workers/{node_id}`` — worker detail
 - ``GET /workers/{node_id}/metrics`` — live heartbeat / telemetry
+- ``GET /workers/{node_id}/health`` — latest environment health snapshot
 - ``DELETE /workers/{node_id}`` — deregister
 
 Usage / Billing (``/usage``)
