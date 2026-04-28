@@ -18,6 +18,15 @@ on:
   push:
     tags: ['v*']
 
+# Default permissions for all jobs. The publish job overrides this to add
+# id-token: write for PyPI Trusted Publishing. Without these defaults the
+# GITHUB_TOKEN gets the repo's restrictive default and the gate jobs hit
+# 403 on the commits→pulls and check-runs APIs.
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
 jobs:
   # ============================================================================
   # Tag must point at a commit already on main. Same logic as the prior
@@ -55,9 +64,6 @@ jobs:
     name: Verify SHA came from a merged PR
     runs-on: ubuntu-latest
     needs: [verify-tag-on-main]
-    permissions:
-      contents: read
-      pull-requests: read
     steps:
       - name: Query commit's PRs
         env:
