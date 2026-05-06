@@ -1,3 +1,9 @@
+## v0.6.0 (2026-05-06)
+
+### Feat
+
+- **hub**: worker-initiated reverse control tunnel (ADR-0006, #34)
+
 ## v0.5.0 (2026-05-06)
 
 ### Feat
