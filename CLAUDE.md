@@ -91,8 +91,8 @@ Most of the tree is self-explanatory from `ls`. Non-obvious bits:
 - `distensor/` — core library (training, hub, node, cloud, comm, sync, nn, optim, etc.). Tests mirror structure in `tests/`.
 - `distributions/` — provider node app. **Separate packages**, no dep on `distensor` core. `server/` (supervisor + status endpoint), `tui/` (Textual dashboard), `macos/` (LaunchAgent + installer).
 - `ui/` — pnpm monorepo. `apps/console/` is the React SPA; `packages/api-client/` is the shared TS client.
-- `plan/` — internal plans (`implementation/`, `thoughts/`, `todos/`). Not shipped.
-- `docs/` — user-facing Sphinx. **Never put internal plans/specs here.**
+- `plan/` — internal plans. New implementation plans go in `plan/implementation/YYYY-MM-DD-<slug>.md`; design/spec exploration in `plan/thoughts/`; scratch todos in `plan/todos/`. Not shipped.
+- `docs/` — user-facing Sphinx site (docs.distensor.com). **Never put internal plans, specs, or `superpowers/` artifacts here** — they cause drift and confuse readers. If a `superpowers:writing-plans` skill or similar tool defaults to `docs/superpowers/plans/`, override the path to `plan/implementation/`.
 - `sandbox/` — Docker scenarios + test harness.
 
 ## Code Style
