@@ -148,34 +148,32 @@ class SyncEventLogger:
             List of SyncEvent proto messages.
         """
         if since is not None:
-            records = (
-                [e for e in self._events if e.timestamp > since][-limit:]
-                if since is not None
-                else self._events[-limit:]
-            )
-            events = []
+            records = [e for e in self._events if e.timestamp > since][-limit:]
+        else:
+            records = self._events[-limit:]
 
-            for r in records:
-                events.append(
-                    SyncEvent(
-                        version=make_version_header(),
-                        timestamp=Timestamp(
-                            seconds=int(r.timestamp),
-                            nanos=int((r.timestamp % 1) * 1e9),
-                        ),
-                        event_type=r.event_type,
-                        worker_id=self._node_id,
-                        tensor_size_bytes=r.tensor_size_bytes,
-                        duration=Duration(
-                            seconds=int(r.duration_ms / 1000),
-                            nanos=int((r.duration_ms % 1000) * 1e6),
-                        ),
-                        participants=r.participants,
-                        sync_id=r.sync_id,
-                        phase=r.phase,
-                        micro_batch_id=r.micro_batch_id,
-                    )
+        events: list[SyncEvent] = []
+        for r in records:
+            events.append(
+                SyncEvent(
+                    version=make_version_header(),
+                    timestamp=Timestamp(
+                        seconds=int(r.timestamp),
+                        nanos=int((r.timestamp % 1) * 1e9),
+                    ),
+                    event_type=r.event_type,
+                    worker_id=self._node_id,
+                    tensor_size_bytes=r.tensor_size_bytes,
+                    duration=Duration(
+                        seconds=int(r.duration_ms / 1000),
+                        nanos=int((r.duration_ms % 1000) * 1e6),
+                    ),
+                    participants=r.participants,
+                    sync_id=r.sync_id,
+                    phase=r.phase,
+                    micro_batch_id=r.micro_batch_id,
                 )
+            )
         return events
 
 
