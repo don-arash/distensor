@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime  # noqa: TC003
+from datetime import date, datetime  # noqa: TC003
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -380,3 +381,58 @@ class APIKey(Base):
         Index("ix_api_keys_user_id", "user_id"),
         Index("ix_api_keys_provider_id", "provider_id"),
     )
+
+
+class MetricRollupDaily(Base):
+    """Daily aggregate of worker activity for fast long-window queries.
+
+    Composite primary key on (worker_id, date). Idempotent UPSERTs from
+    ``RollupService`` replace the row each time it is recomputed.
+    """
+
+    __tablename__ = "metric_rollups_daily"
+
+    worker_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workers.id"), primary_key=True
+    )
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+
+    avg_gpu_util: Mapped[float] = mapped_column(Float, default=0.0)
+    avg_cpu_util: Mapped[float] = mapped_column(Float, default=0.0)
+    avg_mem_util: Mapped[float] = mapped_column(Float, default=0.0)
+    uptime_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    steps_completed: Mapped[int] = mapped_column(Integer, default=0)
+    flops: Mapped[int] = mapped_column(BigInteger, default=0)
+    bytes_transferred: Mapped[int] = mapped_column(BigInteger, default=0)
+    sample_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (Index("ix_metric_rollups_daily_date", "date"),)
+
+
+class RunRollupDaily(Base):
+    """Daily aggregate of run-level training stats.
+
+    Computed from ``ledger_events`` STEP_COMPLETED entries.
+    """
+
+    __tablename__ = "run_rollups_daily"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("runs.id"), primary_key=True
+    )
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+
+    steps: Mapped[int] = mapped_column(Integer, default=0)
+    flops: Mapped[int] = mapped_column(BigInteger, default=0)
+    avg_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    active_workers: Mapped[int] = mapped_column(Integer, default=0)
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (Index("ix_run_rollups_daily_date", "date"),)

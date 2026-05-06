@@ -453,6 +453,7 @@ class WorkerMetricsResponse(BaseModel):
 
     node_id: str
     points: list[WorkerMetricsPoint]
+    granularity: str = "live"  # "live" (Redis 1h) or "daily" (rollups)
 
 
 class WorkerHealthCheck(BaseModel):

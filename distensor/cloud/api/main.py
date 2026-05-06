@@ -47,11 +47,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     init_telemetry()
     instrument_fastapi(app)
+
+    import asyncio
+
+    from distensor.cloud.api.rollup_loop import rollup_loop
+
+    rollup_task = asyncio.create_task(rollup_loop(config))
+    app.state.rollup_task = rollup_task
+
     logger.info(f"disTensor Cloud API started ({config.environment})")
 
     yield
 
     # Shutdown
+    import contextlib
+
+    rollup_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await rollup_task
+
     shutdown_dependencies()
     shutdown_telemetry()
     logger.info("disTensor Cloud API stopped")
