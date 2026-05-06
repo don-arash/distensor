@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 from distensor.cloud.api.deps import RequireUser, RunSvc, TelemetrySvc
 from distensor.cloud.api.schemas import (
     RunCreate,
+    RunHistoryPointResponse,
+    RunHistoryResponse,
     RunListResponse,
     RunProgressUpdate,
     RunResponse,
@@ -147,6 +149,40 @@ async def cancel_run(
 
     run_info = run_svc.get_run(run_id, auth.user_id)
     return RunResponse(**run_info.__dict__)
+
+
+@router.get("/{run_id}/history", response_model=RunHistoryResponse)
+async def get_run_history(
+    run_id: str,
+    auth: RequireUser,
+    run_svc: RunSvc,
+    from_step: Annotated[int | None, Query(ge=0, alias="from")] = None,
+    to_step: Annotated[int | None, Query(ge=0, alias="to")] = None,
+    max_points: int = Query(default=2000, ge=1, le=10000),
+) -> RunHistoryResponse:
+    """Return per-step training history (loss, grad_norm, cumulative flops).
+
+    Longer runs are downsampled server-side to ``max_points`` so clients
+    can render a fixed resolution without buffering every event.
+    """
+    history = run_svc.get_history(
+        run_id,
+        auth.user_id,
+        from_step=from_step,
+        to_step=to_step,
+        max_points=max_points,
+    )
+    if history is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+    return RunHistoryResponse(
+        run_id=run_id,
+        points=[RunHistoryPointResponse(**p.__dict__) for p in history.points],
+        total=history.total_events,
+        downsampled=history.total_events > len(history.points),
+    )
 
 
 @router.get("/{run_id}/metrics")

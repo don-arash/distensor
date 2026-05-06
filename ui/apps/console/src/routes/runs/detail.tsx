@@ -51,6 +51,24 @@ export default function RunDetailRoute() {
   const [points, setPoints] = useState<ProgressPoint[]>([]);
   const sockRef = useRef<ReconnectingSocket | null>(null);
 
+  const historyQ = useQuery({
+    queryKey: ["runs", runId, "history"],
+    queryFn: () => runsApi.history(runId, { max_points: 2000 }),
+    enabled: !!runId,
+  });
+
+  // Seed the chart from server-side history once on mount / runId change.
+  useEffect(() => {
+    if (!historyQ.data) return;
+    setPoints(
+      historyQ.data.points.map((p) => ({
+        step: p.step,
+        loss: p.loss,
+        ts: p.timestamp,
+      })),
+    );
+  }, [historyQ.data, runId]);
+
   useEffect(() => {
     if (!runId) return;
     sockRef.current = new ReconnectingSocket(
@@ -64,9 +82,8 @@ export default function RunDetailRoute() {
           typeof msg.timestamp === "number" ? msg.timestamp : Date.now() / 1000;
         if (step === null) return;
         setPoints((cur) => {
-          const next = [...cur, { step, loss, ts }];
-          if (next.length > 500) next.shift();
-          return next;
+          if (cur.length && step <= cur[cur.length - 1].step) return cur;
+          return [...cur, { step, loss, ts }];
         });
       },
     );
