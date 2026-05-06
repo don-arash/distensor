@@ -111,6 +111,25 @@ class RunListResponse(BaseModel):
     offset: int
 
 
+class RunHistoryPointResponse(BaseModel):
+    """One point on a run's per-step training history."""
+
+    step: int
+    loss: float | None
+    grad_norm: float | None
+    flops_cumulative: int
+    timestamp: float
+
+
+class RunHistoryResponse(BaseModel):
+    """Per-step training history for a run."""
+
+    run_id: str
+    points: list[RunHistoryPointResponse]
+    total: int
+    downsampled: bool
+
+
 # ============================================================================
 # Workers
 # ============================================================================

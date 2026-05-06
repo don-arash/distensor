@@ -171,7 +171,8 @@ my_todo.md
 .cursor/debug.log
 
 # scratch
-playground.ipynb
+# (docs/playground.ipynb is tracked — root-level playground.ipynb is not)
+/playground.ipynb
 
 # ui / node
 node_modules/

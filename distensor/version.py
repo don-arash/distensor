@@ -12,7 +12,7 @@ Version Enforcement Rules:
 
 # Package version (semantic versioning)
 # This is the authoritative source - pyproject.toml and __init__ import from here
-__version__ = "0.3.4"
+__version__ = "0.4.0"
 
 # Protocol version: (major << 16) | minor
 # Current: 1.0 = 0x00010000 = 65536

@@ -171,6 +171,7 @@ Trainer:
 - ``GET /runs`` - list runs
 - ``GET /runs/{id}`` - run details
 - ``PATCH /runs/{id}/progress`` - update progress
+- ``GET /runs/{id}/history`` - per-step training history (loss, grad_norm, cumulative flops)
 - ``POST /runs/{id}/cancel`` - cancel run
 
 Provider (read-only):
