@@ -34,6 +34,14 @@ Install
 Take the tour
 ```
 
+```{button-ref} playground
+:color: secondary
+:outline:
+:class: sd-px-4 sd-mx-1
+
+Open the playground
+```
+
 :::
 
 ::::
@@ -218,10 +226,10 @@ with meta():
 :::{dropdown} Want the full, runnable transformer block?
 :icon: code
 
-The playground notebook at `playground.ipynb` in the repo has a real
-`ToySelfAttention` with the forward pass, multi-head reshaping, and a
-`megatron_pp_stage_per_layer` helper that builds a per-layer stage
-mapping. Copy it verbatim if you want something end-to-end.
+The {doc}`playground notebook <playground>` walks through the same flow
+end-to-end — install, init, mesh, sharding, planner, and reading a run's
+training history from the cloud API. Copy cells out of it as a starting
+point.
 :::
 
 *→ Full guide: {doc}`runbooks/training-lifecycle/model-setup`.*
@@ -383,6 +391,13 @@ Auto-generated API reference for every public module — `nn`, `sync`,
 :::
 
 ::::
+
+```{toctree}
+:hidden:
+:caption: Playground
+
+playground
+```
 
 ```{toctree}
 :hidden:
