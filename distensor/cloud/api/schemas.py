@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -453,6 +453,7 @@ class WorkerMetricsResponse(BaseModel):
 
     node_id: str
     points: list[WorkerMetricsPoint]
+    granularity: Literal["live", "daily"] = "live"
 
 
 class WorkerHealthCheck(BaseModel):

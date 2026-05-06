@@ -43,6 +43,7 @@ class RedisKeyPrefix:
     WORKERS_BY_REGION = "workers:by_region:"
     WORKERS_BY_BACKEND = "workers:by_backend:"
     WORKERS_BY_STATUS = "workers:by_status:"
+    CACHE = "cache:"
 
 
 @dataclass
@@ -1082,6 +1083,28 @@ class RedisClient:
         """
         key = f"{RedisKeyPrefix.SESSION}{session_id}"
         return self._client.delete(key) > 0
+
+    # =========================================================================
+    # Generic JSON cache (short-TTL response caching)
+    # =========================================================================
+
+    def get_cached_json(self, name: str) -> dict | None:
+        """Read a cached JSON blob, or None if missing/expired."""
+        raw = self._client.get(f"{RedisKeyPrefix.CACHE}{name}")
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+
+    def set_cached_json(self, name: str, value: dict, ttl: int = 60) -> None:
+        """Write a JSON blob with TTL."""
+        self._client.set(f"{RedisKeyPrefix.CACHE}{name}", json.dumps(value), ex=ttl)
+
+    def invalidate_cached_json(self, name: str) -> None:
+        """Delete a cached JSON blob."""
+        self._client.delete(f"{RedisKeyPrefix.CACHE}{name}")
 
     # =========================================================================
     # Cleanup

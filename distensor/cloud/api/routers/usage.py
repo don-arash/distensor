@@ -4,15 +4,25 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from distensor.cloud.api.deps import AccountingSvc, RequireProvider, RequireUser, RunSvc
+from distensor.cloud.api.deps import (
+    AccountingSvc,
+    DBSession,
+    Redis,
+    RequireProvider,
+    RequireUser,
+    RunSvc,
+)
 from distensor.cloud.api.schemas import (
     ProviderUsageResponse,
     UsageEventCreate,
     UsageSummaryResponse,
 )
-from distensor.cloud.services.accounting import DateRange, UsageEvent
+from distensor.cloud.services.accounting import UsageEvent
+from distensor.cloud.services.provider_usage import compute_provider_usage_from_rollups
 
 router = APIRouter()
+
+PROVIDER_USAGE_CACHE_TTL = 60
 
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
@@ -77,11 +87,18 @@ async def get_run_usage(
 @router.get("/provider", response_model=ProviderUsageResponse)
 async def get_provider_usage(
     _auth: RequireProvider,
-    accounting_svc: AccountingSvc,
+    db: DBSession,
+    redis: Redis,
     start: datetime | None = Query(default=None),  # noqa: B008
     end: datetime | None = Query(default=None),  # noqa: B008
 ) -> ProviderUsageResponse:
-    """Get usage summary for the current provider."""
+    """Get usage summary for the current provider.
+
+    Reads pre-aggregated daily rows from ``metric_rollups_daily`` and
+    sums them server-side, then caches the result in Redis for
+    ``PROVIDER_USAGE_CACHE_TTL`` seconds. The raw-event scan path
+    (``AccountingService.get_provider_usage``) is no longer used here.
+    """
     # Default to last 30 days
     if end is None:
         end = datetime.now(timezone.utc)
@@ -90,29 +107,28 @@ async def get_provider_usage(
 
         start = end - timedelta(days=30)
 
-    period = DateRange(start=start, end=end)
-    usage = accounting_svc.get_provider_usage(_auth.provider_id, period)
-
-    if not usage:
-        return ProviderUsageResponse(
-            provider_id=_auth.provider_id,
-            total_duration_seconds=0.0,
-            total_steps=0,
-            total_bytes_transferred=0,
-            run_count=0,
-            worker_count=0,
-            total_flops=0,
-        )
-
-    return ProviderUsageResponse(
-        provider_id=usage.provider_id,
-        total_duration_seconds=usage.total_duration_seconds,
-        total_steps=usage.total_steps,
-        total_bytes_transferred=usage.total_bytes_transferred,
-        run_count=usage.run_count,
-        worker_count=usage.worker_count,
-        total_flops=usage.total_flops,
+    cache_key = (
+        f"provider_usage:{_auth.provider_id}:{int(start.timestamp())}:{int(end.timestamp())}"
     )
+    if redis is not None:
+        cached = redis.get_cached_json(cache_key)
+        if cached is not None:
+            return ProviderUsageResponse(**cached)
+
+    usage = compute_provider_usage_from_rollups(
+        db,
+        _auth.provider_id,
+        start.date(),
+        end.date(),
+        period_start=start,
+        period_end=end,
+    )
+    response = ProviderUsageResponse(provider_id=_auth.provider_id, **usage)
+
+    if redis is not None:
+        redis.set_cached_json(cache_key, response.model_dump(), ttl=PROVIDER_USAGE_CACHE_TTL)
+
+    return response
 
 
 @router.get("/run/{run_id}/events")
