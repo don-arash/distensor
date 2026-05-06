@@ -7,9 +7,12 @@ Worker registration and heartbeats are handled exclusively by the Hub gRPC servi
 The only write operation is DELETE for provider-initiated worker removal.
 """
 
-from fastapi import APIRouter, HTTPException, Query, status
+from datetime import datetime, timedelta, timezone
 
-from distensor.cloud.api.deps import Redis, RequireProvider, WorkerRegistrySvc
+from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import select
+
+from distensor.cloud.api.deps import DBSession, Redis, RequireProvider, WorkerRegistrySvc
 from distensor.cloud.api.schemas import (
     WorkerHealthCheck,
     WorkerHealthResponse,
@@ -18,6 +21,7 @@ from distensor.cloud.api.schemas import (
     WorkerMetricsResponse,
     WorkerResponse,
 )
+from distensor.cloud.db.models import MetricRollupDaily
 
 router = APIRouter()
 
@@ -109,29 +113,42 @@ async def remove_worker(
     return {"status": "removed", "node_id": node_id}
 
 
+_WINDOW_DAYS = {"24h": 1, "7d": 7, "30d": 30}
+
+
 @router.get("/{node_id}/metrics", response_model=WorkerMetricsResponse)
 async def get_worker_metrics(
     node_id: str,
     auth: RequireProvider,
     worker_svc: WorkerRegistrySvc,
     redis: Redis,
+    db: DBSession,
+    window: str = Query(
+        default="1h",
+        description=(
+            "Window: '1h' (live Redis snapshot), '24h', '7d', or '30d' "
+            "(daily rollup rows). Default: '1h'."
+        ),
+        pattern="^(1h|24h|7d|30d)$",
+    ),
     since: float | None = Query(
         default=None,
-        description="Unix timestamp; return only points strictly after this time.",
+        description="Live mode only. Unix timestamp; points with timestamp > since.",
     ),
     limit: int = Query(
         default=120,
         ge=1,
         le=360,
-        description="Maximum number of newest points to return (default: 120).",
+        description="Live mode only. Max newest points (default: 120).",
     ),
 ) -> WorkerMetricsResponse:
     """Time-series metrics (memory, GPU/CPU utilization) for a worker.
 
-    Backed by a Redis list capped at ~1 hour of history (10s heartbeat x 360
-    points). Returns oldest-to-newest within the requested window. Provider
-    must own the worker. Use ``since`` for incremental polling and ``limit``
-    to bound payload size.
+    ``window=1h`` reads from a Redis list of heartbeat-time snapshots
+    (~360 points = 1h at 10s cadence). Longer windows (``24h|7d|30d``)
+    read from ``metric_rollups_daily`` and return one point per day.
+
+    Provider must own the worker.
     """
     worker = worker_svc.get_worker(node_id)
     if not worker:
@@ -144,15 +161,43 @@ async def get_worker_metrics(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied",
         )
-    if redis is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Metrics backend unavailable",
-        )
 
-    raw_points = redis.get_worker_metrics(node_id, since=since, limit=limit)
-    points = [WorkerMetricsPoint(**p) for p in raw_points]
-    return WorkerMetricsResponse(node_id=node_id, points=points)
+    if window == "1h":
+        if redis is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Metrics backend unavailable",
+            )
+        raw_points = redis.get_worker_metrics(node_id, since=since, limit=limit)
+        points = [WorkerMetricsPoint(**p) for p in raw_points]
+        return WorkerMetricsResponse(node_id=node_id, points=points, granularity="live")
+
+    import uuid as _uuid
+
+    days = _WINDOW_DAYS[window]
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).date()
+    stmt = (
+        select(MetricRollupDaily)
+        .where(
+            MetricRollupDaily.worker_id == _uuid.UUID(worker.id),
+            MetricRollupDaily.date >= cutoff,
+        )
+        .order_by(MetricRollupDaily.date.asc())
+    )
+    rows = list(db.execute(stmt).scalars())
+    points = [
+        WorkerMetricsPoint(
+            timestamp=datetime(
+                r.date.year, r.date.month, r.date.day, tzinfo=timezone.utc
+            ).timestamp(),
+            gpu_utilization=r.avg_gpu_util,
+            memory_utilization=r.avg_mem_util,
+            memory_allocated_bytes=0,
+            cpu_utilization=r.avg_cpu_util,
+        )
+        for r in rows
+    ]
+    return WorkerMetricsResponse(node_id=node_id, points=points, granularity="daily")
 
 
 @router.get("/{node_id}/health", response_model=WorkerHealthResponse)

@@ -16,10 +16,15 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
     "sphinx.ext.intersphinx",
-    "myst_parser",
+    "myst_nb",  # supersedes myst_parser; renders .ipynb cells with saved outputs
     "sphinxcontrib.mermaid",
     "sphinx_design",
 ]
+
+# Notebooks render with their committed outputs; the docs build never
+# executes user code (no live hub/cloud available on RTD).
+nb_execution_mode = "off"
+nb_merge_streams = True
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),

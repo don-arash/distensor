@@ -1,3 +1,15 @@
+## v0.5.0 (2026-05-06)
+
+### Feat
+
+- **cloud**: daily metric/run rollups and rollup-backed usage endpoints (#60)
+
+## v0.4.0 (2026-05-06)
+
+### Feat
+
+- **cloud**: persist per-step run history and expose /runs/{id}/history
+
 ## v0.3.4 (2026-04-28)
 
 ### Feat

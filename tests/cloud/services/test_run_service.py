@@ -132,3 +132,67 @@ def test_get_run_works_from_fresh_session(db_engine, db_session):
 
     assert info is not None
     assert info.status == "RUNNING"
+
+
+def test_get_history_returns_step_ordered_points(db_session):
+    run_id, user_id = _seed_run(db_session)
+    svc = RunService(db_session)
+
+    svc.update_progress(run_id, step=1, loss=2.0, grad_norm=0.4, flops=100)
+    svc.update_progress(run_id, step=3, loss=1.5, grad_norm=0.3, flops=200)
+    svc.update_progress(run_id, step=4, loss=1.2, grad_norm=0.25, flops=50)
+
+    history = svc.get_history(run_id, user_id=user_id)
+    assert history is not None
+    steps = [p.step for p in history.points]
+    assert steps == [1, 3, 4]
+    losses = [p.loss for p in history.points]
+    assert losses == pytest.approx([2.0, 1.5, 1.2])
+    # flops_cumulative is a running sum.
+    assert [p.flops_cumulative for p in history.points] == [100, 300, 350]
+    assert history.total_events == 3
+
+
+def test_get_history_filters_step_range(db_session):
+    run_id, user_id = _seed_run(db_session)
+    svc = RunService(db_session)
+
+    for i in range(1, 11):
+        svc.update_progress(run_id, step=i, loss=float(10 - i))
+
+    history = svc.get_history(run_id, user_id=user_id, from_step=4, to_step=7)
+    assert history is not None
+    assert [p.step for p in history.points] == [4, 5, 6, 7]
+
+
+def test_get_history_downsamples_long_runs(db_session):
+    run_id, user_id = _seed_run(db_session)
+    svc = RunService(db_session)
+
+    n = 1000
+    for i in range(1, n + 1):
+        svc.update_progress(run_id, step=i, loss=1.0 / i, flops=1)
+
+    history = svc.get_history(run_id, user_id=user_id, max_points=100)
+    assert history is not None
+    # Result must respect the cap and preserve the last point.
+    assert len(history.points) <= 100 + 1  # +1 because tail is appended
+    assert history.points[-1].step == n
+    assert history.total_events == n
+
+
+def test_get_history_returns_none_for_unknown_run(db_session):
+    svc = RunService(db_session)
+    assert svc.get_history(str(uuid.uuid4())) is None
+
+
+def test_get_history_enforces_ownership(db_session):
+    run_id, _ = _seed_run(db_session)
+    other_user = User(email=f"other-{uuid.uuid4().hex[:8]}@example.com", name="Other")
+    db_session.add(other_user)
+    db_session.flush()
+
+    svc = RunService(db_session)
+    svc.update_progress(run_id, step=1, loss=1.0)
+
+    assert svc.get_history(run_id, user_id=str(other_user.id)) is None

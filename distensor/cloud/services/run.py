@@ -102,6 +102,30 @@ class RunInfo:
     metadata: dict
 
 
+@dataclass
+class RunHistoryPoint:
+    """A single point on a run's per-step training history."""
+
+    step: int
+    loss: float | None
+    grad_norm: float | None
+    flops_cumulative: int
+    timestamp: float
+
+
+@dataclass
+class RunHistory:
+    """Result wrapper for a run's history query.
+
+    ``points`` is the (possibly downsampled) series; ``total_events`` is
+    the unfiltered count of ``STEP_COMPLETED`` events that matched the
+    step range, before downsampling.
+    """
+
+    points: list[RunHistoryPoint]
+    total_events: int
+
+
 class RunService:
     """Service for training run lifecycle management.
 
@@ -409,7 +433,7 @@ class RunService:
             except ValueError:
                 worker_uuid = None
 
-        metadata: dict = {}
+        metadata: dict = {"step": step}
         if loss is not None:
             metadata["loss"] = float(loss)
         if grad_norm is not None:
@@ -443,6 +467,113 @@ class RunService:
             )
 
         return True
+
+    def get_history(
+        self,
+        run_id: str,
+        user_id: str | None = None,
+        *,
+        from_step: int | None = None,
+        to_step: int | None = None,
+        max_points: int = 2000,
+    ) -> RunHistory | None:
+        """Return per-step training history for a run.
+
+        Reads ``STEP_COMPLETED`` ledger events and reconstructs a series
+        of ``(step, loss, grad_norm, flops_cumulative, timestamp)`` points
+        in step-ascending order. ``flops_cumulative`` is the running sum
+        of per-event ``flops`` (events without a ``flops`` value contribute
+        0).
+
+        If ``max_points`` is smaller than the matching event count, the
+        result is downsampled by stride: every ``ceil(N/max_points)``-th
+        event is retained, plus the last event so the tail is always
+        visible.
+
+        Args:
+            run_id: Run UUID (as string).
+            user_id: Optional user ID for ownership check. ``None``
+                bypasses the check (callers in trusted paths only).
+            from_step: Inclusive lower bound on step. ``None`` = no bound.
+            to_step: Inclusive upper bound on step. ``None`` = no bound.
+            max_points: Maximum number of points to return after
+                downsampling. Must be >= 1.
+
+        Returns:
+            ``RunHistory`` (points + unfiltered total), or ``None`` if
+            the run is not found or not owned by ``user_id``.
+        """
+        try:
+            run_uuid = uuid.UUID(run_id)
+        except ValueError:
+            return None
+
+        run_stmt = select(Run).where(Run.id == run_uuid)
+        if user_id is not None:
+            run_stmt = run_stmt.where(Run.user_id == uuid.UUID(user_id))
+        run = self._session.execute(run_stmt).scalar_one_or_none()
+        if not run:
+            return None
+
+        ev_stmt = (
+            select(LedgerEvent)
+            .where(LedgerEvent.run_id == run_uuid)
+            .where(LedgerEvent.event_type == LedgerEventType.STEP_COMPLETED)
+        )
+        events = list(self._session.execute(ev_stmt).scalars().all())
+
+        # Sort by absolute step (from metadata, with timestamp tiebreaker)
+        # rather than purely by timestamp: low-resolution clocks (e.g. SQLite
+        # in tests) can collapse multiple events to the same instant, but
+        # the absolute step is monotonic per run.
+        def _step_for(ev: LedgerEvent) -> int:
+            md = ev.metadata_ or {}
+            s = md.get("step")
+            return int(s) if s is not None else int(ev.steps_completed or 0)
+
+        events.sort(key=lambda e: (_step_for(e), e.timestamp))
+
+        cumulative = 0
+        points: list[RunHistoryPoint] = []
+        running_step = 0
+        for ev in events:
+            md = ev.metadata_ or {}
+            step = md.get("step")
+            if step is None:
+                # Legacy events without absolute step: derive from delta.
+                running_step += int(ev.steps_completed or 0)
+                step = running_step
+            else:
+                running_step = int(step)
+            cumulative += int(ev.flops or 0)
+
+            if from_step is not None and step < from_step:
+                continue
+            if to_step is not None and step > to_step:
+                continue
+
+            loss = md.get("loss")
+            grad_norm = md.get("grad_norm")
+            points.append(
+                RunHistoryPoint(
+                    step=int(step),
+                    loss=float(loss) if loss is not None else None,
+                    grad_norm=float(grad_norm) if grad_norm is not None else None,
+                    flops_cumulative=cumulative,
+                    timestamp=ev.timestamp.timestamp() if ev.timestamp else 0.0,
+                )
+            )
+
+        total = len(points)
+        max_points = max(1, max_points)
+        if total > max_points:
+            stride = (total + max_points - 1) // max_points
+            sampled = points[::stride]
+            if sampled[-1] is not points[-1]:
+                sampled.append(points[-1])
+            points = sampled
+
+        return RunHistory(points=points, total_events=total)
 
     def set_checkpoint_uri(self, run_id: str, uri: str) -> bool:
         """Set the latest checkpoint URI.

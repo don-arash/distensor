@@ -12,8 +12,10 @@ from distensor.cloud.db.models import (  # noqa: F401
     Allocation,
     APIKey,
     LedgerEvent,
+    MetricRollupDaily,
     Provider,
     Run,
+    RunRollupDaily,
     User,
     Worker,
 )

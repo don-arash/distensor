@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -109,6 +109,25 @@ class RunListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RunHistoryPointResponse(BaseModel):
+    """One point on a run's per-step training history."""
+
+    step: int
+    loss: float | None
+    grad_norm: float | None
+    flops_cumulative: int
+    timestamp: float
+
+
+class RunHistoryResponse(BaseModel):
+    """Per-step training history for a run."""
+
+    run_id: str
+    points: list[RunHistoryPointResponse]
+    total: int
+    downsampled: bool
 
 
 # ============================================================================
@@ -434,6 +453,7 @@ class WorkerMetricsResponse(BaseModel):
 
     node_id: str
     points: list[WorkerMetricsPoint]
+    granularity: Literal["live", "daily"] = "live"
 
 
 class WorkerHealthCheck(BaseModel):

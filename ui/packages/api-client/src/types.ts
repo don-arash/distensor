@@ -33,6 +33,21 @@ export interface RunListResponse {
   offset: number;
 }
 
+export interface RunHistoryPoint {
+  step: number;
+  loss: number | null;
+  grad_norm: number | null;
+  flops_cumulative: number;
+  timestamp: number;
+}
+
+export interface RunHistoryResponse {
+  run_id: string;
+  points: RunHistoryPoint[];
+  total: number;
+  downsampled: boolean;
+}
+
 export interface RunCreate {
   total_steps?: number;
   parallel_config?: Record<string, unknown> | null;
