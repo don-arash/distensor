@@ -1,3 +1,9 @@
+## v0.4.0 (2026-05-06)
+
+### Feat
+
+- **cloud**: persist per-step run history and expose /runs/{id}/history
+
 ## v0.3.4 (2026-04-28)
 
 ### Feat
