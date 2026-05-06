@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import sys
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from distensor.cloud.api.deps import init_dependencies, shutdown_dependencies
+from distensor.cloud.api.rollup_loop import rollup_loop
 from distensor.cloud.api.routers import (
     admin,
     allocations,
@@ -48,10 +50,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     init_telemetry()
     instrument_fastapi(app)
 
-    import asyncio
-
-    from distensor.cloud.api.rollup_loop import rollup_loop
-
     rollup_task = asyncio.create_task(rollup_loop(config))
     app.state.rollup_task = rollup_task
 
@@ -60,11 +58,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
 
     # Shutdown
-    import contextlib
-
     rollup_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError, Exception):
+    try:
         await rollup_task
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception("Rollup task raised during shutdown")
 
     shutdown_dependencies()
     shutdown_telemetry()

@@ -36,6 +36,7 @@ def upgrade() -> None:
         sa.Column("flops", sa.BigInteger(), nullable=False, server_default="0"),
         sa.Column("bytes_transferred", sa.BigInteger(), nullable=False, server_default="0"),
         sa.Column("sample_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("last_metric_ts", sa.Float(), nullable=False, server_default="0"),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),

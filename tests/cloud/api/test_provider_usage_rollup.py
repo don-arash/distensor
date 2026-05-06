@@ -8,7 +8,16 @@ from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from distensor.cloud.api.routers.usage import get_provider_usage as get_usage_handler
-from distensor.cloud.db.models import MetricRollupDaily, Provider, Worker
+from distensor.cloud.db.models import (
+    Allocation,
+    AllocationStatus,
+    MetricRollupDaily,
+    Provider,
+    Run,
+    RunStatus,
+    User,
+    Worker,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -76,6 +85,43 @@ def test_provider_usage_sums_rollups(db_session: Session) -> None:
     assert resp.total_flops == 3_000_000
     assert resp.total_bytes_transferred == 3 * 1024
     assert resp.worker_count == 1
+
+
+def test_provider_usage_run_count_from_allocations(db_session: Session) -> None:
+    provider_id, worker_id = _seed(db_session)
+    user = User(email=f"u-{uuid.uuid4().hex[:8]}@example.com", name="U")
+    db_session.add(user)
+    db_session.flush()
+    run_a = Run(user_id=user.id, status=RunStatus.RUNNING, total_steps=100)
+    run_b = Run(user_id=user.id, status=RunStatus.COMPLETED, total_steps=50)
+    db_session.add_all([run_a, run_b])
+    db_session.flush()
+    now = datetime.now(timezone.utc)
+    db_session.add_all(
+        [
+            Allocation(
+                run_id=run_a.id,
+                worker_id=uuid.UUID(worker_id),
+                status=AllocationStatus.ACTIVE,
+                lease_expires_at=now + timedelta(hours=1),
+            ),
+            Allocation(
+                run_id=run_b.id,
+                worker_id=uuid.UUID(worker_id),
+                status=AllocationStatus.RELEASED,
+                lease_expires_at=now,
+                released_at=now - timedelta(hours=2),
+            ),
+        ]
+    )
+    db_session.flush()
+
+    auth = _FakeAuth(provider_id)
+    end = now
+    start = end - timedelta(days=30)
+
+    resp = asyncio.run(get_usage_handler(auth, db_session, redis=None, start=start, end=end))
+    assert resp.run_count == 2
 
 
 def test_provider_usage_cache_short_circuits_db(db_session: Session) -> None:

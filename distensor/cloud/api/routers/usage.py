@@ -115,7 +115,14 @@ async def get_provider_usage(
         if cached is not None:
             return ProviderUsageResponse(**cached)
 
-    usage = compute_provider_usage_from_rollups(db, _auth.provider_id, start.date(), end.date())
+    usage = compute_provider_usage_from_rollups(
+        db,
+        _auth.provider_id,
+        start.date(),
+        end.date(),
+        period_start=start,
+        period_end=end,
+    )
     response = ProviderUsageResponse(provider_id=_auth.provider_id, **usage)
 
     if redis is not None:

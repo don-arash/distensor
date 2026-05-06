@@ -405,6 +405,11 @@ class MetricRollupDaily(Base):
     flops: Mapped[int] = mapped_column(BigInteger, default=0)
     bytes_transferred: Mapped[int] = mapped_column(BigInteger, default=0)
     sample_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Highest metric-point timestamp folded into this row. The hourly
+    # rollup uses it to read only points newer than this on the next
+    # tick, so the daily averages accumulate across all hours instead of
+    # being clobbered by the most recent ~1h Redis snapshot.
+    last_metric_ts: Mapped[float] = mapped_column(Float, default=0.0)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
