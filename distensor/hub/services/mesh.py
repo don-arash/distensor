@@ -863,20 +863,33 @@ class MeshServiceImpl(MeshServiceServicer):
         provider_id = getattr(auth, "provider_id", None) if auth is not None else None
 
         # Verify the calling provider owns this worker. Standalone hubs run
-        # without auth and treat ``provider_id is None`` as "trust the
-        # node_id"; cloud hubs always have a provider_id and we must
-        # cross-check it against the registry to prevent stream hijack.
+        # without auth (``provider_id is None``) and we trust the node_id;
+        # cloud hubs always carry a provider_id and we MUST cross-check
+        # against the registry to prevent stream hijack. Fail closed: if a
+        # provider is authenticated but the registry has no record of the
+        # claimed worker (transient miss, pre-registration, post-deregister),
+        # reject the stream rather than registering it under an unverified
+        # claim.
         node = self._registry.get(node_id) if hasattr(self._registry, "get") else None
-        if (
-            provider_id is not None
-            and node is not None
-            and getattr(node, "provider_id", None) not in (None, "", provider_id)
-        ):
-            logger.warning(
-                f"Control stream auth mismatch: provider {provider_id} tried to claim {node_id}"
-            )
-            context.abort(grpc.StatusCode.PERMISSION_DENIED, "worker not owned by caller")
-            return
+        if provider_id is not None:
+            if node is None:
+                logger.warning(
+                    "Control stream rejected: %s has no registered owner (claimed by provider=%s)",
+                    node_id,
+                    provider_id,
+                )
+                context.abort(
+                    grpc.StatusCode.FAILED_PRECONDITION,
+                    "worker not registered; register before opening control channel",
+                )
+                return
+            owner = getattr(node, "provider_id", None)
+            if owner not in (None, "", provider_id):
+                logger.warning(
+                    f"Control stream auth mismatch: provider {provider_id} tried to claim {node_id}"
+                )
+                context.abort(grpc.StatusCode.PERMISSION_DENIED, "worker not owned by caller")
+                return
 
         stream = self._control_router.register(node_id, provider_id)
         logger.info(

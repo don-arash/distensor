@@ -26,6 +26,7 @@ import queue
 import threading
 import uuid
 from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -196,10 +197,12 @@ class ControlChannelRouter:
 
         try:
             return future.result(timeout=timeout_seconds or self._default_timeout)
-        except TimeoutError:
-            # Best-effort cancel: pop the pending entry so a late reply
-            # doesn't leak. The outbox enqueue may already have been
-            # consumed; that's fine.
+        except (FuturesTimeoutError, TimeoutError):
+            # ``Future.result`` raises ``concurrent.futures.TimeoutError``,
+            # which is only aliased to the builtin in Python 3.11+; catch
+            # both so the cleanup runs on 3.10. Without this the pending
+            # entry leaks and a late reply can resolve an abandoned caller
+            # with the wrong reply.
             with stream._lock:
                 stream._pending.pop(request.tag, None)
             raise

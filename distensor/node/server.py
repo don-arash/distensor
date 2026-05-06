@@ -584,24 +584,28 @@ class Node:
             logger.info(f"Hub connection established ({tls_status}, {auth_status})")
 
             # Register with hub via MeshService.RegisterNode RPC.
-            self._register_with_hub()
-            # Open the worker-initiated reverse control tunnel (ADR-0006).
-            # The hub uses this stream to issue calls back into a NAT'd
-            # worker; without it, the hub can only reach workers on the
-            # same network as itself.
-            self._start_control_channel()
+            registered = self._register_with_hub()
+            # Only open the reverse control tunnel after a successful
+            # registration. A node rejected for version mismatch / id
+            # collision must NOT open a stream — the hub would accept it
+            # but have no registry entry to route hub-side calls against,
+            # creating a phantom worker that's not visible anywhere.
+            if registered:
+                self._start_control_channel()
 
         except Exception as e:
             logger.error(f"Failed to connect to hub at {self._config.hub_endpoint}: {e}")
 
-    def _register_with_hub(self) -> None:
+    def _register_with_hub(self) -> bool:
         """Register this node with the hub MeshService.
 
         Includes protocol and distensor version in the registration request
-        for compatibility verification by the hub.
+        for compatibility verification by the hub. Returns ``True`` iff the
+        hub accepted the registration; callers gate post-registration setup
+        (e.g. opening the reverse control tunnel) on that result.
         """
         if self._hub_client is None:
-            return
+            return False
 
         # Advertise resolution: explicit NodeConfig overrides win, then the
         # legacy DISTENSOR_NODE_HOST env var, then the OS hostname, then the
@@ -665,10 +669,11 @@ class Node:
             if resp.error and resp.error.details:
                 for key, value in resp.error.details.items():
                     logger.error(f"  {key}: {value}")
-            return
+            return False
         logger.info(f"✓ Registered successfully: {self._node_id} @ {endpoint}")
         logger.info(f"  P2P endpoint: {p2p_endpoint}")
         logger.info("  Status: idle, ready for work")
+        return True
 
     def _start_control_channel(self) -> None:
         """Open the worker-initiated reverse control tunnel (ADR-0006)."""

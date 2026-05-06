@@ -182,5 +182,51 @@ class ControlChannelIntegrationTest(absltest.TestCase):
         self.assertIsInstance(result_box["v"], ControlChannelClosed)
 
 
+class _StubAuth:
+    def __init__(self, provider_id: str | None) -> None:
+        self.provider_id = provider_id
+
+
+class _AbortStubContext:
+    """Captures abort() calls without actually killing the call (test only)."""
+
+    def __init__(self, auth: _StubAuth | None = None) -> None:
+        self.auth = auth
+        self.aborted: tuple[grpc.StatusCode, str] | None = None
+
+    def abort(self, code: grpc.StatusCode, details: str) -> None:
+        self.aborted = (code, details)
+        raise grpc.RpcError(details)
+
+
+class OpenControlChannelAuthTest(absltest.TestCase):
+    """Auth fail-closed when an authenticated provider claims an unknown node."""
+
+    def test_unregistered_node_with_provider_is_rejected(self) -> None:
+        from distensor.hub.registry.nodes import NodeRegistry
+        from distensor.hub.services.mesh import MeshServiceImpl
+
+        # Empty registry — node "ghost" was never registered.
+        service = MeshServiceImpl(registry=NodeRegistry())
+        ctx = _AbortStubContext(auth=_StubAuth(provider_id="prov-1"))
+
+        # First (and only) message is a Hello for an unregistered node.
+        msgs = iter(
+            [
+                WorkerControlMessage(
+                    hello=ControlChannelHello(version=VersionHeader(), node_id="ghost"),
+                )
+            ]
+        )
+
+        with self.assertRaises(grpc.RpcError):
+            # OpenControlChannel is a generator; we have to drain it.
+            for _ in service.OpenControlChannel(msgs, ctx):
+                pass
+
+        self.assertIsNotNone(ctx.aborted)
+        self.assertEqual(ctx.aborted[0], grpc.StatusCode.FAILED_PRECONDITION)
+
+
 if __name__ == "__main__":
     absltest.main()

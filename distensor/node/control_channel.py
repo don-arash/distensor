@@ -76,6 +76,10 @@ class ControlChannelClient:
 
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # Each session gets a fresh outbox; in-flight handlers from a dying
+        # session keep a reference to the old queue so their late responses
+        # don't leak ahead of the new session's Hello (the hub aborts a
+        # stream whose first message isn't Hello).
         self._outbox: queue.Queue = queue.Queue()
         self._reconnect_count = 0
         self._lock = threading.Lock()
@@ -141,12 +145,14 @@ class ControlChannelClient:
 
     def _serve_one_session(self) -> None:
         """Open one stream, send Hello, then serve requests until it dies."""
-        # Drain anything stale from a previous session.
-        while not self._outbox.empty():
-            try:
-                self._outbox.get_nowait()
-            except queue.Empty:
-                break
+        # Fresh outbox per session: any handler still running from the
+        # previous session writes to its captured (now-orphaned) queue, so
+        # the new stream's first message is guaranteed to be the Hello we
+        # enqueue below. Without this the hub can see a stale response
+        # arrive before Hello and abort with INVALID_ARGUMENT, looping
+        # reconnects under load.
+        outbox: queue.Queue = queue.Queue()
+        self._outbox = outbox
 
         hello = WorkerControlMessage(
             hello=ControlChannelHello(
@@ -154,10 +160,10 @@ class ControlChannelClient:
                 node_id=self._node_id,
             )
         )
-        self._outbox.put(hello)
+        outbox.put(hello)
 
         request_iter = self._stub.OpenControlChannel(
-            self._iter_outbox(),
+            self._iter_outbox(outbox),
             metadata=self._metadata,
         )
         logger.info("Control channel opened for %s", self._node_id)
@@ -165,11 +171,11 @@ class ControlChannelClient:
         for hub_request in request_iter:
             if self._stop.is_set():
                 return
-            self._dispatch(hub_request)
+            self._dispatch(outbox, hub_request)
 
-    def _iter_outbox(self) -> Iterator[WorkerControlMessage]:
+    def _iter_outbox(self, outbox: queue.Queue) -> Iterator[WorkerControlMessage]:
         while True:
-            item = self._outbox.get()
+            item = outbox.get()
             if item is None:
                 # Sentinel — caller is shutting us down.
                 return
@@ -177,21 +183,26 @@ class ControlChannelClient:
 
     # ----- dispatch -----
 
-    def _dispatch(self, request: HubControlRequest) -> None:
+    def _dispatch(self, outbox: queue.Queue, request: HubControlRequest) -> None:
         """Run the request on the executor; never block the reader."""
-        self._executor.submit(self._handle, request)
+        self._executor.submit(self._handle, outbox, request)
 
-    def _handle(self, request: HubControlRequest) -> None:
+    def _handle(self, outbox: queue.Queue, request: HubControlRequest) -> None:
         tag = request.tag
         try:
             response = self._dispatch_to_handler(request)
+        except _AbortError as exc:
+            response = HubControlResponse(
+                tag=tag,
+                error=Error(code=exc.error_code, message=exc.message),
+            )
         except Exception as exc:
             logger.exception("Handler for tag=%s failed: %s", tag, exc)
             response = HubControlResponse(
                 tag=tag,
                 error=Error(code=ErrorCode.ERROR_CODE_INTERNAL, message=str(exc)),
             )
-        self._outbox.put(WorkerControlMessage(response=response))
+        outbox.put(WorkerControlMessage(response=response))
 
     def _dispatch_to_handler(self, request: HubControlRequest) -> HubControlResponse:
         kind = request.WhichOneof("payload")
@@ -217,13 +228,53 @@ class ControlChannelClient:
         )
 
 
+# gRPC ``StatusCode`` → ``distensor.ErrorCode``. Statuses without a direct
+# ErrorCode peer (UNAUTHENTICATED, DEADLINE_EXCEEDED, ...) collapse to
+# ABORTED rather than INTERNAL so the caller still sees a non-OK envelope
+# instead of the worker-side dispatcher's catch-all.
+_GRPC_STATUS_TO_ERROR_CODE = {
+    grpc.StatusCode.OK: ErrorCode.ERROR_CODE_UNSPECIFIED,
+    grpc.StatusCode.INVALID_ARGUMENT: ErrorCode.ERROR_CODE_INVALID_ARGUMENT,
+    grpc.StatusCode.FAILED_PRECONDITION: ErrorCode.ERROR_CODE_FAILED_PRECONDITION,
+    grpc.StatusCode.NOT_FOUND: ErrorCode.ERROR_CODE_NOT_FOUND,
+    grpc.StatusCode.ALREADY_EXISTS: ErrorCode.ERROR_CODE_ALREADY_EXISTS,
+    grpc.StatusCode.PERMISSION_DENIED: ErrorCode.ERROR_CODE_PERMISSION_DENIED,
+    grpc.StatusCode.RESOURCE_EXHAUSTED: ErrorCode.ERROR_CODE_RESOURCE_EXHAUSTED,
+    grpc.StatusCode.UNAVAILABLE: ErrorCode.ERROR_CODE_UNAVAILABLE,
+    grpc.StatusCode.UNIMPLEMENTED: ErrorCode.ERROR_CODE_UNIMPLEMENTED,
+    grpc.StatusCode.ABORTED: ErrorCode.ERROR_CODE_ABORTED,
+    grpc.StatusCode.OUT_OF_RANGE: ErrorCode.ERROR_CODE_OUT_OF_RANGE,
+    grpc.StatusCode.INTERNAL: ErrorCode.ERROR_CODE_INTERNAL,
+    grpc.StatusCode.DATA_LOSS: ErrorCode.ERROR_CODE_DATA_LOSS,
+}
+
+
+class _AbortError(Exception):
+    """Raised by ``_DummyContext.abort`` so ``_handle`` can translate the
+    structured gRPC status into a typed error envelope instead of letting
+    it surface as an opaque ``ERROR_CODE_INTERNAL``."""
+
+    def __init__(self, code: grpc.StatusCode, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.message = message
+        self.error_code = _GRPC_STATUS_TO_ERROR_CODE.get(code, ErrorCode.ERROR_CODE_ABORTED)
+
+
 class _DummyContext:
     """Stand-in for ``grpc.ServicerContext`` for in-process dispatch.
 
-    Worker handlers only ever call ``del context`` on the parameter, but if a
-    future handler reaches for ``context.invocation_metadata()`` etc. this
-    will raise loudly — which is the right behavior, not a silent default.
+    Worker handlers may reach for ``context.abort(code, msg)`` (e.g.
+    ``ComputeServiceImpl.GetDiagnostics`` does this when no backend is
+    attached). Real gRPC contexts raise on abort; we mirror that with
+    ``_AbortError``, which ``_handle`` translates into a typed
+    ``HubControlResponse.error`` so callers see the structured status.
+    Other ``ServicerContext`` methods are intentionally absent: a future
+    handler reaching for them raises ``AttributeError`` loudly rather
+    than silently no-op'ing.
     """
 
     def is_active(self) -> bool:
         return True
+
+    def abort(self, code: grpc.StatusCode, details: str) -> None:
+        raise _AbortError(code, details)
