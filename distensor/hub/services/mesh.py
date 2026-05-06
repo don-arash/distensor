@@ -23,6 +23,8 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+import grpc
+
 from distensor.comm.messages import (
     DISTENSOR_VERSION,
     PROTOCOL_VERSION,
@@ -33,6 +35,11 @@ from distensor.comm.messages import (
 from distensor.core.exceptions import RegistryPersistenceError
 from distensor.hub.registry.mesh_leases import MeshLeaseStore, MeshLeaseStoreProtocol
 from distensor.hub.registry.mesh_leases_redis import RedisMeshLeaseStore
+from distensor.hub.services.control_channel import (
+    ControlChannelRouter,
+    reader_loop,
+    writer_iterator,
+)
 from distensor.proto import (
     AllocatedWorker,
     Availability,
@@ -87,6 +94,7 @@ class MeshServiceImpl(MeshServiceServicer):
         config: HubConfig | None = None,
         redis: RedisClient | None = None,
         lease_store: MeshLeaseStoreProtocol | None = None,
+        control_router: ControlChannelRouter | None = None,
     ) -> None:
         """Initialize the mesh service.
 
@@ -107,6 +115,11 @@ class MeshServiceImpl(MeshServiceServicer):
         self._connection_pool = connection_pool
         self._config = config
         self._redis = redis
+        # Router for the worker-initiated reverse control tunnel (ADR-0006).
+        # Auto-created if the caller didn't supply one so MeshServiceImpl can
+        # be constructed standalone in tests; the hub server passes a shared
+        # router so SyncServiceImpl and others see the same map.
+        self._control_router = control_router or ControlChannelRouter()
         if lease_store is not None:
             self._lease_store: MeshLeaseStoreProtocol = lease_store
         elif redis is not None:
@@ -545,7 +558,6 @@ class MeshServiceImpl(MeshServiceServicer):
         """
         del context  # unused
 
-        from distensor.comm.grpc_client import ClientConfig, ClientManager
         from distensor.proto import MeasureP2PLinksRequest
 
         payload_bytes = request.payload_bytes if request.payload_bytes > 0 else 1024
@@ -592,23 +604,15 @@ class MeshServiceImpl(MeshServiceServicer):
                 )
             )
 
-        # Ask each worker to measure links to all others
+        # Ask each worker to measure links to all others. The probe travels
+        # down each worker's reverse-tunnel stream (ADR-0006) so workers
+        # behind NAT/CGNAT remain reachable from the hub.
         for i, src_id in enumerate(participant_ids):
-            src_node = node_map[src_id]
-            if not src_node.endpoint:
-                logger.warning(f"MeasureTopology: no endpoint for {src_id}")
+            if not self._control_router.is_connected(src_id):
+                logger.warning(f"MeasureTopology: no control stream for {src_id}")
                 continue
 
             try:
-                manager = ClientManager(
-                    ClientConfig(
-                        endpoint=src_node.endpoint,
-                        timeout_seconds=30.0,
-                        max_retries=1,
-                        insecure=True,
-                    )
-                )
-
                 # Build targets excluding self
                 other_targets = [t for t in targets if t.worker_id != src_id]
 
@@ -619,8 +623,7 @@ class MeshServiceImpl(MeshServiceServicer):
                     trials=trials,
                 )
 
-                resp = manager.compute.MeasureP2PLinks(req)
-                manager.close()
+                resp = self._control_router.measure_p2p_links(src_id, req)
 
                 if resp.success:
                     for m in resp.measurements:
@@ -824,6 +827,102 @@ class MeshServiceImpl(MeshServiceServicer):
             success=True,
             released_count=released_count,
         )
+
+    @property
+    def control_router(self) -> ControlChannelRouter:
+        """Reverse-tunnel router (ADR-0006)."""
+        return self._control_router
+
+    def OpenControlChannel(self, request_iterator, context):
+        """Worker-initiated bidirectional control stream (ADR-0006).
+
+        The worker sends a ``ControlChannelHello`` first, then echoes
+        ``HubControlResponse`` envelopes for each request the hub pushes
+        down. The hub-side stream registry (``ControlChannelRouter``) keys
+        the stream by the worker's ``node_id``, after validating that the
+        authenticated provider on the gRPC context matches the registered
+        owner of that worker.
+        """
+        try:
+            first = next(request_iterator)
+        except StopIteration:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "control stream closed before Hello")
+            return
+        if not first.HasField("hello"):
+            context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                "first WorkerControlMessage must be Hello",
+            )
+            return
+        node_id = first.hello.node_id
+        if not node_id:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Hello.node_id is required")
+            return
+
+        auth = getattr(context, "auth", None)
+        provider_id = getattr(auth, "provider_id", None) if auth is not None else None
+
+        # Verify the calling provider owns this worker. Standalone hubs run
+        # without auth (``provider_id is None``) and we trust the node_id;
+        # cloud hubs always carry a provider_id and we MUST cross-check
+        # against the registry to prevent stream hijack. Fail closed: if a
+        # provider is authenticated but the registry has no record of the
+        # claimed worker (transient miss, pre-registration, post-deregister),
+        # reject the stream rather than registering it under an unverified
+        # claim.
+        node = self._registry.get(node_id) if hasattr(self._registry, "get") else None
+        if provider_id is not None:
+            if node is None:
+                logger.warning(
+                    "Control stream rejected: %s has no registered owner (claimed by provider=%s)",
+                    node_id,
+                    provider_id,
+                )
+                context.abort(
+                    grpc.StatusCode.FAILED_PRECONDITION,
+                    "worker not registered; register before opening control channel",
+                )
+                return
+            owner = getattr(node, "provider_id", None)
+            if owner not in (None, "", provider_id):
+                logger.warning(
+                    f"Control stream auth mismatch: provider {provider_id} tried to claim {node_id}"
+                )
+                context.abort(grpc.StatusCode.PERMISSION_DENIED, "worker not owned by caller")
+                return
+
+        stream = self._control_router.register(node_id, provider_id)
+        logger.info(
+            "Control channel opened for %s (provider=%s)",
+            node_id,
+            provider_id or "(none)",
+        )
+
+        # Reader thread: pulls responses off the worker→hub iterator and
+        # dispatches them to pending futures. Yields are pumped to the
+        # writer (this generator) via the per-stream queue.
+        def _reader():
+            try:
+                reader_loop(stream, request_iterator)
+            except Exception as exc:
+                logger.info("Control stream reader for %s exited: %s", node_id, exc)
+            finally:
+                self._control_router.unregister(node_id, stream)
+
+        reader_thread = threading.Thread(
+            target=_reader,
+            name=f"control-reader-{node_id}",
+            daemon=True,
+        )
+        reader_thread.start()
+
+        try:
+            yield from writer_iterator(stream)
+        finally:
+            # If the writer side dies first (e.g. context cancelled), make
+            # sure the reader doesn't outlive it.
+            self._control_router.unregister(node_id, stream)
+            logger.info("Control channel closed for %s", node_id)
 
     def expire_stale_leases(self, now: float | None = None) -> int:
         """Expire allocation leases whose ``lease_expires_at`` is in the past.

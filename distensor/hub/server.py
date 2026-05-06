@@ -206,6 +206,9 @@ class Hub:
             self._config,
             redis=self._redis_client,
         )
+        # Reverse-tunnel router shared with SyncServiceImpl so dashboard /
+        # admin fan-outs can reach NAT'd workers (ADR-0006).
+        self._control_router = self._mesh_service.control_router
         add_MeshServiceServicer_to_server(self._mesh_service, server)
         add_JobServiceServicer_to_server(
             JobServiceImpl(self._job_registry),
@@ -220,7 +223,12 @@ class Hub:
             server,
         )
         add_SyncServiceServicer_to_server(
-            SyncServiceImpl(self._topology_registry, self._connection_pool),
+            SyncServiceImpl(
+                self._topology_registry,
+                self._connection_pool,
+                node_registry=self._node_registry,
+                control_router=self._control_router,
+            ),
             server,
         )
 

@@ -1,6 +1,6 @@
 # ADR 0006: Hub→Worker Calls Must Use a Worker-Initiated Reverse Tunnel
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-04-15
 - **Deciders:** @don-arash
 

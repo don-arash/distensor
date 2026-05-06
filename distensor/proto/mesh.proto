@@ -4,6 +4,7 @@ package distensor;
 
 import "common.proto";
 import "config.proto";
+import "sync.proto";
 import "worker.proto";
 
 option java_package = "dev.distensor.proto";
@@ -303,4 +304,53 @@ message WorkerNetworkInfo {
   string region = 2;
   string gpu_type = 3;
   string p2p_endpoint = 4;
+}
+
+// ============================================================================
+// Hub→worker reverse control channel (ADR-0006)
+//
+// Workers behind NAT/CGNAT/container bridges have no inbound reachability from
+// the hub, so any hub-initiated call must travel down a stream the worker
+// itself opens. Each worker holds one long-lived bidirectional stream. The
+// hub pushes tagged HubControlRequest envelopes; the worker dispatches them
+// to its local handlers and returns a HubControlResponse with the same tag.
+// ============================================================================
+
+// First message a worker sends after opening the control channel. The hub
+// uses this to identify which worker the stream belongs to and validates it
+// against the authenticated provider on the gRPC context.
+message ControlChannelHello {
+  VersionHeader version = 1;
+  string node_id = 2;
+}
+
+// Hub→worker request envelope. Each request carries a correlation tag the
+// worker must echo on the response.
+message HubControlRequest {
+  string tag = 1;
+  oneof payload {
+    GetSyncEventsRequest get_sync_events = 2;
+    MeasureP2PLinksRequest measure_p2p_links = 3;
+    WorkerDiagnosticsRequest get_diagnostics = 4;
+  }
+}
+
+// Worker→hub response envelope. Either ``error`` or one of the typed
+// responses is set.
+message HubControlResponse {
+  string tag = 1;
+  Error error = 2;
+  oneof payload {
+    GetSyncEventsResponse get_sync_events = 3;
+    MeasureP2PLinksResponse measure_p2p_links = 4;
+    WorkerDiagnosticsResponse get_diagnostics = 5;
+  }
+}
+
+// Multiplexed worker→hub message for the bidirectional control stream.
+message WorkerControlMessage {
+  oneof message {
+    ControlChannelHello hello = 1;
+    HubControlResponse response = 2;
+  }
 }

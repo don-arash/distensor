@@ -47,6 +47,13 @@ service MeshService {
   
   // Release worker allocation
   rpc ReleaseAllocation(ReleaseAllocationRequest) returns (ReleaseAllocationResponse);
+
+  // Worker-initiated bidirectional stream for hub→worker control calls.
+  // Workers open this once at registration and keep it alive for their
+  // lifetime. The hub pushes HubControlRequest envelopes; workers reply
+  // with HubControlResponse envelopes carrying the same tag. See
+  // docs/architecture/decisions/0006-hub-to-worker-reverse-tunnel.md.
+  rpc OpenControlChannel(stream WorkerControlMessage) returns (stream HubControlRequest);
 }
 
 // Service for job management
