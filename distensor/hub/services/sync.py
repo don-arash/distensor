@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from distensor.hub.connections import NodeConnectionPool
     from distensor.hub.registry.nodes import NodeRegistry
     from distensor.hub.registry.topology import TopologyAssignment
+    from distensor.hub.services.control_channel import ControlChannelRouter
 
 logger = logging.getLogger(__name__)
 
@@ -48,17 +49,26 @@ class SyncServiceImpl(SyncServiceServicer):
         registry: TopologyRegistry | None = None,
         connection_pool: NodeConnectionPool | None = None,
         node_registry: NodeRegistry | None = None,
+        control_router: ControlChannelRouter | None = None,
     ) -> None:
         """Initialize the sync service.
 
         Args:
             registry: Topology registry (optional, creates one if not provided).
-            connection_pool: Connection pool for querying worker nodes.
+            connection_pool: Connection pool for querying worker nodes
+                (legacy, retained for the standalone in-process case where
+                workers and hub share a network — not used when
+                ``control_router`` is provided).
             node_registry: Node registry for resolving real endpoints.
+            control_router: Worker-initiated reverse-tunnel router. When
+                set (the production path), ``GetSyncEvents`` fans out over
+                each worker's open control stream so NAT'd workers stay
+                reachable from the hub (ADR-0006).
         """
         self._registry = registry or TopologyRegistry()
         self._connection_pool = connection_pool
         self._node_registry = node_registry
+        self._control_router = control_router
 
     @property
     def registry(self) -> TopologyRegistry:
@@ -159,6 +169,37 @@ class SyncServiceImpl(SyncServiceServicer):
                 ),
             )
 
+    def _resolve_node_ids(self, job_id: str) -> list[str]:
+        """Pick the workers we should fan out to."""
+        if job_id:
+            assignment = self._registry.get(job_id)
+            return [pos.node_id for pos in assignment.positions] if assignment else []
+        # No job filter: query every connected worker. Prefer the
+        # reverse-tunnel router (the only source of truth for "the hub
+        # actually has a path to this worker"), falling back to the
+        # connection pool for the legacy in-network case.
+        if self._control_router is not None:
+            return self._control_router.connected_workers()
+        if self._connection_pool is not None:
+            return [n.node_id for n in self._connection_pool.list_nodes()]
+        if self._node_registry is not None:
+            return [n.node_id for n in self._node_registry.get_all()]
+        return []
+
+    def _fetch_events_from_worker(
+        self, node_id: str, worker_request: GetSyncEventsRequest
+    ) -> GetSyncEventsResponse | None:
+        """Fan-out to a single worker, preferring the reverse tunnel."""
+        if self._control_router is not None:
+            return self._control_router.get_sync_events(node_id, worker_request)
+        if self._connection_pool is not None:
+            client = self._connection_pool.get_client(node_id)
+            if client is None:
+                logger.debug(f"No client for node {node_id}, skipping")
+                return None
+            return client.worker.get_sync_events(worker_request)
+        return None
+
     def GetSyncEvents(
         self, request: GetSyncEventsRequest, context: grpc.ServicerContext
     ) -> GetSyncEventsResponse:
@@ -176,25 +217,9 @@ class SyncServiceImpl(SyncServiceServicer):
         """
         del context
 
-        if self._connection_pool is None:
-            logger.debug("GetSyncEvents called but no connection pool configured")
-            return GetSyncEventsResponse(
-                version=make_version_header(),
-                events=[],
-            )
-
         # Get worker IDs to query - if job_id specified, use topology; otherwise all
         job_id = request.job_id.uuid if request.job_id else ""
-        node_ids: list[str] = []
-
-        if job_id:
-            assignment = self._registry.get(job_id)
-            if assignment:
-                node_ids = [pos.node_id for pos in assignment.positions]
-        else:
-            # Query all registered nodes
-            nodes = self._connection_pool.list_nodes()
-            node_ids = [n.node_id for n in nodes]
+        node_ids: list[str] = self._resolve_node_ids(job_id)
 
         if not node_ids:
             return GetSyncEventsResponse(
@@ -207,23 +232,18 @@ class SyncServiceImpl(SyncServiceServicer):
         limit_per_worker = max(50, (request.limit // len(node_ids)) + 10) if request.limit else 100
 
         for node_id in node_ids:
-            client = self._connection_pool.get_client(node_id)
-            if client is None:
-                logger.debug(f"No client for node {node_id}, skipping")
-                continue
-
             try:
                 worker_request = GetSyncEventsRequest(limit=limit_per_worker)
                 if request.since:
                     worker_request.since.CopyFrom(request.since)
-
-                response = client.worker.get_sync_events(worker_request)
-                all_events.extend(response.events)
-                logger.debug(f"Got {len(response.events)} events from {node_id}")
-
+                response = self._fetch_events_from_worker(node_id, worker_request)
             except Exception as e:
                 logger.warning(f"Failed to get sync events from {node_id}: {e}")
                 continue
+            if response is None:
+                continue
+            all_events.extend(response.events)
+            logger.debug(f"Got {len(response.events)} events from {node_id}")
 
         # Filter by 'since' timestamp if provided
         if request.since and request.since.seconds > 0:

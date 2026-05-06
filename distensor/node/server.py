@@ -26,6 +26,7 @@ from distensor.comm.messages import make_version_header
 from distensor.comm.p2p import discover_public_address
 from distensor.node.compute import CPUBackend, CUDABackend, MPSBackend, detect_backend
 from distensor.node.config import NodeConfig, TPSyncConfig
+from distensor.node.control_channel import ControlChannelClient
 from distensor.node.health import collect_health
 from distensor.node.services.compute import ComputeServiceImpl
 from distensor.node.services.p2p import P2PServiceImpl, SyncEventLogger
@@ -351,6 +352,9 @@ class Node:
         # Control
         self._stop_event = threading.Event()
         self._heartbeat_thread: threading.Thread | None = None
+        # Hub→worker reverse control tunnel (ADR-0006). Initialised on
+        # _connect_to_hub once the channel is up.
+        self._control_channel: ControlChannelClient | None = None
 
     def _detect_backend(self):
         """Detect and initialize compute backend.
@@ -581,6 +585,11 @@ class Node:
 
             # Register with hub via MeshService.RegisterNode RPC.
             self._register_with_hub()
+            # Open the worker-initiated reverse control tunnel (ADR-0006).
+            # The hub uses this stream to issue calls back into a NAT'd
+            # worker; without it, the hub can only reach workers on the
+            # same network as itself.
+            self._start_control_channel()
 
         except Exception as e:
             logger.error(f"Failed to connect to hub at {self._config.hub_endpoint}: {e}")
@@ -661,6 +670,25 @@ class Node:
         logger.info(f"  P2P endpoint: {p2p_endpoint}")
         logger.info("  Status: idle, ready for work")
 
+    def _start_control_channel(self) -> None:
+        """Open the worker-initiated reverse control tunnel (ADR-0006)."""
+        if self._hub_client is None:
+            return
+        from distensor.proto.services_pb2_grpc import MeshServiceStub
+
+        channel = self._hub_client._ensure_channel()
+        stub = MeshServiceStub(channel)
+        metadata = self._hub_client._get_metadata()
+        self._control_channel = ControlChannelClient(
+            node_id=self._node_id,
+            stub=stub,
+            compute_service=self._compute_service,
+            metadata=metadata,
+            reconnect_initial_seconds=self._config.reconnect_interval_seconds,
+        )
+        self._control_channel.start()
+        logger.info("Reverse control channel started")
+
     def _heartbeat_loop(self) -> None:
         """Send periodic heartbeats to hub.
 
@@ -733,6 +761,13 @@ class Node:
         """
         logger.info(f"Stopping node {self._node_id}...")
         self._stop_event.set()
+
+        # Stop reverse control tunnel before tearing down the hub channel
+        # so its writer wakes from the outbox queue and exits cleanly.
+        if self._control_channel is not None:
+            with contextlib.suppress(Exception):
+                self._control_channel.stop()
+            self._control_channel = None
 
         # Close hub connection (uses ClientManager from distensor.comm)
         if self._hub_client is not None:
