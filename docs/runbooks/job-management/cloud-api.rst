@@ -130,6 +130,10 @@ API key.
      - ``/runs/{run_id}/metrics``
      - Latest telemetry metrics for a run
    * - GET
+     - ``/runs/{run_id}/history``
+     - Per-step training history (loss, grad_norm, cumulative flops); supports
+       ``from``, ``to`` step bounds and ``max_points`` for server-side downsampling
+   * - GET
      - ``/runs/{run_id}/artifacts``
      - Checkpoint and log URIs for the run
 
